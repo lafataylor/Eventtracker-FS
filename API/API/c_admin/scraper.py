@@ -2,7 +2,7 @@ from collections import defaultdict
 import subprocess
 import requests
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone as datetime_timezone
 import json
 import re
 import os
@@ -10,6 +10,7 @@ import math
 import shutil
 import base64
 import threading
+from django.conf import settings
 from django.utils import timezone
 
 from .constants import *
@@ -415,10 +416,14 @@ def fetch_story_image_objects(client, account, biography, externalUrl, last_fetc
             )
             return []
 
-        run_input = {
+        # instagram-scraper's input schema accepts onlyPostsNewerThan for
+        # every resultsType, including stories (checked 2026-11-28). Same
+        # marker and kill switch as the post scraper. The pasted-URL call
+        # does not use this: it fetches one post the owner named.
+        run_input = with_only_posts_newer_than({
             "resultsType": "stories",
             "directUrls": [f"https://www.instagram.com/{username}/"],
-        }
+        }, account)
         try:
             run = client.actor("apify/instagram-scraper").call(run_input=run_input)
         except Exception as e:
@@ -893,6 +898,136 @@ def create_image_object(image_url, caption, biography, externalUrl, shortcode,
         "published_at": published_at,
     }
 
+def _apify_raw_setting(name, default):
+    """Env wins over Django settings so a restart, not a code deploy, flips it.
+
+    A blank value counts as unset. 2026-11-28.
+    """
+    if name in os.environ:
+        raw = os.environ[name]
+        if raw is not None and str(raw).strip() != '':
+            return raw
+    raw = getattr(settings, name, default)
+    if raw is None or (isinstance(raw, str) and raw.strip() == ''):
+        return default
+    return raw
+
+
+def apify_use_newer_than():
+    """Kill switch APIFY_USE_NEWER_THAN. Default on. false/0/no/off disables it."""
+    raw = _apify_raw_setting('APIFY_USE_NEWER_THAN', True)
+    if isinstance(raw, bool):
+        return raw
+    text = str(raw).strip().lower()
+    if text in ('1', 'true', 'yes', 'on'):
+        return True
+    if text in ('0', 'false', 'no', 'off'):
+        return False
+    logger.warning(
+        "APIFY_USE_NEWER_THAN=%r is not a recognized on/off value; leaving the date filter on",
+        raw,
+    )
+    return True
+
+
+def apify_newer_than_margin():
+    """How far before LastRun Apify's cutoff sits. Default 1 hour.
+
+    APIFY_NEWER_THAN_MARGIN_HOURS. A post published in that window is still
+    returned; process_post and the source_key upsert drop the ones we already
+    have. Negative or unreadable values fall back to 1 hour. Zero is allowed.
+    """
+    raw = _apify_raw_setting('APIFY_NEWER_THAN_MARGIN_HOURS', 1)
+    try:
+        hours = float(raw)
+    except (TypeError, ValueError):
+        logger.warning(
+            "APIFY_NEWER_THAN_MARGIN_HOURS=%r is not a number; using 1 hour",
+            raw,
+        )
+        hours = 1
+    if hours < 0:
+        logger.warning(
+            "APIFY_NEWER_THAN_MARGIN_HOURS=%r is negative; using 1 hour",
+            raw,
+        )
+        hours = 1
+    return timedelta(hours=hours)
+
+
+def last_run_marker_timestamp(account):
+    """Unix seconds from LastRun.last_run, or None when there is no marker.
+
+    This is the same value process_post compares when the row exists
+    (fetch_last_run returns it directly). The 4-week floor fetch_last_run
+    invents for a new account is not a LastRun, and must not be sent to Apify
+    or a first scrape would no longer return that account's newest posts.
+    """
+    if not account:
+        return None
+    try:
+        entry = LastRun.objects.get(account=account)
+    except LastRun.DoesNotExist:
+        return None
+    except Exception as exc:
+        # A lookup failure must not abort the scrape. Omitting the filter
+        # keeps the previous request; process_post still drops old posts.
+        logger.error("LastRun lookup failed for %s: %s", account, exc)
+        return None
+    raw = entry.last_run
+    if raw is None or str(raw).strip() == '':
+        return None
+    try:
+        ts = float(raw)
+    except (TypeError, ValueError):
+        logger.warning("LastRun.last_run for %s is not a timestamp: %r", account, raw)
+        return None
+    if ts <= 0:
+        return None
+    return ts
+
+
+def only_posts_newer_than_iso(account):
+    """ISO-8601 UTC cutoff for Apify, or None when the field should be omitted."""
+    if not apify_use_newer_than():
+        return None
+    ts = last_run_marker_timestamp(account)
+    if ts is None:
+        return None
+    cutoff = datetime.fromtimestamp(ts, tz=datetime_timezone.utc) - apify_newer_than_margin()
+    # Actor schema: YYYY-MM-DDTHH:MM:SSZ. An offset other than Z is rejected.
+    return cutoff.strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def with_only_posts_newer_than(run_input, account):
+    """Copy run_input and set onlyPostsNewerThan when a cutoff applies.
+
+    2026-11-28: instagram-post-scraper was called with username + resultsLimit
+    only, so a quiet night still paid about $0.0015 per already-seen post
+    (resultsLimit 5 on the nightly path, about 0.75¢; 8 on the legacy path,
+    about 1.2¢) and process_post dropped them afterwards. The cutoff is
+    LastRun.last_run minus APIFY_NEWER_THAN_MARGIN_HOURS (default 1).
+    resultsLimit stays the cap. APIFY_USE_NEWER_THAN=false omits the field.
+
+    skipPinnedPosts defaults to false, so a live run on 2026-11-28 still got
+    (and paid for) old pins that were older than the cutoff. The actor keeps
+    a pin that is actually newer than onlyPostsNewerThan and skips the rest
+    when skipPinnedPosts is true. The flag is sent only together with the
+    cutoff; with no LastRun or with the switch off it is left unset, which
+    is the actor's default of false.
+    """
+    payload = dict(run_input)
+    cutoff = only_posts_newer_than_iso(account)
+    if cutoff:
+        payload['onlyPostsNewerThan'] = cutoff
+        payload['skipPinnedPosts'] = True
+        logger.info(
+            "[APIFY_NEWER_THAN] account=%r onlyPostsNewerThan=%s skipPinnedPosts=true",
+            account, cutoff,
+        )
+    return payload
+
+
 def fetch_last_run(account):
     lower_bound = timezone.now() - timedelta(weeks=4)
     lower_bound_timestamp = lower_bound.timestamp()
@@ -929,7 +1064,9 @@ def clean_scrape_using_apify(account: str, output_file_path: str, enable_stories
         imageObjects = []
 
         if enable_feed:
-            runDos = client.actor("apify/instagram-post-scraper").call(run_input=run_input)
+            runDos = client.actor("apify/instagram-post-scraper").call(
+                run_input=with_only_posts_newer_than(run_input, account)
+            )
             with ThreadPoolExecutor(max_workers=5) as executor:
                 future_to_item = {executor.submit(process_post, item, account, biography, externalUrl, last_fetched): item for item in client.dataset(runDos["defaultDatasetId"]).iterate_items()}
                 for future in as_completed(future_to_item):
@@ -1039,7 +1176,9 @@ def scrape_using_apify(account: str, output_file_name: str, output_file_path: st
                 account,
             )
         else:
-            runDos = client.actor("apify/instagram-post-scraper").call(run_input=run_input)
+            runDos = client.actor("apify/instagram-post-scraper").call(
+                run_input=with_only_posts_newer_than(run_input, account)
+            )
             for item in client.dataset(runDos["defaultDatasetId"]).iterate_items():
                 _scrape_using_apify_process_feed_item(
                     item, account, biography, externalUrl, last_fetched, imageObjects,
