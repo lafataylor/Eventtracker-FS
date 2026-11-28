@@ -516,7 +516,10 @@ def create_event_from_instagram_link(request):
         
         client = ApifyClient(apify_api_key)
         
-        # Use Instagram Post Scraper to get post details
+        # One pasted post URL, not an account feed. instagram-scraper accepts
+        # onlyPostsNewerThan, but there is no LastRun to attach before this
+        # call, and a date filter would drop an older flyer the owner just
+        # pasted. Left unchanged 2026-11-28.
         run_input = {
             "directUrls": [instagram_url],
             "resultsType": "posts",
@@ -1168,7 +1171,10 @@ def experimental_scrape(request):
             break
 
         posts_run = client.actor("apify/instagram-post-scraper").call(
-            run_input={"username": [username], "resultsLimit": 5}
+            run_input=with_only_posts_newer_than(
+                {"username": [username], "resultsLimit": 5},
+                username,
+            )
         )
         posts = []
         for item in client.dataset(posts_run["defaultDatasetId"]).iterate_items():

@@ -195,6 +195,13 @@ USE_I18N = True
 
 USE_TZ = True
 
+# Apify date filter on the post scraper (and stories, which accept the same
+# field). Read again at call time from the environment, so
+# APIFY_USE_NEWER_THAN=false reverts the filter without a code change. The
+# process still has to be restarted to see a new env file. 2026-11-28.
+APIFY_USE_NEWER_THAN = os.getenv('APIFY_USE_NEWER_THAN', 'true')
+APIFY_NEWER_THAN_MARGIN_HOURS = os.getenv('APIFY_NEWER_THAN_MARGIN_HOURS', '1')
+
 
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/4.0/howto/static-files/
