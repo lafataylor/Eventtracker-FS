@@ -1008,13 +1008,21 @@ def with_only_posts_newer_than(run_input, account):
     about 1.2¢) and process_post dropped them afterwards. The cutoff is
     LastRun.last_run minus APIFY_NEWER_THAN_MARGIN_HOURS (default 1).
     resultsLimit stays the cap. APIFY_USE_NEWER_THAN=false omits the field.
+
+    skipPinnedPosts defaults to false, so a live run on 2026-11-28 still got
+    (and paid for) old pins that were older than the cutoff. The actor keeps
+    a pin that is actually newer than onlyPostsNewerThan and skips the rest
+    when skipPinnedPosts is true. The flag is sent only together with the
+    cutoff; with no LastRun or with the switch off it is left unset, which
+    is the actor's default of false.
     """
     payload = dict(run_input)
     cutoff = only_posts_newer_than_iso(account)
     if cutoff:
         payload['onlyPostsNewerThan'] = cutoff
+        payload['skipPinnedPosts'] = True
         logger.info(
-            "[APIFY_NEWER_THAN] account=%r onlyPostsNewerThan=%s",
+            "[APIFY_NEWER_THAN] account=%r onlyPostsNewerThan=%s skipPinnedPosts=true",
             account, cutoff,
         )
     return payload

@@ -6,11 +6,13 @@ LastRun inside process_post. These tests mock the Apify client and lock the
 run_input:
 
 - LastRun present: onlyPostsNewerThan is that marker minus the margin, as an
-  ISO-8601 UTC string the actor's input schema accepts.
+  ISO-8601 UTC string the actor's input schema accepts, and skipPinnedPosts
+  is true so an old pin is not returned and billed. A pin newer than the
+  cutoff is still kept.
 - No LastRun (including the 4-week floor fetch_last_run invents for
-  process_post): the field is omitted, so a new account still gets its
-  newest posts.
-- APIFY_USE_NEWER_THAN off: the field is omitted even when a marker exists.
+  process_post): both fields are omitted, so a new account still gets its
+  newest posts, pins included.
+- APIFY_USE_NEWER_THAN off: both fields are omitted even when a marker exists.
 
 resultsLimit stays the cap. The pasted-URL actor call is a single post the
 owner named, not an account feed, so it must not grow a date filter.
@@ -138,9 +140,11 @@ class NewerThanRunInputTests(TestCase):
         self.assertEqual(run_input['onlyPostsNewerThan'], '2026-11-27T15:00:00Z')
         self.assertEqual(run_input['onlyPostsNewerThan'], cutoff(1))
         self.assertRegex(run_input['onlyPostsNewerThan'], APIFY_NEWER_THAN_PATTERN)
-        # The profile actor has no such field; don't attach it there.
+        self.assertIs(run_input['skipPinnedPosts'], True)
+        # The profile actor has no such fields; don't attach them there.
         profile = self._post_input(client, 'apify/instagram-profile-scraper')
         self.assertNotIn('onlyPostsNewerThan', profile)
+        self.assertNotIn('skipPinnedPosts', profile)
 
     def test_nightly_omits_cutoff_when_the_account_has_no_last_run(self):
         # fetch_last_run still hands process_post a 4-week floor. That floor
@@ -149,12 +153,14 @@ class NewerThanRunInputTests(TestCase):
         run_input = self._post_input(client, 'apify/instagram-post-scraper')
         self.assertEqual(run_input, {'username': ['brand_new'], 'resultsLimit': 5})
         self.assertNotIn('onlyPostsNewerThan', run_input)
+        self.assertNotIn('skipPinnedPosts', run_input)
 
     def test_nightly_omits_cutoff_when_last_run_is_blank(self):
         self.marker_row('blank', last_run='')
         client = self._clean('blank')
         run_input = self._post_input(client, 'apify/instagram-post-scraper')
         self.assertNotIn('onlyPostsNewerThan', run_input)
+        self.assertNotIn('skipPinnedPosts', run_input)
 
     def test_nightly_omits_cutoff_when_the_switch_is_off(self):
         self.marker_row('venue')
@@ -162,6 +168,7 @@ class NewerThanRunInputTests(TestCase):
         client = self._clean('venue')
         run_input = self._post_input(client, 'apify/instagram-post-scraper')
         self.assertEqual(run_input, {'username': ['venue'], 'resultsLimit': 5})
+        self.assertNotIn('skipPinnedPosts', run_input)
 
     def test_env_margin_overrides_the_default_hour(self):
         self.marker_row('venue')
@@ -169,6 +176,7 @@ class NewerThanRunInputTests(TestCase):
         client = self._clean('venue')
         run_input = self._post_input(client, 'apify/instagram-post-scraper')
         self.assertEqual(run_input['onlyPostsNewerThan'], '2026-11-27T13:00:00Z')
+        self.assertIs(run_input['skipPinnedPosts'], True)
         self.assertEqual(run_input['resultsLimit'], 5)
 
     @override_settings(APIFY_USE_NEWER_THAN='true', APIFY_NEWER_THAN_MARGIN_HOURS='2')
@@ -179,6 +187,7 @@ class NewerThanRunInputTests(TestCase):
         client = self._clean('venue')
         run_input = self._post_input(client, 'apify/instagram-post-scraper')
         self.assertEqual(run_input['onlyPostsNewerThan'], '2026-11-27T14:00:00Z')
+        self.assertIs(run_input['skipPinnedPosts'], True)
 
     def test_legacy_scrape_sends_marker_and_keeps_results_limit_8(self):
         self.marker_row('legacy')
@@ -188,6 +197,7 @@ class NewerThanRunInputTests(TestCase):
             'username': ['legacy'],
             'resultsLimit': 8,
             'onlyPostsNewerThan': '2026-11-27T15:00:00Z',
+            'skipPinnedPosts': True,
         })
 
     def test_legacy_scrape_omits_cutoff_without_a_last_run(self):
@@ -201,6 +211,7 @@ class NewerThanRunInputTests(TestCase):
         client = self._legacy('legacy')
         run_input = self._post_input(client, 'apify/instagram-post-scraper')
         self.assertNotIn('onlyPostsNewerThan', run_input)
+        self.assertNotIn('skipPinnedPosts', run_input)
         self.assertEqual(run_input['resultsLimit'], 8)
 
     def test_stories_actor_accepts_the_same_field_and_gets_it(self):
@@ -218,6 +229,7 @@ class NewerThanRunInputTests(TestCase):
             ['https://www.instagram.com/stories_venue/'],
         )
         self.assertEqual(run_input['onlyPostsNewerThan'], '2026-11-27T15:00:00Z')
+        self.assertIs(run_input['skipPinnedPosts'], True)
 
     def test_stories_omit_cutoff_when_there_is_no_last_run(self):
         # The caller still passes fetch_last_run's 4-week floor as last_fetched.
@@ -240,6 +252,7 @@ class NewerThanRunInputTests(TestCase):
         )
         run_input = self._post_input(client, 'apify/instagram-scraper')
         self.assertNotIn('onlyPostsNewerThan', run_input)
+        self.assertNotIn('skipPinnedPosts', run_input)
         self.assertEqual(run_input['resultsType'], 'stories')
 
 
@@ -276,6 +289,7 @@ class ExperimentalScrapeNewerThanTests(TestCase):
             'username': ['some.promoter'],
             'resultsLimit': 5,
             'onlyPostsNewerThan': '2026-11-27T15:00:00Z',
+            'skipPinnedPosts': True,
         })
 
     def test_experimental_scrape_omits_cutoff_when_the_switch_is_off(self):
@@ -286,6 +300,7 @@ class ExperimentalScrapeNewerThanTests(TestCase):
             'username': ['some.promoter'],
             'resultsLimit': 5,
         })
+        self.assertNotIn('skipPinnedPosts', run_input)
 
 
 class PastedPostUrlStaysUnfilteredTests(TestCase):
