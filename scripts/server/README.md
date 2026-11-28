@@ -26,7 +26,7 @@ from 15 November, about 5.9 GB. The server copy was put back to `+3` on
 
 `logrotate-run-scrape.conf` is the repo copy of
 `/etc/logrotate.d/lafaslist-scrape`. It rotates
-`/home/ubuntu/EventTracker-API/API/run_scrape.log`: daily, or sooner once
-the file passes 50 MB, and it keeps two compressed copies. The runner in
-this repo (`API/API/run_scrape.sh`, and the admin Runs button) appends to
-`logs/run_scrape.log` instead, which this installed rule does not name.
+`/home/ubuntu/EventTracker-API/API/logs/run_scrape.log`, the file
+`run_scrape.sh` and the admin Runs button append to: daily, or sooner once
+the file passes 50 MB, and it keeps two compressed copies. The server
+config was corrected to this path on 2026-11-28.
