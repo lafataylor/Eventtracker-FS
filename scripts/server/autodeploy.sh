@@ -8,7 +8,7 @@
 #   preflight -> safety rail -> API tests -> API swap -> site build -> site swap
 #   -> live check (puts BOTH parts back if it fails) -> status page.
 # Ordinary website/API code may ship when preflight only fails the scrape
-# window or "pipeline wrote" (import still active); low disk still waits, and
+# running or "pipeline wrote" (import still active); low disk still waits, and
 # tips that add AUTO_APPLY migrations still wait for an idle import so the
 # db-maint lock path is not taken mid-scrape. Global preflight.sh is unchanged.
 # The server only READS from GitHub, so no deploy key or password ever leaves
@@ -132,25 +132,20 @@ mask_secrets() {
          -e 's/[A-Za-z_]*(KEY|SECRET|TOKEN|PASSWORD|PASS)[A-Za-z_]*=[^ ]*/[hidden]/g'
 }
 
-# Deploy hours in Central time, worked out from the UTC window so they stay
-# right across daylight saving.
-deploy_hours() {
-  local a b
-  a=$(TZ=America/Chicago date -d '03:00 UTC' '+%-I:%M %p' 2>/dev/null) \
-    && b=$(TZ=America/Chicago date -d '20:30 UTC' '+%-I:%M %p' 2>/dev/null) \
-    && echo "$a to $b Central" || echo "03:00 to 20:30 UTC"
-}
+# Deploys are allowed whenever no scrape is running (preflight checks the live
+# process since 2026-11-28; there are no fixed deploy hours any more).
+deploy_hours() { echo "whenever no scrape is running"; }
 
 # Why preflight said no, in plain words.
 wait_reason() { # preflight_output_file (only its FAIL lines count; passing lines mention the same words)
   local fails; fails=$(grep "FAIL" "$1")
   if echo "$fails" | grep -q "free"; then echo "Reason: the server is low on disk space. Tell Zain."
-  elif echo "$fails" | grep -q "scrape window"; then echo "Reason: it is outside deploy hours ($(deploy_hours))."
+  elif echo "$fails" | grep -q -E "scrape running|scrape window"; then echo "Reason: a scrape is running right now; it deploys once the scrape finishes."
   elif echo "$fails" | grep -q "pipeline wrote"; then echo "Reason: the nightly Instagram import is still running."
   else echo "Reason: the server's safety check said no: $(echo "$fails" | sed 's/^ *FAIL: //' | head -1)"; fi
 }
 
-# True when every FAIL line is the scrape-window or pipeline-idle soft gate.
+# True when every FAIL line is the scrape-running or pipeline-idle soft gate.
 # Low disk ("free") and any other FAIL stay hard — those always WAIT.
 # Passing lines that mention the same words do not count (same rule as wait_reason).
 preflight_import_soft_only() { # preflight_output_file
@@ -159,7 +154,7 @@ preflight_import_soft_only() { # preflight_output_file
   [ -n "$fails" ] || return 1
   while IFS= read -r line; do
     [ -n "$line" ] || continue
-    echo "$line" | grep -q "scrape window" && continue
+    echo "$line" | grep -q -E "scrape running|scrape window" && continue
     echo "$line" | grep -q "pipeline wrote" && continue
     return 1
   done <<< "$fails"
@@ -190,7 +185,7 @@ write_status() { # headline, details
     echo "Ordinary website and API code can go live any time, including while"
     echo "the nightly Instagram import is running. Database layout changes wait"
     echo "until the import is idle (and still need the database lock). Low disk"
-    echo "always waits. Deploy hours shown for reference: $(deploy_hours)."
+    echo "always waits. Deploys are allowed $(deploy_hours)."
     echo
     echo "RECENT"
     tail -n 8 "$STATE/history.log" 2>/dev/null | awk '{a[NR]=$0} END{for(i=NR;i>0;i--) print a[i]}'
@@ -315,7 +310,7 @@ main() {
     exit 1
   fi
 
-  # Preflight still runs for every tip. Soft scrape-window / pipeline-wrote
+  # Preflight still runs for every tip. Soft scrape-running / pipeline-wrote
   # fails may proceed for ordinary code (no new AUTO_APPLY migrations). Low
   # disk and unknown fails always WAIT. Migration tips wait so safe_migrate
   # never races the overnight import; the db-maint lock still gates them later.
@@ -329,11 +324,11 @@ main() {
       fi
     fi
     if [ -n "$soft" ] && [ -z "$migrate_needed" ]; then
-      log_history "$title: deploying despite import/hours (ordinary code)"
+      log_history "$title: deploying despite a running import (ordinary code)"
     else
       if [ "$(statefile waiting_sha)" != "$TARGET" ]; then
         echo "$TARGET" > "$STATE/waiting_sha"
-        log_history "$title: requested, waiting for the deploy hours"
+        log_history "$title: requested, waiting for the scrape to finish"
       fi
       write_status "WAITING to deploy $title" "$(wait_reason "$STATE/last-preflight.txt")
 It goes out on its own as soon as it can. Nothing to do."
