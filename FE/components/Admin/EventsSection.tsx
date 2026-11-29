@@ -26,6 +26,7 @@ import { FaBan } from 'react-icons/fa';
 import { Option } from '../../interface/filterInterface';
 import {
   adminEventsDenseSelectBtnClass,
+  adminEventsSectionBodyClass,
   adminEventsSectionHeaderClass,
 } from '../../utils/adminEventsDense';
 
@@ -221,11 +222,7 @@ const EventsSection = ({
   };
 
   return (
-    <div
-      className={
-        'flex flex-col h-full ' + (isExpanded ? 'w-full overflow-hidden' : '')
-      }
-    >
+    <div className={adminEventsSectionBodyClass(Boolean(isExpanded))}>
       <div
         onClick={() => {
           deleteItemsInStack();
