@@ -309,19 +309,27 @@ WIDE_MERGE_SCORE = 96.0
 # 24-33). Sits in the wide net as FLAG only: a shared template at two
 # venues is a human decision, and the same image a week later is a series.
 DHASH_MATCH_BITS = 6
-# Near-flyer band for owner story-frame / brand-template cousins
+# Mid-band: obvious crops / brand-cousin flyers that look "similar enough"
+# to a human without agreeing on title or place. Synthetic 5–10% edge
+# trims land ~10–20 bits (2026-11-17 crop probe); owner 2026-11-28 said
+# KOI Flagship SBS flyers sit in this band. NO second signal — review
+# only (SIMILAR_FLYER_REVIEW_SCORE). Stays well under the ~32 random
+# centre; do not raise DHASH_NEAR_BITS alone instead.
+DHASH_MID_BITS = 18
+# Outer near-flyer band for story-frame / brand-template cousins
 # (2026-11-17: Jazz Night pair ~34 bits, WeGood template ~28). Random
-# 64-bit dhashes centre near 32, so anything above MATCH_BITS ALSO needs
+# 64-bit dhashes centre near 32, so anything above MID_BITS ALSO needs
 # a second signal (title overlap or same place) — see similar_flyer().
 DHASH_NEAR_BITS = 34
 # token_set floor for that second signal when titles exist. Soft on
 # purpose: brand words / shared slogans ("jazz"/"monday", "yard") should
 # count; unrelated Alpha Night / Beta Party at two rooms must not.
 NEAR_FLYER_TITLE_SIM = 40.0
-# Place-only near-hash pairs sit UNDER FUZZY_THRESHOLD so the nightly
-# same_room auto-merge (score >= 82 at one place) does not hide two
-# different yoga sessions that reuse one brand template. Similar titles
-# still get WIDE_NET_SCORE and may merge when place + times agree.
+# Place-only near-hash pairs (and mid-band pairs with disagreeing titles)
+# sit UNDER FUZZY_THRESHOLD so the nightly same_room auto-merge
+# (score >= 82 at one place) does not hide two different yoga sessions
+# that reuse one brand template. Similar titles still get WIDE_NET_SCORE
+# and may merge when place + times agree.
 SIMILAR_FLYER_REVIEW_SCORE = 80.0
 # same_place_day (KOI-style untimed brand nights) uses the same under-82
 # review score for the same reason: place + blank times is not enough to
@@ -351,16 +359,22 @@ def same_flyer(a, b):
 
 
 def similar_flyer(a, b):
-    """Near artwork (≤ DHASH_NEAR_BITS) with a corroborating title or place.
+    """Near artwork (≤ DHASH_NEAR_BITS), with a mid-band shortcut.
 
-    Owner 2026-11-17: loosen enough to catch Jazz Night story frames and
-    WeGood brand-template cousins, without treating every ~32-bit dark
-    club photo pair as a duplicate. Exact same_flyer (≤6) is handled
-    separately and does not need the second signal.
+    - Mid-band (MATCH_BITS < d ≤ DHASH_MID_BITS): flag with no second
+      signal. Owner 2026-11-28: KOI SBS flyers are "similar enough";
+      synthetic obvious crops cluster here (~10–20 bits).
+    - Outer near band (MID_BITS < d ≤ DHASH_NEAR_BITS): still needs
+      title overlap ≥ NEAR_FLYER_TITLE_SIM or same_place — Jazz Night
+      (~34) / WeGood (~28) fixtures. Random hashes centre ~32, so the
+      outer band cannot stand alone.
+    Exact same_flyer (≤ MATCH_BITS) is handled separately.
     """
     d = _flyer_hamming(a, b)
     if d is None or d <= DHASH_MATCH_BITS or d > DHASH_NEAR_BITS:
         return False
+    if d <= DHASH_MID_BITS:
+        return True
     if a.get('name') and b.get('name'):
         if fuzz.token_set_ratio(a['name'], b['name']) >= NEAR_FLYER_TITLE_SIM:
             return True
