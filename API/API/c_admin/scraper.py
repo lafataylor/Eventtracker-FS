@@ -2953,18 +2953,19 @@ def temporarySaveToServer(exec_id: str, execution: dict, images_to_upload: dict,
 def saveImage(exec_id: str, user: str, filename: str, imagePath: str, link: str):
     imgB64Str = ""
     with open(imagePath, "rb") as img_file:
-        imgB64Str = base64.b64encode(img_file.read())
+        image_bytes = img_file.read()
+        imgB64Str = base64.b64encode(image_bytes)
 
         os.remove(imagePath)
 
-    print("Image details::: \n",filename,"\n",link,"\n",user,user.replace(".","-"),"\n\n\n")
-    print("Image: \n",imagePath,"\n....\n",imgB64Str)
-    print("More: \n",exec_id,"\n...",link)
-
-    logger.debug(f"Image details:-: \n{filename}\n{link}\n{user}\n{user.replace('.','-')}\n\n\n")
-    logger.debug(f"Image: \n{imagePath}\n....\n{imgB64Str}")
-    logger.debug(f"More: \n{exec_id}\n...{link}")
-    logger.debug(f"CHECK: {imgB64Str}")
+    # 2026-11-28: printing imgB64Str wrote 3.06 GiB into run_scrape.log in one
+    # night (5,134 flyers, 99.9% of the file). Those prints were leftover debug
+    # from 2025-01-30 and came in unchanged with PR #50. The upload below still
+    # sends the payload; this line is filename, link, user, byte size, exec_id.
+    logger.info(
+        "saveImage filename=%s link=%s user=%s bytes=%s exec_id=%s",
+        filename, link, user, len(image_bytes), exec_id,
+    )
 
     imageReq = requests.post(url=IMAGE_UPLOAD_CLOUD_FUNCTION_URL,
                              data={
