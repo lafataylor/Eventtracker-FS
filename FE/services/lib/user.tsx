@@ -37,12 +37,8 @@ export async function refetchUserToken(dispatch: Dispatch<any>) {
     Cookies.set('userToken', jwtToken, { expires: 1 });
     Cookies.set('userRefreshToken', newRefreshToken, { expires: 7 });
     Cookies.set('userTokenExpiry', expiryTime.toString(), { expires: 1 });
-
-    // Dispatch a success message to the user
-    dispatch({
-      type: SHOW_INFO_OVERLAY,
-      payload: { message: 'Session refreshed successfully.', isError: false },
-    });
+    // 2026-11-28: same as admin refetchToken — drop success overlay; failure
+    // still SHOW_INFO_OVERLAY below.
   } catch (error) {
     dispatch({
       type: SHOW_INFO_OVERLAY,
