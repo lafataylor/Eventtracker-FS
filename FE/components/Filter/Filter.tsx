@@ -16,6 +16,13 @@ import {
 import EventService from '../../services/lib/event';
 import { Event } from '../../interface/objects/simpleObject';
 import getFilterString, { colorFromClass } from '../../utils/color_convertor';
+import {
+  adminFilterAddLinkClass,
+  adminFilterFieldsClass,
+  adminFilterRemoveIconClass,
+  adminFilterRowClass,
+  adminFilterSheetClass,
+} from '../../utils/adminEventsSortFilter';
 
 const tailwindConfig = require('../../tailwind.config.js');
 const colors = tailwindConfig.theme.colors;
@@ -478,7 +485,7 @@ const Filter = ({
   return (
     <>
       <div
-        className="w-full lg:w-auto h-[95vh] lg:h-auto bg-charcoal-gray filter shadow-[0px_5.30739px_5.30739px_rgba(0,0,0,0.25)] shadow-transparent-black rounded-lg fixed lg:absolute right-0 top-[5vh] lg:top-16 p-6 px-6 lg:px-8 flex flex-col gap-4 z-[3] overflow-auto lg:overflow-visible"
+        className={adminFilterSheetClass()}
         onClick={(e) => {
           e.stopPropagation();
           closePopup()(dispatch);
@@ -541,16 +548,17 @@ const Filter = ({
         </div>
 
         {filter.filters.map((filter: FilterItemProps, index: number) => (
-          <div
-            className="grid grid-cols-2 lg:grid-cols-[auto_1fr_auto] items-center gap-5 bg-white p-4 rounded-xl lg:p-0 lg:rounded-none lg:bg-[#FFFFFF00]"
-            key={index}
-          >
+          <div className={adminFilterRowClass()} key={index}>
             <div
-              className="row-start-1"
+              className="lg:row-start-1 flex items-center justify-between gap-2"
               style={{ minWidth: index === 0 ? 0 : '4rem' }}
             >
-              {index === 0 ? null : (
-                <div className="w-full">
+              {index === 0 ? (
+                <span className="lg:hidden text-sm text-slate-black font-medium">
+                  Filter
+                </span>
+              ) : (
+                <div className="w-full min-w-0">
                   <Select
                     value={filter['conjugation']}
                     onChange={(newValue) =>
@@ -562,8 +570,15 @@ const Filter = ({
                   />
                 </div>
               )}
+              <div className="lg:hidden shrink-0">
+                <FiX
+                  className={adminFilterRemoveIconClass()}
+                  onClick={() => removeFilterHandler(index)}
+                  aria-label="Remove filter"
+                />
+              </div>
             </div>
-            <div className="grid grid-cols-2 col-span-2 lg:col-span-1 lg:flex justify-evenly gap-3 items-center relative ">
+            <div className={adminFilterFieldsClass()}>
               <div className="w-full lg:w-[11rem]">
                 <Select
                   value={filter['type']}
@@ -601,9 +616,6 @@ const Filter = ({
                 <div
                   className={
                     'relative bg-midnight w-full flex items-center gap-2 px-4 p-2 rounded-lg flex-1 ' +
-                    (filter['condition']['value'] === 'between'
-                      ? ''
-                      : 'col-span-2 lg:col-span-1 ') +
                     (filter['condition']['value'] === ''
                       ? 'pointer-events-none select-none'
                       : '')
@@ -669,14 +681,7 @@ const Filter = ({
                   }}
                 />
               ) : filter['type']['value'] === 'price' ? (
-                <div
-                  className={
-                    'bg-midnight w-full flex items-center gap-2 px-4 p-2 rounded-lg flex-1 ' +
-                    (filter['condition']['value'] === 'between'
-                      ? ''
-                      : 'col-span-2 lg:col-span-1 ')
-                  }
-                >
+                <div className="bg-midnight w-full flex items-center gap-2 px-4 p-2 rounded-lg flex-1">
                   <input
                     type="number"
                     className="bg-midnight text-mist-white w-full outline-none font-medium text-[0.8rem]"
@@ -732,14 +737,7 @@ const Filter = ({
                 />
               ) : filter['type']['value'] === 'price' &&
                 filter['condition']['value'] === 'between' ? (
-                <div
-                  className={
-                    'bg-midnight w-full flex items-center gap-2 px-4 p-2 rounded-lg flex-1 ' +
-                    (filter['condition']['value'] === 'between'
-                      ? ''
-                      : 'col-span-2 lg:col-span-1 ')
-                  }
-                >
+                <div className="bg-midnight w-full flex items-center gap-2 px-4 p-2 rounded-lg flex-1">
                   <input
                     type="number"
                     className="bg-midnight text-mist-white w-full outline-none font-medium text-[0.8rem]"
@@ -756,18 +754,16 @@ const Filter = ({
                 </div>
               ) : null}
             </div>
-            <div className="row-start-1 lg:row-start-auto justify-self-end">
+            <div className="hidden lg:block lg:row-start-auto justify-self-end">
               <FiX
-                className="w-5 h-5 cursor-pointer text-white"
+                className={adminFilterRemoveIconClass()}
                 onClick={() => removeFilterHandler(index)}
+                aria-label="Remove filter"
               />
             </div>
           </div>
         ))}
-        <div
-          className="w-fit text-white text-sm hover:cursor-pointer"
-          onClick={addFilterHandler}
-        >
+        <div className={adminFilterAddLinkClass()} onClick={addFilterHandler}>
           + Add more filters
         </div>
       </div>

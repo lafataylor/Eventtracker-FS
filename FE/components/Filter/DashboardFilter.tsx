@@ -891,6 +891,7 @@ const DashboardFilter: React.FC<DashboardFilterProps> = ({
                   setTempMobileSort(newValue as Option)
                 }
                 options={ language === 'es' ? Constants.spanishEventsSortingOptionsDashboard : Constants.eventsSortingOptionsDashboard}
+                layout="inline"
               />
             )}
             <button
