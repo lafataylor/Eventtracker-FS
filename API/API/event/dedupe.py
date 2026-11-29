@@ -283,6 +283,17 @@ WIDE_PLACE_TITLE_SIM = 45.0  # at one place on one day, leftover titles this ali
 WIDE_NEAR_TITLE_RATIO = 85.0 # leftover fuzz.ratio: OCR typos ("Alexis Ley" / "Alex Isley" = 90)
 WIDE_PLACE_NAME_SIM = 90.0
 WIDE_PLACE_ADDRESS_SIM = 85.0
+# Leading articles stripped before the place-name compare. Measured
+# 2026-11-28 on the owner's REFLECTIONS / Airliner pair: raw
+# "airliner bar" vs "the airliner" token_set is 80, under the 90 bar.
+# Dropping a leading "the" makes that pair 100. Do NOT lower the 90 bar
+# instead: "The Echoplex" vs "The Echo" also scores raw 80, and after
+# article strip falls to ~67 — safely distinct. Spanish/German/French
+# articles sit here because the corpus is multilingual.
+_VENUE_NAME_ARTICLES = frozenset({
+    'the', 'a', 'an', 'el', 'la', 'los', 'las', 'der', 'die', 'das',
+    'le', 'les',
+})
 # Review-only wide pairs. Above FUZZY_THRESHOLD so they read as candidates,
 # far below any auto-merge bar: "Happy Hour" at two venues on one night
 # must reach a human, not vanish.
@@ -312,6 +323,10 @@ NEAR_FLYER_TITLE_SIM = 40.0
 # different yoga sessions that reuse one brand template. Similar titles
 # still get WIDE_NET_SCORE and may merge when place + times agree.
 SIMILAR_FLYER_REVIEW_SCORE = 80.0
+# same_place_day (KOI-style untimed brand nights) uses the same under-82
+# review score for the same reason: place + blank times is not enough to
+# hide a card unattended.
+SAME_PLACE_DAY_REVIEW_SCORE = 80.0
 
 
 def _flyer_hamming(a, b):
@@ -352,11 +367,25 @@ def similar_flyer(a, b):
     return same_place(a, b)
 
 
+def venue_name_for_place(name):
+    """Venue name with leading articles removed, for same_place compares.
+
+    Keeps WIDE_PLACE_NAME_SIM at 90 while still treating "The Airliner" and
+    "Airliner Bar" as one room. See _VENUE_NAME_ARTICLES.
+    """
+    words = (name or '').split()
+    while words and words[0] in _VENUE_NAME_ARTICLES:
+        words = words[1:]
+    return ' '.join(words)
+
+
 def same_place(a, b):
     """Do two signatures name one venue? The name agrees, or the addresses
     share a house number and read alike."""
-    if (a['venue_name'] and b['venue_name'] and len(a['venue_name']) > 3
-            and fuzz.token_set_ratio(a['venue_name'], b['venue_name']) >= WIDE_PLACE_NAME_SIM):
+    na = venue_name_for_place(a.get('venue_name') or '')
+    nb = venue_name_for_place(b.get('venue_name') or '')
+    if (na and nb and len(na) > 3
+            and fuzz.token_set_ratio(na, nb) >= WIDE_PLACE_NAME_SIM):
         return True
     return bool(a['venue'] and b['venue']
                 and street_numbers(a['venue']) & street_numbers(b['venue'])
@@ -417,6 +446,17 @@ def wide_net_reason(a, b):
         return 'same_flyer'
     if similar_flyer(a, b):
         return 'similar_flyer'
+    # Owner 2026-11-28: KOI Flagship — Kids of Immigrants vs Small
+    # Business Saturday, same room and day, different flyers, both
+    # untimed. Titles score ~29 so leftover bars above never fire.
+    # Checked AFTER flyer matches so same artwork at one room still
+    # takes the same_flyer path (score 85 → same-room auto-merge keeps
+    # the fuller card). The 201 measured double-bills at one venue had
+    # DIFFERENT clock times and stay out via _times_aligned. Review
+    # only at SAME_PLACE_DAY_REVIEW_SCORE (80, under the 82 same-room
+    # merge bar) — never hide unattended.
+    if (place and titled and _times_aligned(a, b)):
+        return 'same_place_day'
     return None
 
 
@@ -428,6 +468,8 @@ def wide_net_merge_score(reason, a, b):
     Untitled same-place pairs stay review-only: an untitled row is the
     one we know least about. similar_flyer never clears the merge bar by
     score alone — place-only near-hashes use a review score under 82.
+    same_place_day is review-only on purpose (KOI-style brand nights with
+    unrelated titles need a human, not a silent hide).
     """
     if reason in ('same_place_same_time', 'same_place_near_title',
                   'same_title_same_place'):
@@ -444,6 +486,8 @@ def wide_net_flag_score(reason, a, b):
                 and fuzz.token_set_ratio(a['name'], b['name']) >= MIN_TITLE_SIM):
             return WIDE_NET_SCORE
         return SIMILAR_FLYER_REVIEW_SCORE
+    if reason == 'same_place_day':
+        return SAME_PLACE_DAY_REVIEW_SCORE
     return WIDE_NET_SCORE
 
 

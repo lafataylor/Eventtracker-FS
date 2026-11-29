@@ -353,3 +353,47 @@ class WideNetTests(TestCase):
                      image_dhash=self._flip_bits(base, 32))
         self._run()
         self.assertEqual(EventMatch.objects.count(), 0)
+
+    def test_airliner_bar_vs_the_airliner_reflections_is_caught(self):
+        # Owner 2026-11-28: REFLECTIONS vs REFLECTIONS NIGHT OF DANCE with
+        # venue spelling "Airliner Bar" / "The Airliner". Raw name similarity
+        # is 80, under the 90 place bar. Addresses intentionally carry NO
+        # house number — the street-number backup must not rescue the pair;
+        # only article-stripped name matching should. Disagreeing artists
+        # drag fused score under 82, but once place matches the leftover
+        # titles ("reflections" / "reflections night of dance", sort ~59)
+        # clear same_place_similar_title and auto-merge with blank times —
+        # same path as other same-room leftover matches.
+        a = self._ev('REFLECTIONS', 'REF1', venue='Airliner Bar',
+                     artist='A', city='Los Angeles')
+        b = self._ev('REFLECTIONS NIGHT OF DANCE', 'REF2', venue='The Airliner',
+                     artist='B', city='Los Angeles')
+        self._assert_the_old_rule_misses(a, b)
+        self._run()
+        self.assertEqual(len(self._visible(a, b)), 1)
+
+    def test_echoplex_is_not_the_echo(self):
+        # Guard: do NOT lower WIDE_PLACE_NAME_SIM to 80. Raw "The Echoplex"
+        # vs "The Echo" scores 80; after article strip it is ~67 and must
+        # stay distinct when titles also disagree. No shared house number.
+        a = self._ev('Matinee Set', 'ECH1', venue='The Echoplex',
+                     city='Los Angeles')
+        b = self._ev('Evening Bill', 'ECH2', venue='The Echo',
+                     city='Los Angeles')
+        self._run()
+        self.assertEqual(EventMatch.objects.count(), 0)
+
+    def test_koi_flagship_untimed_brand_night_is_queued_not_merged(self):
+        # Owner 2026-11-28: Kids of Immigrants vs Small Business Saturday at
+        # KOI Flagship, same day, different flyers, no clock times. Titles
+        # score ~29 so fused and leftover-title paths miss. Same place +
+        # same day + aligned (blank) times must QUEUE; never auto-merge —
+        # real double-bills at one room with blank times need a human.
+        a = self._ev('Kids of Immigrants', 'KOI1', venue='KOI Flagship',
+                     address='1201 S Broadway', city='Los Angeles')
+        b = self._ev('Small Business Saturday', 'KOI2', venue='KOI Flagship',
+                     address='1201 S Broadway', city='Los Angeles')
+        self._assert_the_old_rule_misses(a, b)
+        self._run()
+        self.assertTrue(self._pending(a, b))
+        self.assertEqual(Event.objects.filter(suppressed=True).count(), 0)
