@@ -266,15 +266,36 @@ class WideNetTests(TestCase):
         self.assertTrue(self._pending(a, b))
 
     def test_distinct_flyer_hashes_are_left_alone(self):
-        # 13 bits: past the 6-bit same-image bar, inside the 34-bit near
-        # band — but titles and rooms disagree, so no second signal and no
-        # match (2026-11-17: do not raise the bit bar alone).
+        # Outer near band (28 bits): past the mid-band (≤18) that needs no
+        # second signal, still inside DHASH_NEAR_BITS (34). Titles and rooms
+        # disagree → still no match. Do not raise the 34-bit bar alone
+        # (random 64-bit dhashes centre near 32).
+        base = '0000000000000000'
         a = self._ev('Alpha Night', 'FAR1', venue='Club Uno',
-                     image_dhash='0000000000000000')
+                     image_dhash=base)
         b = self._ev('Beta Party', 'FAR2', venue='Club Dos',
-                     address='Juárez 70', image_dhash='0000000000001fff')
+                     address='Juárez 70',
+                     image_dhash=self._flip_bits(base, 28))
         self._run()
         self.assertEqual(EventMatch.objects.count(), 0)
+
+    def test_koi_style_midband_flyers_queue_without_place_or_title(self):
+        # Owner 2026-11-28: KOI Flagship SBS flyers are "similar enough"
+        # even though titles disagree (~29, under the 40 near-flyer title
+        # floor). Mid-band Hamming (synthetic obvious crops ~10–20 bits)
+        # must queue on image alone — different rooms so same_place and
+        # same_place_day cannot rescue. Review only, never auto-merge.
+        base = '0000000000000000'
+        a = self._ev('Kids of Immigrants', 'KOIM1', venue='Hall One',
+                     address='One 1', city='LA',
+                     image_dhash=base)
+        b = self._ev('Small Business Saturday', 'KOIM2', venue='Hall Two',
+                     address='Two 2', city='LA',
+                     image_dhash=self._flip_bits(base, 14))
+        self._assert_the_old_rule_misses(a, b)
+        self._run()
+        self.assertTrue(self._pending(a, b))
+        self.assertEqual(Event.objects.filter(suppressed=True).count(), 0)
 
     def test_the_same_flyer_a_week_apart_is_not_flagged(self):
         # Same image on another day is a series, not a duplicate.
