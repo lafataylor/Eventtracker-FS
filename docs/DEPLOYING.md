@@ -28,18 +28,23 @@ The server checks that mark every two minutes. When it moves, the server:
 
 If a step fails before the swap, nothing on the live site changes.
 
-## Hours
+## When a deploy can go out
 
-Deploys run between **9pm and 2:30pm Central** in winter (**10pm and 3:30pm**
-in summer; the status page always shows today's hours). The nightly Instagram
-import runs in the gap and a deploy would interrupt it. If you deploy outside those
-hours, the status page says **WAITING** and it goes out on its own when the
-hours open. You don't need to do anything.
+Deploys are gated by a running scrape, not by fixed hours. There is no
+clock window. The server looks at whether a scrape process is actually
+running (the nightly cron, or the admin Run button). The hourly cleanup
+does not count.
+
+Ordinary website and API code can still go live while a scrape or the
+nightly Instagram import is running. Database layout changes (migrations)
+wait until that scrape has finished and the import is idle, and they still
+need the database lock. Low disk space always waits.
 
 ## What the status page can say
 
 - **LIVE**: your change is on the site.
-- **WAITING**: outside deploy hours; it will go by itself.
+- **WAITING**: low disk, or a database change waiting for a scrape or the
+  import to finish. It will go by itself when it can.
 - **DEPLOYING**: in progress.
 - **FAILED ... Trying again in a few minutes**: a passing problem (internet,
   a slow restart). It retries by itself, up to 3 times. Nothing to do.
@@ -70,6 +75,10 @@ undo the change on `main` too, otherwise the next deploy brings it back.
   `live_api_tree`, `live_fe_tree`, `history.log`, last test/build output).
   Status file `/var/www/lafaslist-deploy/status.txt`, served by nginx at
   `/deploy-status`.
+- Deploy gate: `scripts/server/preflight.sh`, on the server as
+  `/home/ubuntu/misc/preflight.sh`. It fails while a scrape is running,
+  while the pipeline wrote in the last 15 minutes, or under 3 G free.
+  Ordinary code may still ship through the first two; low disk always waits.
 - Safety rail tests: `make test-deploy`. Additive schema: a new migration
   with `AUTO_APPLY = True` (nullable AddField / AddIndex / CreateModel) is
   applied by `manage.py safe_migrate` after a verified SQLite backup, with

@@ -38,7 +38,7 @@ case "${1:-}" in
     quiet_push --force origin main:production    # production is only a pointer to what should be live
     echo "Requested: $(git log -1 --format='%h "%s"')"
     echo "The server picks this up within 2 minutes and takes about 5 to 10 minutes to put it live."
-    echo "Deploys run overnight to mid-afternoon Central (the status page shows today's hours); outside them it waits and goes out on its own."
+    echo "Deploys are gated by a running scrape, not by fixed hours. Ordinary code still goes out while one is running; a database change waits until it finishes."
     echo "Follow it with: make deploy-status   (or open $STATUS_URL)"
     ;;
   status)
