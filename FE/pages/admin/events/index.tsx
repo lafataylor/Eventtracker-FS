@@ -6,6 +6,7 @@ import {
   adminEventsDenseIconBtnClass,
   adminEventsDenseMainPaneClass,
   adminEventsDenseToolbarClass,
+  adminEventsListWrapClass,
   shouldHideAdminChrome,
 } from '../../../utils/adminEventsDense';
 import { useStore } from '../../../store/store';
@@ -741,7 +742,7 @@ const Index = () => {
             adminEventsDenseContentPadClass(chromeHidden)
           }
         >
-          <div className="w-[100%] h-full pr-2 flex flex-col gap-2 md:gap-8">
+          <div className={adminEventsListWrapClass()}>
             {search.show ? (
               <EventsSection
                 key="search"

@@ -125,3 +125,27 @@ export function adminEventsSectionHeaderClass(): string {
     'bg-beaming-orange hover:filter hover:brightness-[90%] hover:cursor-pointer'
   );
 }
+
+/**
+ * Outer wrapper around Search / Filtered / All Events accordion content.
+ * Must grow with the cards — not lock to the viewport height — so the
+ * Events page scroll body can scroll past the first few rows.
+ */
+export function adminEventsListWrapClass(): string {
+  // Was `h-full`. With EventsSection's old `h-full overflow-hidden`, that
+  // clamped the list to the pane and clipped every card below ~3 while the
+  // orange "Showing N event(s)" subtitle still counted the full array
+  // (owner 2026-11-28: search "Black friday" → Showing 12, three cards).
+  return 'w-full pr-2 flex flex-col gap-2 md:gap-8';
+}
+
+/**
+ * Accordion body around the event rows.
+ * Phone: grow with content (page scroll owns vertical scroll since dense
+ * chrome, 2026-11-27). Desktop: keep h-full + overflow-hidden so the
+ * table's max-h scroller stays contained.
+ */
+export function adminEventsSectionBodyClass(isExpanded: boolean): string {
+  if (!isExpanded) return 'flex flex-col';
+  return 'flex flex-col w-full md:h-full md:overflow-hidden';
+}

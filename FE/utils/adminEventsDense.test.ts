@@ -10,6 +10,8 @@ import {
   adminEventsDenseMainPaneClass,
   adminEventsDenseSelectBtnClass,
   adminEventsDenseToolbarClass,
+  adminEventsListWrapClass,
+  adminEventsSectionBodyClass,
   adminEventsSectionHeaderClass,
   shouldHideAdminChrome,
 } from './adminEventsDense.ts';
@@ -98,6 +100,34 @@ test('accordion before: orange connector is desktop-only', () => {
   for (const token of beforeUtils) {
     assert.match(token.trim(), /^md:before:/);
   }
+});
+
+test('list wrap grows with cards — no viewport h-full clamp', () => {
+  // Owner 2026-11-28: "Showing 12" with only ~3 cards visible was the
+  // h-full wrapper + section overflow-hidden clipping the rest.
+  const cls = adminEventsListWrapClass();
+  assert.match(cls, /\bw-full\b/);
+  assert.match(cls, /\bflex\b/);
+  assert.match(cls, /\bflex-col\b/);
+  assert.doesNotMatch(cls, /\bh-full\b/);
+  assert.doesNotMatch(cls, /\boverflow-hidden\b/);
+});
+
+test('expanded section body does not clip mobile list to the viewport', () => {
+  const collapsed = adminEventsSectionBodyClass(false);
+  assert.match(collapsed, /\bflex\b/);
+  assert.match(collapsed, /\bflex-col\b/);
+  assert.doesNotMatch(collapsed, /\bh-full\b/);
+  assert.doesNotMatch(collapsed, /\boverflow-hidden\b/);
+
+  const expanded = adminEventsSectionBodyClass(true);
+  assert.match(expanded, /\bw-full\b/);
+  // Phone must grow with content so the page scroll body can scroll.
+  assert.doesNotMatch(expanded, /(?:^|\s)h-full(?:\s|$)/);
+  assert.doesNotMatch(expanded, /(?:^|\s)overflow-hidden(?:\s|$)/);
+  // Desktop table still uses its own max-h scroller inside a contained pane.
+  assert.match(expanded, /\bmd:h-full\b/);
+  assert.match(expanded, /\bmd:overflow-hidden\b/);
 });
 
 test('scroll down hides chrome; scroll up reveals; top always shows', () => {
