@@ -219,11 +219,9 @@ export async function refetchToken(dispatch: Dispatch<any>) {
     Cookies.set('adminToken', newToken, { expires: 1 });
     Cookies.set('adminRefreshToken', newRefreshToken, { expires: 1 });
     Cookies.set('tokenExpiry', expiryTime.toString(), { expires: 1 });
-
-    dispatch({
-      type: SHOW_INFO_OVERLAY,
-      payload: { message: 'Session refreshed successfully.', isError: false },
-    });
+    // 2026-11-28: success used to SHOW_INFO_OVERLAY ("Session refreshed
+    // successfully") which blocked the Accounts table mid-row. Quiet success
+    // is enough; failure still surfaces below.
   } catch (error) {
     console.error('Error refreshing token:', error);
     dispatch({
