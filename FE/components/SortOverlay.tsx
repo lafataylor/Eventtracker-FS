@@ -2,14 +2,10 @@ import React from 'react';
 import { Option } from '../interface/filterInterface';
 import { closePopup } from '../store/actions/popup';
 import { useStore } from '../store/store';
-import { Constants } from '../utils/constants';
-
-const tailwindConfig = require('../tailwind.config.js');
-const colors = tailwindConfig.theme.colors;
-
-const midnight = colors['midnight'];
-const slateBlack = colors['slate-black'];
-const mistWhite = colors['mist-white'];
+import {
+  SortOverlayLayout,
+  sortOverlayPanelClass,
+} from '../utils/adminEventsSortFilter';
 
 interface SortOverlayProps {
   hide: Function;
@@ -17,9 +13,18 @@ interface SortOverlayProps {
   onChange: Function;
   options?: Option[];
   isHidden?: boolean;
+  /** popover = absolute menu under Sort (default). inline = sheet block. */
+  layout?: SortOverlayLayout;
 }
 
-const SortOverlay = ({ hide, value, onChange, options, isHidden }: SortOverlayProps) => {
+const SortOverlay = ({
+  hide,
+  value,
+  onChange,
+  options,
+  isHidden,
+  layout = 'popover',
+}: SortOverlayProps) => {
   const [, dispatch] = useStore();
 
   const sortOptions: Option[] = options
@@ -42,7 +47,9 @@ const SortOverlay = ({ hide, value, onChange, options, isHidden }: SortOverlayPr
 
   return (
     <div
-      className="lg:bg-slate-black text-mist-white lg:shadow-[0px_5.30739px_5.30739px_rgba(0,0,0,0.25)] shadow-transparent-black rounded-lg lg:absolute right-0 top-12 p-4   flex flex-col gap-4 z-[2]"
+      className={sortOverlayPanelClass(layout)}
+      role="menu"
+      aria-label="Sort options"
       onClick={(e) => {
         e.stopPropagation();
         closePopup()(dispatch);
@@ -52,6 +59,7 @@ const SortOverlay = ({ hide, value, onChange, options, isHidden }: SortOverlayPr
         {sortOptions.map((option) => (
           <div
             key={option.value}
+            role="menuitem"
             onClick={() => handleOptionClick(option)}
             className={`p-2 mr-1 rounded-lg cursor-pointer  ${
               value?.value === option.value

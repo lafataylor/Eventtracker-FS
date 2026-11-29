@@ -4,6 +4,11 @@ import 'react-calendar/dist/Calendar.css';
 import { closePopup, showPopup } from '../../store/actions/popup';
 import { useStore } from '../../store/store';
 import { Constants } from '../../utils/constants';
+import {
+  adminDateFieldCalendarClass,
+  adminDateFieldShortcutsClass,
+  adminDateFieldWrapClass,
+} from '../../utils/adminEventsSortFilter';
 
 interface DateFieldProps {
   value: Date | null;
@@ -54,7 +59,7 @@ const DateField = ({
   };
 
   return (
-    <div className="date_field relative w-fit">
+    <div className={adminDateFieldWrapClass()}>
       <input
         type="text"
         value={formattedDate}
@@ -93,12 +98,13 @@ const DateField = ({
       />
       {isShowCalendar ? (
         <div
-          className="absolute rounded-lg top-11 right-0 z-10 "
+          className={adminDateFieldCalendarClass()}
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="flex flex-row flex-nowrap">
+          <div className={adminDateFieldShortcutsClass()}>
             <button
-              className="text-[0.7rem] font-medium bg-midnight text-white px-4 py-2 rounded-full mt-2 mb-3 mr-2 uppercase whitespace-nowrap"
+              type="button"
+              className="text-[0.7rem] font-medium bg-midnight text-white px-4 py-2 rounded-full uppercase whitespace-nowrap"
               onClick={(e) => {
                 onChange(new Date());
                 setIsShowCalendar(false);
@@ -107,7 +113,8 @@ const DateField = ({
               Today
             </button>
             <button
-              className="text-[0.7rem] font-medium bg-midnight text-white px-4 py-2 rounded-full mt-2 mb-3 mr-2 uppercase whitespace-nowrap"
+              type="button"
+              className="text-[0.7rem] font-medium bg-midnight text-white px-4 py-2 rounded-full uppercase whitespace-nowrap"
               onClick={(e) => {
                 onChange(dateFromDays(1));
                 setIsShowCalendar(false);
@@ -116,7 +123,8 @@ const DateField = ({
               Tomorrow
             </button>
             <button
-              className="text-[0.7rem] font-medium bg-midnight text-white px-4 py-2 rounded-full mt-2 mb-3 uppercase whitespace-nowrap"
+              type="button"
+              className="text-[0.7rem] font-medium bg-midnight text-white px-4 py-2 rounded-full uppercase whitespace-nowrap"
               onClick={(e) => {
                 setRange({
                   prev: dateFromDays(-6),
@@ -131,7 +139,7 @@ const DateField = ({
           </div>
           <Calendar
             className={
-              '!max-w-max rounded-lg !bg-slate-black border-none text-[0.9rem] shadow-[0px_5px_5px_rgba(0,0,0,0.25)] shadow-transparent-black'
+              '!max-w-full rounded-lg !bg-slate-black border-none text-[0.9rem]'
             }
             onChange={(e: any) => {
               onChange(e);
