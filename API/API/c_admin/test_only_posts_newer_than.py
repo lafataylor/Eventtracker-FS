@@ -216,7 +216,10 @@ class NewerThanRunInputTests(TestCase):
 
     def test_stories_actor_accepts_the_same_field_and_gets_it(self):
         # apify/instagram-scraper input schema includes onlyPostsNewerThan
-        # next to resultsType=stories. Same marker, same margin.
+        # next to resultsType=stories. Same marker, same margin. The
+        # stories path also keeps resultsLimit from the 7-day floor PR.
+        from c_admin.scraper import APIFY_REELS_RESULTS_LIMIT
+
         self.marker_row('stories_venue')
         client = _RecordingClient()
         fetch_story_image_objects(
@@ -230,10 +233,15 @@ class NewerThanRunInputTests(TestCase):
         )
         self.assertEqual(run_input['onlyPostsNewerThan'], '2026-11-27T15:00:00Z')
         self.assertIs(run_input['skipPinnedPosts'], True)
+        self.assertEqual(run_input['resultsLimit'], APIFY_REELS_RESULTS_LIMIT)
 
-    def test_stories_omit_cutoff_when_there_is_no_last_run(self):
+    def test_stories_keep_seven_day_floor_when_there_is_no_last_run(self):
         # The caller still passes fetch_last_run's 4-week floor as last_fetched.
-        # That value is for process_post. Stories must not forward it.
+        # That value is for process_post and must not be forwarded. Stories
+        # still send the 7-day floor + resultsLimit so Apify does not fetch
+        # a deep reel history on a first scrape.
+        from c_admin.scraper import APIFY_REELS_RESULTS_LIMIT
+
         floor = (MARKER - timedelta(weeks=4)).timestamp()
         client = _RecordingClient()
         fetch_story_image_objects(client, 'new_stories', '', '', floor)
@@ -241,9 +249,15 @@ class NewerThanRunInputTests(TestCase):
         self.assertEqual(run_input, {
             'resultsType': 'stories',
             'directUrls': ['https://www.instagram.com/new_stories/'],
+            'onlyPostsNewerThan': '7 days',
+            'resultsLimit': APIFY_REELS_RESULTS_LIMIT,
         })
 
-    def test_stories_omit_cutoff_when_the_switch_is_off(self):
+    def test_stories_keep_seven_day_floor_when_the_switch_is_off(self):
+        # Kill switch skips the LastRun tighten; the hard 7-day floor and
+        # resultsLimit on stories/reels still apply (different concern).
+        from c_admin.scraper import APIFY_REELS_RESULTS_LIMIT
+
         self.marker_row('stories_venue')
         os.environ['APIFY_USE_NEWER_THAN'] = 'off'
         client = _RecordingClient()
@@ -251,7 +265,8 @@ class NewerThanRunInputTests(TestCase):
             client, 'stories_venue', '', '', MARKER.timestamp(),
         )
         run_input = self._post_input(client, 'apify/instagram-scraper')
-        self.assertNotIn('onlyPostsNewerThan', run_input)
+        self.assertEqual(run_input['onlyPostsNewerThan'], '7 days')
+        self.assertEqual(run_input['resultsLimit'], APIFY_REELS_RESULTS_LIMIT)
         self.assertNotIn('skipPinnedPosts', run_input)
         self.assertEqual(run_input['resultsType'], 'stories')
 
