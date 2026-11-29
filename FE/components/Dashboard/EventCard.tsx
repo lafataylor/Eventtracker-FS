@@ -885,14 +885,16 @@ function EventCard({
             // emitted and the weekday rendered browser-default black.
             // Match muted text elsewhere in this row (subtitle, desktop
             // weekday): text-mist-white/50. 2026-11-15.
-            // Multi-day spans (SAT–SUN) share this slot; slight tracking
-            // cut keeps the en-dash range inside the w-10 chrome. LAF-80.
+            // Multi-day spans (THU–SUN) must stay one line in w-10; 10px +
+            // letter-spacing still wrapped at the en-dash (owner screenshot
+            // 2026-11-29). Shrink + nowrap for spans only; single-day
+            // keeps 10px / 0.14em. LAF-80 follow-up.
             <p
               className={
-                'text-[10px] text-mist-white/50 leading-none ' +
+                'text-mist-white/50 leading-none whitespace-nowrap ' +
                 (listDateParts.weekday.includes('\u2013')
-                  ? 'tracking-[0.04em]'
-                  : 'tracking-[0.14em]')
+                  ? 'text-[8px] tracking-normal'
+                  : 'text-[10px] tracking-[0.14em]')
               }
             >
               {listDateParts.weekday}
@@ -901,9 +903,9 @@ function EventCard({
           {listDateParts.day ? (
             <p
               className={
-                'font-semibold text-mist-white leading-none mt-[3px] ' +
+                'font-semibold text-mist-white leading-none mt-[3px] whitespace-nowrap ' +
                 (listDateParts.day.includes('\u2013')
-                  ? 'text-[16px] '
+                  ? 'text-[12px] '
                   : 'text-[22px] ') +
                 dateStyle
               }
@@ -912,7 +914,17 @@ function EventCard({
             </p>
           ) : null}
           {listDateParts.month ? (
-            <p className="text-[10px] font-semibold tracking-[0.12em] text-beaming-orange leading-none mt-[3px]">
+            // Cross-month NOV–DEC matches weekday span width; 10px + tracking
+            // overflows w-10, so shrink + nowrap for spans only. Single-day
+            // month typography unchanged. LAF-80 follow-up 2026-11-29.
+            <p
+              className={
+                'font-semibold text-beaming-orange leading-none mt-[3px] whitespace-nowrap ' +
+                (listDateParts.month.includes('\u2013')
+                  ? 'text-[8px] tracking-normal'
+                  : 'text-[10px] tracking-[0.12em]')
+              }
+            >
               {listDateParts.month}
             </p>
           ) : null}
