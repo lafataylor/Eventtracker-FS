@@ -3,6 +3,11 @@
 // Mobile list date column: muted weekday (text-mist-white/50 in EventCard;
 // /45 is not a Tailwind opacity step and left the label black), large
 // padded day, orange month.
+//
+// Multi-day runs (start/end on different calendar days) use an en-dash
+// span in the same three-line chrome: SAT–SUN / 28–29 / NOV. Owner mock
+// 2026-11-29 (LAF-80) — replaces blanking when the card sits under a
+// later section day than the event's start.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { listDateStack } from './listDateStack.ts';
@@ -35,4 +40,35 @@ test('missing or invalid dates are blank', () => {
     day: '',
     month: '',
   });
+});
+
+test('same calendar day with end_date stays a single-day stack', () => {
+  const parts = listDateStack('2026-11-29T12:00:00', '2026-11-29T23:00:00');
+  assert.equal(parts.weekday, 'SUN');
+  assert.equal(parts.day, '29');
+  assert.equal(parts.month, 'NOV');
+  assert.equal(parts.monthDay, 'NOV 29');
+});
+
+test('cross-day span uses weekday and day ranges with en-dash', () => {
+  // Mock: Holiday Zone Arts & Crafts Market — SAT–SUN / 28–29 / NOV
+  const parts = listDateStack('2026-11-28T10:00:00', '2026-11-29T18:00:00');
+  assert.equal(parts.weekday, 'SAT–SUN');
+  assert.equal(parts.day, '28–29');
+  assert.equal(parts.month, 'NOV');
+  assert.equal(parts.monthDay, 'NOV 28–29');
+});
+
+test('null or invalid end_date does not force a span', () => {
+  assert.equal(listDateStack('2026-11-29T12:00:00', null).weekday, 'SUN');
+  assert.equal(listDateStack('2026-11-29T12:00:00', 'bogus').day, '29');
+  assert.equal(listDateStack('2026-11-29T12:00:00', '').month, 'NOV');
+});
+
+test('cross-month span ranges month and monthDay', () => {
+  const parts = listDateStack('2026-11-30T12:00:00', '2026-12-01T18:00:00');
+  assert.equal(parts.weekday, 'MON–TUE');
+  assert.equal(parts.day, '30–01');
+  assert.equal(parts.month, 'NOV–DEC');
+  assert.equal(parts.monthDay, 'NOV 30–DEC 1');
 });

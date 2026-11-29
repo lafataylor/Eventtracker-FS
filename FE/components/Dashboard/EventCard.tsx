@@ -232,10 +232,10 @@ function EventCard({
     sectionDayStartMs != null &&
     sectionDayStartMs !== eventStartDayStartMs;
 
-  const hideListDateForSpanningEvent =
-    isInListView &&
-    sectionDayStartMs != null &&
-    sectionDayStartMs !== eventStartDayStartMs;
+  // List view used to blank the date column when a short multi-day run
+  // appeared under a later section day than its start (owner 2026-09-18:
+  // avoid "says it starts on the 21st" under Today). LAF-80 / owner mock
+  // 2026-11-29: show an en-dash span (SAT–SUN / 28–29 / NOV) instead.
   function formatPrice(price: string) {
     if (!price) {
       return '...';
@@ -392,7 +392,7 @@ function EventCard({
     return chips;
   })();
 
-  const listDateParts = listDateStack(event.start_date);
+  const listDateParts = listDateStack(event.start_date, event.end_date);
 
   const listCityLine = (() => {
     const city = venue.city && venue.city.trim() !== '' ? venue.city.trim() : '';
@@ -758,24 +758,20 @@ function EventCard({
         </div>
         <div className="w-px self-stretch my-1.5 bg-[#403E3C]" aria-hidden="true" />
         <div className="text-left leading-tight pointer-events-none">
-          {!hideListDateForSpanningEvent && (
-            <>
-              {listDateParts.weekday && (
-                <p className="text-[12px] tracking-[0.12em] text-mist-white/50">
-                  {listDateParts.weekday}
-                </p>
-              )}
-              {listDateParts.monthDay && (
-                <p className="text-base font-semibold text-beaming-orange">
-                  {listDateParts.monthDay}
-                </p>
-              )}
-              {formattedTime(event.start_time) && (
-                <p className="text-[14px] text-mist-white/50 mt-0.5">
-                  {formattedTime(event.start_time)}
-                </p>
-              )}
-            </>
+          {listDateParts.weekday && (
+            <p className="text-[12px] tracking-[0.12em] text-mist-white/50">
+              {listDateParts.weekday}
+            </p>
+          )}
+          {listDateParts.monthDay && (
+            <p className="text-base font-semibold text-beaming-orange">
+              {listDateParts.monthDay}
+            </p>
+          )}
+          {formattedTime(event.start_time) && (
+            <p className="text-[14px] text-mist-white/50 mt-0.5">
+              {formattedTime(event.start_time)}
+            </p>
           )}
         </div>
         <div className="w-px self-stretch my-1.5 bg-[#403E3C]" aria-hidden="true" />
@@ -884,26 +880,38 @@ function EventCard({
           aria-hidden="true"
         />
         <div className="w-10 shrink-0 flex flex-col items-center justify-center text-center">
-          {!hideListDateForSpanningEvent && listDateParts.weekday ? (
+          {listDateParts.weekday ? (
             // /45 is not on Tailwind's opacity scale, so the class never
             // emitted and the weekday rendered browser-default black.
             // Match muted text elsewhere in this row (subtitle, desktop
             // weekday): text-mist-white/50. 2026-11-15.
-            <p className="text-[10px] tracking-[0.14em] text-mist-white/50 leading-none">
+            // Multi-day spans (SAT–SUN) share this slot; slight tracking
+            // cut keeps the en-dash range inside the w-10 chrome. LAF-80.
+            <p
+              className={
+                'text-[10px] text-mist-white/50 leading-none ' +
+                (listDateParts.weekday.includes('\u2013')
+                  ? 'tracking-[0.04em]'
+                  : 'tracking-[0.14em]')
+              }
+            >
               {listDateParts.weekday}
             </p>
           ) : null}
-          {!hideListDateForSpanningEvent && listDateParts.day ? (
+          {listDateParts.day ? (
             <p
               className={
-                'text-[22px] font-semibold text-mist-white leading-none mt-[3px] ' +
+                'font-semibold text-mist-white leading-none mt-[3px] ' +
+                (listDateParts.day.includes('\u2013')
+                  ? 'text-[16px] '
+                  : 'text-[22px] ') +
                 dateStyle
               }
             >
               {listDateParts.day}
             </p>
           ) : null}
-          {!hideListDateForSpanningEvent && listDateParts.month ? (
+          {listDateParts.month ? (
             <p className="text-[10px] font-semibold tracking-[0.12em] text-beaming-orange leading-none mt-[3px]">
               {listDateParts.month}
             </p>
@@ -1001,8 +1009,8 @@ function EventCard({
                 )}</span>
               </div>
               <div className={`flex flex-wrap md:flex-row md:gap-2 mt-1 md:mt-0 items-center md:justify-center`}>
-                {isInListView && !hideListDateForSpanningEvent && <FaRegCalendar className="w-3 h-3 text-beaming-orange w-4 h-4 mr-2 md:mr-0" />}
-                {isInListView && !hideListDateForSpanningEvent && <span
+                {isInListView && <FaRegCalendar className="w-3 h-3 text-beaming-orange w-4 h-4 mr-2 md:mr-0" />}
+                {isInListView && <span
                   className={`!font-bold text-[10px] md:text-[15px] text-beaming-orange ${dateStyle} `}
                 >
                   <span className="md:hidden !font-bold">
@@ -1017,7 +1025,7 @@ function EventCard({
                       : formattedDate()}
                   </span>
                 </span>}
-                {isInListView && !hideListDateForSpanningEvent && event.start_time != null && (
+                {isInListView && event.start_time != null && (
                   <span
                     className={`ml-5 hidden md:ml-0 font-bold text-[10px] md:text-[15px] text-beaming-orange ${dateStyle}`}
                   >
