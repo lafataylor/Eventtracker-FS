@@ -11,7 +11,16 @@ check() { # name expected actual
   if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1"; echo "     expected: [$2]"; echo "     actual:   [$3]"; FAILS=$((FAILS + 1)); fi
 }
 
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d)
+SCRAPE_STANDBYS=""
+cleanup() {
+  if [ -n "${SCRAPE_STANDBYS:-}" ]; then
+    kill $SCRAPE_STANDBYS 2>/dev/null || true
+    wait $SCRAPE_STANDBYS 2>/dev/null || true
+  fi
+  rm -rf "$T"
+}
+trap cleanup EXIT
 git -C "$T" init -q
 git -C "$T" config user.email t@t; git -C "$T" config user.name t
 mkdir -p "$T/API/API/event/migrations" "$T/FE/pages"
@@ -100,33 +109,76 @@ check "keys are masked" "token [hidden] and [hidden] ok" "$(echo "token sk-abc12
 
 # 9. Waiting reasons are plain words.
 P="$T/pre.txt"
-echo "  FAIL: inside the nightly scrape window (deploy between 03:00 and 20:30 UTC)" > "$P"
-check "outside hours is explained" "yes" "$(wait_reason "$P" | grep -q "outside deploy hours" && echo yes)"
-echo "  FAIL: pipeline wrote 3 min ago - too recent, may still be active" > "$P"
-printf '  ok: outside the scrape window\n  FAIL: pipeline wrote 3 min ago - too recent, may still be active\n' > "$P"
+echo "  FAIL: scrape running (pid 123) - deploy waits until it finishes" > "$P"
+check "running scrape is explained" "yes" "$(wait_reason "$P" | grep -q "a scrape is running" && echo yes)"
+printf '  ok: no scrape running\n  FAIL: pipeline wrote 3 min ago - too recent, may still be active\n' > "$P"
 check "passing lines never decide the reason" "Reason: the nightly Instagram import is still running." "$(wait_reason "$P")"
 echo "  FAIL: pipeline wrote 3 min ago - too recent, may still be active" > "$P"
 check "import running is explained" "Reason: the nightly Instagram import is still running." "$(wait_reason "$P")"
 echo "  FAIL: only 2.1 G free (need 3 G)" > "$P"
 check "low disk is explained" "Reason: the server is low on disk space. Tell Zain." "$(wait_reason "$P")"
 
-# 10. Soft preflight fails (scrape window / pipeline wrote) vs hard (disk).
+# 10. Soft preflight fails (scrape running / pipeline wrote) vs hard (disk).
 #     Ordinary code may proceed on soft; migrations and disk still wait.
+#     The old "scrape window" wording stays soft so a stale line does not
+#     hard-stop a deploy.
+echo "  FAIL: scrape running (pid 123) - deploy waits until it finishes" > "$P"
+check "scrape running alone is soft" "yes" "$(preflight_import_soft_only "$P" && echo yes || echo no)"
 echo "  FAIL: inside the nightly scrape window (deploy between 03:00 and 20:30 UTC)" > "$P"
-check "scrape window alone is soft" "yes" "$(preflight_import_soft_only "$P" && echo yes || echo no)"
+check "legacy scrape window line is still soft" "yes" "$(preflight_import_soft_only "$P" && echo yes || echo no)"
 echo "  FAIL: pipeline wrote 3 min ago - too recent, may still be active" > "$P"
 check "pipeline wrote alone is soft" "yes" "$(preflight_import_soft_only "$P" && echo yes || echo no)"
-printf '  FAIL: inside the nightly scrape window (deploy between 03:00 and 20:30 UTC)\n  FAIL: pipeline wrote 1 min ago - too recent, may still be active\n' > "$P"
+printf '  FAIL: scrape running (pid 123) - deploy waits until it finishes\n  FAIL: pipeline wrote 1 min ago - too recent, may still be active\n' > "$P"
 check "both soft fails together stay soft" "yes" "$(preflight_import_soft_only "$P" && echo yes || echo no)"
-printf '  ok: outside the scrape window\n  FAIL: pipeline wrote 3 min ago - too recent, may still be active\n' > "$P"
-check "passing scrape-window line does not harden pipeline-wrote" "yes" "$(preflight_import_soft_only "$P" && echo yes || echo no)"
+printf '  ok: no scrape running\n  FAIL: pipeline wrote 3 min ago - too recent, may still be active\n' > "$P"
+check "passing scrape line does not harden pipeline-wrote" "yes" "$(preflight_import_soft_only "$P" && echo yes || echo no)"
 echo "  FAIL: only 2.1 G free (need 3 G)" > "$P"
 check "low disk is hard" "no" "$(preflight_import_soft_only "$P" && echo yes || echo no)"
-printf '  FAIL: inside the nightly scrape window (deploy between 03:00 and 20:30 UTC)\n  FAIL: only 2.1 G free (need 3 G)\n' > "$P"
+printf '  FAIL: scrape running (pid 123) - deploy waits until it finishes\n  FAIL: only 2.1 G free (need 3 G)\n' > "$P"
 check "disk plus soft is still hard" "no" "$(preflight_import_soft_only "$P" && echo yes || echo no)"
 echo "  FAIL: something unexpected" > "$P"
 check "unknown FAIL is hard" "no" "$(preflight_import_soft_only "$P" && echo yes || echo no)"
 : > "$P"
 check "empty preflight output is not soft" "no" "$(preflight_import_soft_only "$P" && echo yes || echo no)"
+
+# 11. preflight.sh's scrape_pids: a live run_scrape counts; hourly --reap-only
+#     does not. The rest of preflight.sh needs the server (Django, disk), so
+#     this only loads the function and points it at short-lived stand-ins.
+if ! command -v pgrep >/dev/null 2>&1 || [ ! -d /proc/self ]; then
+  echo "skip scrape_pids (no pgrep or /proc)"
+else
+  # Quoted extraction: the function body has $vars that must not expand here.
+  sed -n '/^scrape_pids()/,/^}/p' "$HERE/preflight.sh" > "$T/scrape_pids.sh"
+  source "$T/scrape_pids.sh"
+  # Launch in this shell. A $(...) would wait out the sleep before
+  # returning the pid, so the stand-in would already be gone.
+  launch() { bash -c 'exec -a "$1" sleep 30' _ "$1" & }
+  launch "python3 manage.py run_scrape --exec-id 0"; admin_pid=$!
+  launch "/home/ubuntu/misc/run_scrape.sh"; cron_pid=$!
+  launch "/home/ubuntu/misc/run_scrape.sh --reap-only"; reap_pid=$!
+  SCRAPE_STANDBYS="$admin_pid $cron_pid $reap_pid"
+  seen_argv() { # pid needle
+    local i cmd
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+      if [ -r "/proc/$1/cmdline" ]; then
+        cmd=$(tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null || true)
+        case "$cmd" in *"$2"*) return 0 ;; esac
+      fi
+      sleep 0.05
+    done
+    return 1
+  }
+  seen_argv "$admin_pid" "manage.py run_scrape" || true
+  seen_argv "$cron_pid" "run_scrape.sh" || true
+  seen_argv "$reap_pid" "--reap-only" || true
+  found=$(scrape_pids | tr '\n' ' ')
+  has_pid() { case " $found " in *" $1 "*) echo yes ;; *) echo no ;; esac; }
+  check "scrape_pids sees admin run_scrape" "yes" "$(has_pid "$admin_pid")"
+  check "scrape_pids sees nightly run_scrape.sh" "yes" "$(has_pid "$cron_pid")"
+  check "scrape_pids ignores --reap-only" "no" "$(has_pid "$reap_pid")"
+  kill $SCRAPE_STANDBYS 2>/dev/null || true
+  wait $SCRAPE_STANDBYS 2>/dev/null || true
+  SCRAPE_STANDBYS=""
+fi
 
 [ "$FAILS" -eq 0 ] && echo "ALL PASSED" || { echo "$FAILS FAILED"; exit 1; }
