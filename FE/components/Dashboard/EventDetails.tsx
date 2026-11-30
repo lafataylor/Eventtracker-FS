@@ -1,19 +1,15 @@
 import { useRouter } from 'next/router';
 import React, { useEffect, useState } from 'react';
-import { FiClock, FiUser, FiX } from 'react-icons/fi';
-import { GrShare } from 'react-icons/gr';
-import { BsCreditCard2FrontFill } from 'react-icons/bs';
+import { FiClock, FiExternalLink, FiLink, FiUser, FiX } from 'react-icons/fi';
 import {
-  FaDollarSign,
   FaHeart,
-  FaMoneyBill,
+  FaInstagram,
+  FaMusic,
   FaRegCalendar,
   FaRegHeart,
-  FaShare,
-  FaStar,
-  FaWallet,
 } from 'react-icons/fa';
-import { FaLocationDot } from 'react-icons/fa6';
+import { FaLocationDot, FaTicket } from 'react-icons/fa6';
+import { HiSparkles } from 'react-icons/hi2';
 import { RiEdit2Line } from 'react-icons/ri';
 import { Event } from '../../interface/objects/simpleObject';
 import { updateEvent, uploadImage } from '../../services/lib/admin';
@@ -23,16 +19,13 @@ import {
   hideLoadingDialog,
   showLoadingDialog,
 } from '../../store/actions/loadingState';
-import { SHOW_IMAGE, SHOW_SPINNER } from '../../store/actions/type';
+import { SHOW_SPINNER } from '../../store/actions/type';
 import { useStore } from '../../store/store';
 import { Constants } from '../../utils/constants';
 import { formatEventDateSpan } from '../../utils/eventDateSpan';
 import {
-  formatLongDate,
-  formatTime,
   isMexicoCity,
   isSharedEventPage,
-  makeSlugFromName,
   sharedEventCityPath,
 } from '../../utils/utils';
 import ImageDialog from './ImageDialog';
@@ -41,11 +34,12 @@ import MapDialog from './MapDialog';
 import { coordsFromVenue } from '../../utils/cityRegion';
 import { Tooltip as ReactTooltip } from 'react-tooltip';
 import 'react-tooltip/dist/react-tooltip.css';
-import { hideFeedbackDialog, showFeedbackDialog } from '../../store/actions/feedbackDialog';
+import {
+  hideFeedbackDialog,
+  showFeedbackDialog,
+} from '../../store/actions/feedbackDialog';
 import FeedbackDialog from './FeedbackDialog';
-import getFilterString, { colorFromClass } from '../../utils/color_convertor';
-import { IoIosInformationCircle } from 'react-icons/io';
-import copy from 'copy-to-clipboard'; // Import copy-to-clipboard
+import copy from 'copy-to-clipboard';
 import InfoOverlay from '../Admin/InfoOverlay';
 import Spinner from '../Spinner';
 import EventService from '../../services/lib/event';
@@ -60,6 +54,32 @@ import {
   adminEventsDenseEditOverlayClass,
   adminEventsDenseEditSheetClass,
 } from '../../utils/adminEventsDense';
+import {
+  EVENT_DETAILS_ADDRESS_CLASS,
+  EVENT_DETAILS_CARD_CLASS,
+  EVENT_DETAILS_COPY_CTA_CLASS,
+  EVENT_DETAILS_FOOTER_CLASS,
+  EVENT_DETAILS_LABEL_PILL_CLASS,
+  EVENT_DETAILS_LABEL_VALUE_CLASS,
+  EVENT_DETAILS_OUTLINE_CTA_CLASS,
+  EVENT_DETAILS_PILL_CLASS,
+  EVENT_DETAILS_PRIMARY_CLASS,
+  EVENT_DETAILS_SECTION_HEADING_CLASS,
+  EVENT_DETAILS_TITLE_CLASS,
+  formatDetailAgeDisplay,
+  formatDetailPriceDisplay,
+  formatDetailRegionLine,
+  formatDetailTimeRange,
+  formatDetailWeekdayDate,
+  hasDetailText,
+  postedByLabel,
+  showPeopleCard,
+  showSpecsCard,
+  showTagsCard,
+  splitDetailTags,
+  suggestEditLabel,
+  viewOriginalPostLabel,
+} from '../../utils/eventDetailsLayout';
 
 interface EventDetailsProps {
   isEdit: boolean;
@@ -77,7 +97,6 @@ function EventDetails({
   const [state, dispatch] = useStore();
   const { eventDetailsDialog } = state;
 
-  // Helper function to determine currency symbol
   const getCurrencySymbol = () => {
     if (isMexicoCity(locationName)) {
       return 'MXN';
@@ -96,7 +115,6 @@ function EventDetails({
 
   const { overlay } = auth;
 
-  const [isMobile, setIsMobile] = useState(false);
   const [isMapDialogOpen, setIsMapDialogOpen] = useState(false);
 
   const [updatedEvent, setUpdatedEvent] = useState<null | Event>(null);
@@ -110,10 +128,6 @@ function EventDetails({
     }
   }, [eventDetailsDialog.event]);
 
-  useEffect(() => {
-    setIsMobile(window.innerWidth < 600);
-  }, []);
-
   const formatProperty = (propertyVal: any) => {
     if (propertyVal) {
       const firstVal = propertyVal.toString().split(Constants.delimiter)[0];
@@ -122,24 +136,15 @@ function EventDetails({
     return '...';
   };
 
-  const formatAddressAndVenue = (
-    address: null | string,
-    venue: null | string
-  ) => {
-    if (venue && address && !address.toLowerCase().includes(venue.toLowerCase())) {
-      return `${venue}, ${address}`;
-    }
-    return address ?? venue ?? 'N/A';
-  }
-
   const formatAddress = (
     address: null | string,
     city: null | string,
     state: null | string,
     country: null | string
   ) => {
-    // Simple approach like EventsSection - just concatenate with empty string fallbacks
-    return `${address || ''}, ${city || ''}, ${state || ''}, ${country || ''}`.replace(/,\s*,/g, ',').replace(/^,\s*|,\s*$/g, '');
+    return `${address || ''}, ${city || ''}, ${state || ''}, ${country || ''}`
+      .replace(/,\s*,/g, ',')
+      .replace(/^,\s*|,\s*$/g, '');
   };
 
   const makePageScrollable = () => {
@@ -194,21 +199,11 @@ function EventDetails({
     return '...';
   };
 
-  // "Aug 21 – Sep 18, 2026" for a multi-day run. After-hours +1 day Late
-  // collapses to one night (LAF-83 / same helper as list + card).
-  const formattedSpan = (start_date: string, end_date: string | null) =>
-    formatEventDateSpan(start_date, end_date, {
-      endTime: eventDetailsDialog.event?.end_time,
-      late: eventDetailsDialog.event?.late,
-    }) || formattedDate(start_date);
-
   const formattedTime = (time: string | null): string => {
     if (!time) return '';
-
     const match = time.match(/(\d+):(\d+)\s*(AM|PM)/i);
     if (!match) return '';
-
-    const [hour, minute, period] = match?.slice(1);
+    const [hour, minute, period] = match.slice(1);
     return `${parseInt(hour)}:${minute} ${period.toUpperCase()}`;
   };
 
@@ -363,67 +358,8 @@ function EventDetails({
     return <></>;
   }
 
-  const getStartsAt = (startDate: string, startTime: string) => {
-    return (
-      (startDate ? `${startDate}    ` : '') +
-      (startTime
-        ? '\u00A0\u00A0\u00A0\u00A0' + `${formattedTime(startTime)}`
-        : '')
-    );
-  };
-
-  const getEndsAt = (
-    startDate: string,
-    endDate: string,
-    endTime: string,
-    late: boolean,
-    isEdit?: boolean
-  ) => {
-    if (isEdit) {
-      if(endDate == '...' || endDate == null || endDate == '') {
-        if(endTime == '...' || endTime == null || endTime == '') {
-          return '...';
-        }
-      }
-    }
-
-    return (
-      (endDate && endDate != '...'
-        ? `${endDate}    `
-        : startDate
-        ? `${startDate}    `
-        : '') +
-      (endTime
-        ? '\u00A0\u00A0\u00A0\u00A0' + ` ${formattedTime(endTime)}`
-        : late
-        ? ' (EARLY MORNING)'
-        : '')
-    );
-  };
-
-  function formatPrice(price: string) {
-    if (!price) {
-      return '...';
-    }
-    const currencySymbol = getCurrencySymbol();
-    
-    if (!isNaN(parseFloat(price))) {
-      if (eventDetailsDialog.event.viewing_language == 'es') {
-        return currencySymbol + price.replaceAll('$', ' ').trim();
-      } else {
-        return currencySymbol + price.replace('$', '').trim();
-      }
-    }
-
-    if (eventDetailsDialog.event.viewing_language == 'es') {
-      return price.replaceAll('$', currencySymbol + ' ').trim();
-    }
-
-    return price.trim();
-  }
-
-  const getDisplayName = (event: Event, isEdit: boolean): string | null => {
-    if (isEdit) {
+  const getDisplayName = (event: Event, editing: boolean): string | null => {
+    if (editing) {
       return event.name;
     }
 
@@ -449,6 +385,7 @@ function EventDetails({
   const posterProfileUrl = instagramProfileUrl(
     eventDetailsDialog.event.poster?.user
   );
+  const lang = eventDetailsDialog.event.viewing_language;
 
   const handleCopyLink = () => {
     const link = `https://lafaslist.com/event/share/${
@@ -459,7 +396,7 @@ function EventDetails({
         type: 'SHOW_INFO_OVERLAY',
         payload: {
           message:
-            eventDetailsDialog.event.viewing_language === 'es'
+            lang === 'es'
               ? 'Link del evento copiado exitosamente'
               : 'Event link copied to clipboard',
         },
@@ -469,7 +406,7 @@ function EventDetails({
         type: 'SHOW_INFO_OVERLAY',
         payload: {
           message:
-            eventDetailsDialog.event.viewing_language === 'es'
+            lang === 'es'
               ? 'Error al copiar el link del evento'
               : 'Error copying event link to clipboard',
         },
@@ -480,7 +417,7 @@ function EventDetails({
   async function handleFavoriteClick(id: number): Promise<void> {
     pop();
     if (!auth.isUserLoggedIn) {
-      router.push('/login'); // Redirect to login if not logged in
+      router.push('/login');
       return;
     }
 
@@ -503,7 +440,7 @@ function EventDetails({
   async function handleUnfavoriteClick(id: number): Promise<void> {
     pop();
     if (!auth.isUserLoggedIn) {
-      router.push('/login'); // Redirect to login if not logged in
+      router.push('/login');
       return;
     }
     setFavoriteStatusJustEdited(true);
@@ -522,9 +459,7 @@ function EventDetails({
     }, HEART_POP_MS);
   }
 
-  function handleImageEdit(id: number) {
-    //console.log('Editing event:', id);
-
+  function handleImageEdit(_id: number) {
     const fileInput = document.createElement('input');
     fileInput.type = 'file';
     fileInput.accept = 'image/*';
@@ -533,9 +468,8 @@ function EventDetails({
       if (file) {
         try {
           setNewImageUploading(true);
-          const response = await uploadImage(file) as any;
+          const response = (await uploadImage(file)) as any;
           const imageUrl = response?.data?.image_url;
-          //console.log('Image uploaded successfully:', imageUrl);
           setNewImageUrl(imageUrl);
           onValueChangeHandler('orig_thumb', imageUrl);
           setNewImageUploading(false);
@@ -548,6 +482,159 @@ function EventDetails({
     fileInput.click();
   }
 
+  const openMap = () => {
+    dispatch({ type: SHOW_SPINNER });
+    setIsMapDialogOpen(true);
+    const fullAddress = formatAddress(
+      eventDetailsDialog.event.venue?.address,
+      eventDetailsDialog.event.venue?.city,
+      eventDetailsDialog.event.venue?.state,
+      eventDetailsDialog.event.venue?.country
+    );
+    // Prefer feed-cached venue lat/lng when present so the
+    // preview pin does not wait on the broken server geocode.
+    showMap(
+      fullAddress,
+      coordsFromVenue(eventDetailsDialog.event.venue)
+    )(dispatch);
+  };
+
+  const favorited =
+    hasNewFavoritedValue
+      ? isFavorite
+      : Boolean(eventDetailsDialog.event.is_favorite);
+
+  const renderHeart = (className: string) => {
+    if (favoriteStatusJustEdited) {
+      return (
+        <FaHeart
+          key={heartPopKey}
+          className={`${className} text-beaming-orange animate-heart-pop`}
+        />
+      );
+    }
+    if (favorited) {
+      return (
+        <FaHeart
+          key={heartPopKey}
+          className={`${className} text-beaming-orange ${heartPopClass}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            handleUnfavoriteClick(eventDetailsDialog.event.id);
+          }}
+        />
+      );
+    }
+    return (
+      <FaRegHeart
+        key={heartPopKey}
+        className={`${className} text-beaming-orange ${heartPopClass}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          handleFavoriteClick(eventDetailsDialog.event.id);
+        }}
+      />
+    );
+  };
+
+  // Specs card values (view mode uses formatted display; edit keeps raw fields).
+  const weekdayDate = formatDetailWeekdayDate(
+    eventDetailsDialog.event.start_date
+  );
+  const dateSpan =
+    formatEventDateSpan(
+      eventDetailsDialog.event.start_date,
+      eventDetailsDialog.event.end_date,
+      {
+        endTime: eventDetailsDialog.event.end_time,
+        late: eventDetailsDialog.event.late,
+      }
+    ) || weekdayDate;
+  const timeRange = formatDetailTimeRange(
+    eventDetailsDialog.event.start_time,
+    eventDetailsDialog.event.end_time,
+    eventDetailsDialog.event.late
+  );
+  const venueName = eventDetailsDialog.event.venue?.name?.trim() || '';
+  const regionLine = formatDetailRegionLine({
+    city: eventDetailsDialog.event.venue?.city,
+    state: eventDetailsDialog.event.venue?.state,
+    country: eventDetailsDialog.event.venue?.country,
+  });
+  const streetLine = (eventDetailsDialog.event.venue?.address || '').trim();
+  const hasLocation = Boolean(venueName || streetLine || regionLine);
+  const priceDisplay = formatDetailPriceDisplay(
+    eventDetailsDialog.event.price,
+    { currencySymbol: getCurrencySymbol(), viewingLanguage: lang }
+  );
+  const ageDisplay = formatDetailAgeDisplay({
+    ageBarrier: eventDetailsDialog.event.age_barrier,
+    isAgeRestricted: (updatedEvent as Event).is_age_restricted,
+    viewingLanguage: lang,
+  });
+
+  const hasArtist = hasDetailText(eventDetailsDialog.event.artist);
+  const hasOpener = hasDetailText(eventDetailsDialog.event.opener);
+  const hasHost = hasDetailText(eventDetailsDialog.event.host);
+  const hasPromoter = hasDetailText(eventDetailsDialog.event.promoter);
+  const genreTags = splitDetailTags(eventDetailsDialog.event.genres);
+  const includeTags = splitDetailTags(eventDetailsDialog.event.offering);
+  const hasGenres = genreTags.length > 0;
+  const hasIncludes = includeTags.length > 0;
+
+  const specsVisible = showSpecsCard({
+    isEdit,
+    hasDate: Boolean(eventDetailsDialog.event.start_date),
+    hasTime: Boolean(timeRange),
+    hasLocation,
+    hasPrice: Boolean(priceDisplay),
+    hasAge: Boolean(ageDisplay),
+  });
+  const peopleVisible = showPeopleCard({
+    isEdit,
+    hasArtist,
+    hasOpener,
+    hasHost,
+    hasPromoter,
+  });
+  const tagsVisible = showTagsCard({
+    isEdit,
+    hasGenres,
+    hasIncludes,
+  });
+
+  const labelValueRow = (
+    label: string,
+    field: string,
+    value: string | null | undefined,
+    show: boolean
+  ) => {
+    if (!show) return null;
+    return (
+      <div key={field} className="flex items-start gap-3">
+        <span className={EVENT_DETAILS_LABEL_PILL_CLASS}>{label}</span>
+        <div
+          className={
+            EVENT_DETAILS_LABEL_VALUE_CLASS +
+            (isEdit ? ' text-beaming-orange flex-1' : ' flex-1')
+          }
+          contentEditable={isEdit}
+          suppressContentEditableWarning
+          onInput={
+            isEdit
+              ? (e) =>
+                  onValueChangeHandler(field, (e.target as any).outerText)
+              : undefined
+          }
+        >
+          {formatProperty(value)}
+        </div>
+      </div>
+    );
+  };
+
+  const posterHandle = eventDetailsDialog.event.poster?.user || '';
+
   return (
     <>
       <div
@@ -558,7 +645,7 @@ function EventDetails({
       >
         <div
           className={
-            'bg-slate-black z-20 max-w-6xl mx-auto w-full flex flex-col p-5 pb-8 lg:rounded-lg rounded-lg shadow-[8px_8px_32px_rgba(0,0,0,0.25)] shadow-transparent-black overflow-auto ' +
+            'bg-slate-black z-20 max-w-6xl mx-auto w-full flex flex-col p-4 sm:p-5 pb-8 lg:rounded-2xl rounded-2xl shadow-[8px_8px_32px_rgba(0,0,0,0.25)] shadow-transparent-black overflow-auto ' +
             adminEventsDenseEditSheetClass(denseAdminChrome)
           }
           onClick={(e) => {
@@ -566,68 +653,43 @@ function EventDetails({
             setIsEditOfferings(false);
           }}
         >
-          <div className="flex justify-between lg:justify-end">
-            <p className="text-2xl lg:hidden flex -mt-1 pb-2 text-off-white font-semibold mb-4 md:mb-0">
+          {/* Title + heart + close — matches mock header */}
+          <div className="flex items-start justify-between gap-3 mb-3">
+            <h2
+              className={
+                EVENT_DETAILS_TITLE_CLASS +
+                (isEdit ? ' text-beaming-orange' : '') +
+                ' flex-1 min-w-0'
+              }
+              contentEditable={isEdit}
+              suppressContentEditableWarning
+              onInput={(e) =>
+                onValueChangeHandler('name', (e.target as any).outerText)
+              }
+            >
               {formatProperty(displayName)}
-            </p>
-            <FiX
-              onClick={() => {
-                closeDetails();
-              }}
-              className="flex flex-shrink-0 justify-end w-5 h-5 lg:w-7 lg:h-7 hover:cursor-pointer text-white"
-            />
+            </h2>
+            <div className="flex items-center gap-3 shrink-0 pt-1">
+              {!isEdit && (
+                <span className="hover:cursor-pointer">
+                  {renderHeart('w-6 h-6')}
+                </span>
+              )}
+              <FiX
+                onClick={() => {
+                  closeDetails();
+                }}
+                className="w-6 h-6 hover:cursor-pointer text-beaming-orange"
+              />
+            </div>
           </div>
-          <span className="text-beaming-orange md:hidden flex-1 mt-[-16px] mb-[18px]">
-            {favoriteStatusJustEdited ? (
-              <FaHeart
-                key={heartPopKey}
-                className="w-6 h-6 text-beaming-orange animate-heart-pop"
-              />
-            ) : hasNewFavoritedValue ? (
-              isFavorite ? (
-                <FaHeart
-                  key={heartPopKey}
-                  className={`w-6 h-6 text-beaming-orange ${heartPopClass}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleUnfavoriteClick(eventDetailsDialog.event.id);
-                  }}
-                />
-              ) : (
-                <FaRegHeart
-                  key={heartPopKey}
-                  className={`w-6 h-6 text-beaming-orange ${heartPopClass}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleFavoriteClick(eventDetailsDialog.event.id);
-                  }}
-                />
-              )
-            ) : eventDetailsDialog.event.is_favorite ? (
-              <FaHeart
-                key={heartPopKey}
-                className={`w-6 h-6 text-beaming-orange ${heartPopClass}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleUnfavoriteClick(eventDetailsDialog.event.id);
-                }}
-              />
-            ) : (
-              <FaRegHeart
-                key={heartPopKey}
-                className={`w-6 h-6 text-beaming-orange ${heartPopClass}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleFavoriteClick(eventDetailsDialog.event.id);
-                }}
-              />
-            )}
-          </span>
 
-          <div className="flex flex-col lg:flex-row">
-            <div className="md:max-h-full md:w-[50%] md:max-w-[50%] mx-auto lg:mr-4 pb-4 lg:pl-4 relative">
-              <div className="absolute inset-0 flex items-center justify-center bg-gray-200 rounded-xl w-full h-full z-[0]">
-                {eventDetailsDialog.event.orig_thumb == null || newImageUploading ? (
+          <div className="flex flex-col lg:flex-row lg:gap-6">
+            {/* Flyer */}
+            <div className="w-full lg:w-[48%] lg:max-w-[48%] mx-auto lg:mx-0 pb-4 relative">
+              <div className="absolute inset-0 flex items-center justify-center bg-midnight rounded-2xl w-full h-full z-[0]">
+                {eventDetailsDialog.event.orig_thumb == null ||
+                newImageUploading ? (
                   <Spinner colorClass={'text-beaming-orange'} size={48} />
                 ) : (
                   <></>
@@ -636,7 +698,7 @@ function EventDetails({
 
               {!newImageUploading && (
                 <div
-                  className="relative z-[10] w-full cursor-pointer rounded-xl overflow-hidden"
+                  className="relative z-[10] w-full cursor-pointer rounded-2xl overflow-hidden"
                   style={{ maxHeight: '90vh', cursor: 'pointer' }}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -653,7 +715,7 @@ function EventDetails({
                   }}
                 >
                   <img
-                    className="w-full h-full object-cover rounded-xl pointer-events-none block"
+                    className="w-full h-full object-cover rounded-2xl pointer-events-none block"
                     src={newImageUrl ?? eventDetailsDialog.event.orig_thumb}
                     alt="Event Picture"
                     draggable={false}
@@ -673,667 +735,402 @@ function EventDetails({
               )}
             </div>
 
-            <div
-              className={`flex flex-col flex-1 items-end lg:gap-4 lg:px-4 justify-between ${
-                isMobile ? 'mt-4 ' : ''
-              }`}
-            >
-              <div
-                className={`bg-gradient-to-r from-beaming-orange-dark to-beaming-orange-light p-4 text-off-white grid grid-cols-[1fr_1.2fr] lg:hidden rounded-lg font-medium gap-2 ${
-                  isMobile ? ' mb-4 w-full ' : ' justify-evenly '
-                }`}
-              >
-                <div
-                  className={`flex flex-col text-sm border-r-2 justify-evenly pr-2 border-slate-black  p-1`}
-                >
-                  <div className="flex items-center gap-3">
-                    <FaRegCalendar className="w-4 h-4 text-slate-black" />
-                    <span>
-                      {eventDetailsDialog.event.start_date
-                        ? formatLongDate(
-                            new Date(eventDetailsDialog.event.start_date)
-                          )
-                        : 'N/A'}
-                    </span>
-                  </div>
-                  <div className="flex  items-center gap-3">
-                    <FiClock size={17} className=" text-slate-black" />
-                    <span>
-                      {eventDetailsDialog.event.start_time
-                        ? formattedTime(eventDetailsDialog.event.start_time)
-                        : '...'}
-                    </span>
-                  </div>
-                  <div className="flex  items-center gap-3">
-                    <FaMoneyBill className="w-4 h-4 text-slate-black" />
-                    <span>{formatPrice(eventDetailsDialog.event.price)}</span>
-                  </div>
+            {/* Details column */}
+            <div className="flex flex-col flex-1 gap-3 min-w-0">
+              {isEdit ? (
+                <div className="text-left text-sm text-ash-beige">
+                  Click on any event detail to make changes. Save using the
+                  button below.
                 </div>
-                <div className="min-w-[48%] flex flex-col gap-1 justify-evenly text-sm">
-                  <div className="flex  items-start  gap-3">
-                    <FaLocationDot className="w-[16px] h-[16px] mt-2 text-slate-black" />
-                    <span
-                      className="max-w-[80%] hover:underline hover:!text-teal-ocean hover:cursor-pointer"
-                      onClick={() => {
-                        dispatch({ type: SHOW_SPINNER });
-                        setIsMapDialogOpen(true);
-                        // Use complete address for better geocoding accuracy
-                        const fullAddress = formatAddress(
-                          eventDetailsDialog.event.venue?.address,
-                          eventDetailsDialog.event.venue?.city,
-                          eventDetailsDialog.event.venue?.state,
-                          eventDetailsDialog.event.venue?.country
-                        );
-                        // Prefer feed-cached venue lat/lng when present so the
-                        // preview pin does not wait on the broken server geocode.
-                        showMap(
-                          fullAddress,
-                          coordsFromVenue(eventDetailsDialog.event.venue)
-                        )(dispatch);
-                      }}
-                      >
-                      {formatAddressAndVenue(eventDetailsDialog.event.venue?.address, eventDetailsDialog.event.venue?.name)}
-                    </span>
-                  </div>
-                  <div className="flex  items-center gap-3">
-                    <FiUser className="w-4 h-4 text-slate-black" />
-                    <span>
-                      {(updatedEvent as Event).is_age_restricted
-                        ? eventDetailsDialog.event.viewing_language === 'es'
-                          ? '21+ solo'
-                          : '21+ only'
-                        : ''}
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <div className="flex flex-col w-full">
-                <div className="lg:max-w-[100%] lg:flex gap-3 items-start">
-                  <h2
-                    className={`text-mist-white text-2xl lg:flex hidden my-2 font-semibold outline-none focus:bg-white focus:border-2 focus:border-solid focus:border-ocean-blue focus:px-2 focus:py-1 focus:rounded-md ${
-                      isEdit ? ' text-beaming-orange ' : ' text-ash-beige '
-                    }`}
-                    contentEditable={isEdit}
-                    onInput={(e) =>
-                      onValueChangeHandler('name', (e.target as any).outerText)
-                    }
-                  >
-                    {formatProperty(displayName)}
-                  </h2>
-                  {!isEdit && (
-                    <div className="flex items-center gap-3 mt-[10px] hidden md:flex hover:cursor-pointer">
-                      {favoriteStatusJustEdited ? (
-                        <FaHeart
-                          key={heartPopKey}
-                          className="w-6 h-6 text-beaming-orange animate-heart-pop"
-                        />
-                      ) : hasNewFavoritedValue ? (
-                        isFavorite ? (
-                          <FaHeart
-                            key={heartPopKey}
-                            className={`w-6 h-6 text-beaming-orange ${heartPopClass}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleUnfavoriteClick(
-                                eventDetailsDialog.event.id
-                              );
-                            }}
-                          />
-                        ) : (
-                          <FaRegHeart
-                            key={heartPopKey}
-                            className={`w-6 h-6 text-beaming-orange ${heartPopClass}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleFavoriteClick(eventDetailsDialog.event.id);
-                            }}
-                          />
-                        )
-                      ) : eventDetailsDialog.event.is_favorite ? (
-                        <FaHeart
-                          key={heartPopKey}
-                          className={`w-6 h-6 text-beaming-orange ${heartPopClass}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleUnfavoriteClick(eventDetailsDialog.event.id);
-                          }}
-                        />
+              ) : null}
+
+              {/* Card 1 — date / time / place / price / age */}
+              {specsVisible && (
+                <div className={EVENT_DETAILS_CARD_CLASS}>
+                  {(isEdit || eventDetailsDialog.event.start_date) && (
+                    <div className="flex items-start gap-3">
+                      <FaRegCalendar className="w-4 h-4 mt-1 shrink-0 text-beaming-orange" />
+                      {isEdit ? (
+                        <div className="flex flex-col gap-2 flex-1">
+                          <span
+                            className={
+                              EVENT_DETAILS_PRIMARY_CLASS +
+                              ' text-beaming-orange outline-none focus:bg-white focus:border-2 focus:border-ocean-blue focus:px-2 focus:rounded-md'
+                            }
+                            contentEditable
+                            suppressContentEditableWarning
+                            onBlur={(e) =>
+                              onValueChangeHandler(
+                                'start_date',
+                                (e.target as any).outerText
+                              )
+                            }
+                          >
+                            {formattedDate(
+                              eventDetailsDialog.event.start_date
+                            )}
+                          </span>
+                          <span
+                            className={
+                              EVENT_DETAILS_PRIMARY_CLASS +
+                              ' text-beaming-orange outline-none focus:bg-white focus:border-2 focus:border-ocean-blue focus:px-2 focus:rounded-md'
+                            }
+                            contentEditable
+                            suppressContentEditableWarning
+                            onBlur={(e) =>
+                              onValueChangeHandler(
+                                'end_date',
+                                (e.target as any).outerText
+                              )
+                            }
+                          >
+                            {eventDetailsDialog.event.end_date
+                              ? formattedDate(
+                                  eventDetailsDialog.event.end_date
+                                )
+                              : '...'}
+                          </span>
+                        </div>
                       ) : (
-                        <FaRegHeart
-                          key={heartPopKey}
-                          className={`w-6 h-6 text-beaming-orange ${heartPopClass}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleFavoriteClick(eventDetailsDialog.event.id);
-                          }}
-                        />
+                        <span className={EVENT_DETAILS_PRIMARY_CLASS}>
+                          {dateSpan.includes('–') ? dateSpan : weekdayDate}
+                        </span>
                       )}
                     </div>
                   )}
-                </div>
-                {isEdit ? (
-                  <div className="text-left my-3 font-medium">
-                    Click on any event detail to make changes. Save using the
-                    button below.
-                  </div>
-                ) : (
-                  <></>
-                )}
-                <div
-                  id="give_feedback"
-                  className={
-                    'mr-0 lg:mb-2 lg:mt-2 flex flex-row items-center justify-start gap-1 group hover:cursor-pointer hidden md:flex' +
-                    (isEdit ? 'hidden' : '')
-                  }
-                  onClick={() =>
-                    showFeedbackDialog(eventDetailsDialog.event.id)(dispatch)
-                  }
-                >
-                  <IoIosInformationCircle className="text-beaming-orange w-4 h-4" />
-                  <span className="text-beaming-orange text-sm font-medium group-hover:underline">
-                    {eventDetailsDialog.event.viewing_language === 'es'
-                      ? 'Sugerir edición'
-                      : 'Suggest Edit'}
-                  </span>
-                </div>
 
-                {/* Mobile version */}
-                <div
-                  id="give_feedback_mobile" 
-                  className={
-                    'mr-0 mb-4 mt-2 flex flex-row items-center justify-end gap-1 group hover:cursor-pointer md:hidden' +
-                    (isEdit ? 'hidden' : '')
-                  }
-                  onClick={() =>
-                    showFeedbackDialog(eventDetailsDialog.event.id)(dispatch)
-                  }
-                >
-                  <IoIosInformationCircle className="text-beaming-orange w-6 h-6" />
-                  <span className="text-beaming-orange text-md font-medium group-hover:underline">
-                    {eventDetailsDialog.event.viewing_language === 'es'
-                      ? 'Sugerir edición'
-                      : 'Suggest Edit'}
-                  </span>
-                </div>
-                <ReactTooltip
-                  anchorId="give_feedback"
-                  place="bottom"
-                  content={
-                    eventDetailsDialog.event.viewing_language === 'es'
-                      ? '¿Ves errores en la edición? ¡Repórtalos, por favor!'
-                      : 'See errors in the card? Please report them!'
-                  }
-                  className="z-[10] flex bg-gradient-to-r from-beaming-orange-dark to-beaming-orange-light"
-                  style={{ backgroundColor: '#DA702C', color: '#282726' }}
-                />
-                <div className="grid grid-cols-[auto_1fr] content-center gap-2 mt-2">
-                  {(isEdit || eventDetailsDialog.event.artist) && (
-                    <div className="bg-gradient-to-r from-beaming-orange-dark to-beaming-orange-light px-6 py-3 rounded-xl text-sm font-bold z-[1] flex items-center">
-                      {eventDetailsDialog.event.viewing_language === 'es'
-                        ? 'Artista(s)'
-                        : 'Artist(s)'}
-                    </div>
-                  )}
-                  {(isEdit || eventDetailsDialog.event.artist) && (
-                    <div
-                      className={`bg-midnight rounded-r-xl font-medium -ml-5 pl-10 pr-6 text-sm flex items-center py-2 outline-none focus:bg-white focus:border-2 focus:border-solid focus:border-ocean-blue ${
-                        isEdit ? ' text-beaming-orange ' : 'text-ash-beige  '
-                      }`}
-                      contentEditable={isEdit}
-                      onInput={(e) =>
-                        onValueChangeHandler(
-                          'artist',
-                          (e.target as any).outerText
-                        )
-                      }
-                    >
-                      {formatProperty(eventDetailsDialog.event.artist)}
-                    </div>
-                  )}
-
-                  {!isEdit && (
-                    <>
-                      {(eventDetailsDialog.event.start_date) && (
-                        <div className="bg-gradient-to-r from-beaming-orange-dark to-beaming-orange-light px-6 py-3 rounded-xl text-sm font-bold z-[1] flex items-center">
-                          {eventDetailsDialog.event.viewing_language === 'es'
-                            ? 'Empieza'
-                            : 'Starts'}
-                        </div>
-                      )}
-                      {(eventDetailsDialog.event.start_date) && (
-                        <div className="bg-midnight rounded-r-xl font-medium -ml-5 pl-10 pr-6 text-sm flex items-center py-2 text-ash-beige">
-                          {getStartsAt(
-                            formattedSpan(
-                              eventDetailsDialog.event.start_date,
-                              eventDetailsDialog.event.end_date
-                            ),
-                            eventDetailsDialog.event.start_time
-                          )}
-                        </div>
-                      )}
-
-                      {(eventDetailsDialog.event.end_time || eventDetailsDialog.event.late) && (
-                        <div className="bg-gradient-to-r from-beaming-orange-dark to-beaming-orange-light px-6 py-3 rounded-xl text-sm font-bold z-[1] flex items-center">
-                          {eventDetailsDialog.event.viewing_language === 'es'
-                            ? 'Termina'
-                            : 'Ends'}
-                        </div>
-                      )}
-
-                      {(eventDetailsDialog.event.end_time || eventDetailsDialog.event.late) && (
-                        <div className="bg-midnight rounded-r-xl font-medium -ml-5 pl-10 pr-6 text-sm flex items-center py-2 text-ash-beige">
-                          {getEndsAt(
-                            formattedDate(eventDetailsDialog.event.start_date),
-                            formattedDate(eventDetailsDialog.event.end_date),
-                            eventDetailsDialog.event.end_time,
-                            eventDetailsDialog.event.late
-                          )}
-                        </div>
-                      )}
-                    </>
-                  )}
-
-                  {isEdit && (
-                    <>
-                      <div className="bg-gradient-to-r from-beaming-orange-dark to-beaming-orange-light px-6 py-3 rounded-xl text-sm font-bold z-[1] flex items-center">
-                        {eventDetailsDialog.event.viewing_language === 'es'
-                          ? 'Fecha inicial'
-                          : 'Start Date'}
-                      </div>
-                      <div
-                        className="bg-midnight rounded-r-xl font-medium -ml-5 pl-10 pr-6 text-sm flex items-center py-2 outline-none focus:bg-white focus:border-2 focus:border-solid focus:border-ocean-blue text-beaming-orange"
-                        contentEditable={true}
-                        onBlur={(e) => {
-                          onValueChangeHandler(
-                            'start_date',
-                            (e.target as any).outerText
-                          );
-                        }}
-                      >
-                        {formattedDate(eventDetailsDialog.event.start_date)}
-                      </div>
-
-                      <div className="bg-gradient-to-r from-beaming-orange-dark to-beaming-orange-light px-6 py-3 rounded-xl text-sm font-bold z-[1] flex items-center">
-                        {eventDetailsDialog.event.viewing_language === 'es'
-                          ? 'Hora inicial'
-                          : 'Start Time'}
-                      </div>
-                      <div
-                        className="bg-midnight rounded-r-xl font-medium -ml-5 pl-10 pr-6 text-sm flex items-center py-2 outline-none focus:bg-white focus:border-2 focus:border-solid focus:border-ocean-blue text-beaming-orange"
-                        contentEditable={true}
-                        onBlur={(e) => {
-                          onValueChangeHandler(
-                            'start_time',
-                            (e.target as any).outerText
-                          );
-                        }}
-                      >
-                        {formattedTime(eventDetailsDialog.event.start_time)}
-                      </div>
-
-                      <div className="bg-gradient-to-r from-beaming-orange-dark to-beaming-orange-light px-6 py-3 rounded-xl text-sm font-bold z-[1] flex items-center">
-                        {eventDetailsDialog.event.viewing_language === 'es'
-                          ? 'Fecha final'
-                          : 'End Date'}
-                      </div>
-                      <div
-                        className="bg-midnight rounded-r-xl font-medium -ml-5 pl-10 pr-6 text-sm flex items-center py-2 outline-none focus:bg-white focus:border-2 focus:border-solid focus:border-ocean-blue text-beaming-orange"
-                        contentEditable={true}
-                        onBlur={(e) => {
-                          onValueChangeHandler(
-                            'end_date',
-                            (e.target as any).outerText
-                          );
-                        }}
-                      >
-                        {eventDetailsDialog.event.end_date 
-                          ? formattedDate(eventDetailsDialog.event.end_date) 
-                          : '...'}
-                      </div>
-
-                      <div className="bg-gradient-to-r from-beaming-orange-dark to-beaming-orange-light px-6 py-3 rounded-xl text-sm font-bold z-[1] flex items-center">
-                        {eventDetailsDialog.event.viewing_language === 'es'
-                          ? 'Hora final'
-                          : 'End Time'}
-                      </div>
-                      <div
-                        className="bg-midnight rounded-r-xl font-medium -ml-5 pl-10 pr-6 text-sm flex items-center py-2 outline-none focus:bg-white focus:border-2 focus:border-solid focus:border-ocean-blue text-beaming-orange"
-                        contentEditable={true}
-                        onBlur={(e) => {
-                          onValueChangeHandler(
-                            'end_time',
-                            (e.target as any).outerText
-                          );
-                        }}
-                      >
-                        {formattedTime(eventDetailsDialog.event.end_time) || '...'}
-                      </div>
-                    </>
-                  )}
-
-                  {(isEdit || eventDetailsDialog.event.opener) && (
-                    <div className="bg-gradient-to-r from-beaming-orange-dark to-beaming-orange-light px-6 py-3 rounded-xl text-sm font-bold z-[1] flex items-center">
-                      {eventDetailsDialog.event.viewing_language === 'es'
-                        ? 'Con / Opener'
-                        : 'With / Opener'}
-                    </div>
-                  )}
-                  {(isEdit || eventDetailsDialog.event.opener) && (
-                    <div
-                      className={`bg-midnight rounded-r-xl font-medium -ml-5 pl-10 pr-6 text-sm flex items-center py-2 outline-none focus:bg-white focus:border-2 focus:border-solid focus:border-ocean-blue ${
-                        isEdit ? ' text-beaming-orange ' : ' text-ash-beige '
-                      }`}
-                      contentEditable={isEdit}
-                      onInput={(e) =>
-                        onValueChangeHandler(
-                          'opener',
-                          (e.target as any).outerText
-                        )
-                      }
-                    >
-                      {formatProperty(eventDetailsDialog.event.opener)}
-                    </div>
-                  )}
-                  {(isEdit || eventDetailsDialog.event.host) && (
-                    <div className="bg-gradient-to-r from-beaming-orange-dark to-beaming-orange-light px-6 py-3 rounded-xl text-sm font-bold z-[1] flex items-center">
-                      {eventDetailsDialog.event.viewing_language === 'es'
-                        ? 'Organizador'
-                        : 'Host'}
-                    </div>
-                  )}
-                  {(isEdit || eventDetailsDialog.event.host) && (
-                    <div
-                      className={`bg-midnight rounded-r-xl font-medium -ml-5 pl-10 pr-6 text-sm flex items-center py-2 outline-none focus:bg-white focus:border-2 focus:border-solid focus:border-ocean-blue" ${
-                        isEdit ? ' text-beaming-orange ' : ' text-ash-beige '
-                      }`}
-                      contentEditable={isEdit}
-                      onInput={(e) =>
-                        onValueChangeHandler(
-                          'host',
-                          (e.target as any).outerText
-                        )
-                      }
-                    >
-                      {formatProperty(eventDetailsDialog.event.host)}
-                    </div>
-                  )}
-
-                  {(isEdit || eventDetailsDialog.event.genres) && (
-                    <div className="bg-gradient-to-r from-beaming-orange-dark to-beaming-orange-light px-6 py-3 rounded-xl text-sm font-bold z-[1] flex items-center">
-                      {eventDetailsDialog.event.viewing_language === 'es'
-                        ? 'Género(s)'
-                        : 'Genre(s)'}
-                    </div>
-                  )}
-                  {(isEdit || eventDetailsDialog.event.genres) && (
-                    <div
-                      className={`bg-midnight rounded-r-xl font-medium -ml-5 pl-10 pr-6 text-sm flex items-center py-2 outline-none focus:bg-white focus:border-2 focus:border-solid focus:border-ocean-blue" ${
-                        isEdit ? ' text-beaming-orange ' : ' text-ash-beige '
-                      }`}
-                      contentEditable={isEdit}
-                      onInput={(e) =>
-                        onValueChangeHandler(
-                          'genres',
-                          (e.target as any).outerText
-                        )
-                      }
-                    >
-                      {formatProperty(eventDetailsDialog.event.genres)}
-                    </div>
-                  )}
-                  {(isEdit || eventDetailsDialog.event.promoter) && (
-                    <div className="bg-gradient-to-r from-beaming-orange-dark to-beaming-orange-light px-6 py-3 rounded-xl text-sm font-bold z-[1] flex items-center">
-                      {eventDetailsDialog.event.viewing_language === 'es'
-                        ? 'Promotor'
-                        : 'Promoter'}
-                    </div>
-                  )}
-                  {(isEdit || eventDetailsDialog.event.promoter) && (
-                    <div
-                      className={`bg-midnight rounded-r-xl font-medium -ml-5 pl-10 pr-6 text-sm flex items-center py-2 outline-none focus:bg-white focus:border-2 focus:border-solid focus:border-ocean-blue ${
-                        isEdit ? ' text-beaming-orange ' : 'text-ash-beige  '
-                      }`}
-                      contentEditable={isEdit}
-                      onInput={(e) =>
-                        onValueChangeHandler(
-                          'promoter',
-                          (e.target as any).outerText
-                        )
-                      }
-                    >
-                      {formatProperty(eventDetailsDialog.event.promoter)}
-                    </div>
-                  )}
-
-                  {(isEdit || eventDetailsDialog.event.state) && (
-                    <div className="bg-gradient-to-r from-beaming-orange-dark to-beaming-orange-light  px-6 py-3 rounded-xl text-sm font-bold z-[1] flex items-center">
-                      {eventDetailsDialog.event.viewing_language === 'es'
-                        ? 'Estado'
-                        : 'State'}
-                    </div>
-                  )}
-                  {(isEdit || eventDetailsDialog.event.state) && (
-                    <div
-                      className={`bg-midnight  rounded-r-xl font-medium -ml-5 pl-10 pr-6 text-sm flex items-center py-2 outline-none focus:bg-white focus:border-2 focus:border-solid focus:border-ocean-blue ${
-                        isEdit ? ' text-beaming-orange ' : 'text-ash-beige  '
-                      }`}
-                      contentEditable={isEdit}
-                      onBlur={(e) => {
-                        onValueChangeHandler(
-                          'state',
-                          (e.target as any).outerText
-                        );
-                      }}
-                    >
-                      {formatProperty(eventDetailsDialog.event.venue?.state)}
-                    </div>
-                  )}
-                </div>
-                {(isEdit || eventDetailsDialog.event.offering) && (
-                  <div className="mt-3 flex flex-col">
-                    <div className="bg-gradient-to-r from-beaming-orange-dark to-beaming-orange-light p-3 rounded-xl text-sm z-[1] font-bold">
-                      {eventDetailsDialog.event.viewing_language === 'es'
-                        ? 'Incluye'
-                        : 'Includes'}
-                    </div>
-                    <div
-                      className={
-                        'bg-midnight  font-medium text-sm pl-6 pt-4 pb-4 rounded-b-xl rounded-t-xl ' +
-                        (isEdit && isEditOfferings ? ' hidden ' : ' ') +
-                        (isEdit ? ' text-beaming-orange ' : ' text-ash-beige ')
-                      }
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (isEdit) setIsEditOfferings(true);
-                      }}
-                    >
-                      {eventDetailsDialog.event.offering
-                        ? eventDetailsDialog.event.offering
-                            .split(', ')
-                            .map((offering: string, index: number) => (
-                              <li>{offering.trim()}</li>
-                            ))
-                        : 'N/A'}
-                    </div>
-                    {isEdit && isEditOfferings ? (
-                      <textarea
-                        className="border-2 border-ocean-blue h-24 -mt-3 rounded-b-lg pt-3 px-2 pb-2 text-sm resize-none outline-none bg-midnight text-beaming-orange"
-                        onClick={(e) => e.stopPropagation()}
-                        value={
-                          (updatedEvent as Event).offering
-                            ? ((updatedEvent as Event).offering ?? '')
-                            : ''
-                        }
-                        onChange={(e) =>
-                          onValueChangeHandler('offering', e.target.value)
-                        }
+                  {(isEdit || timeRange) && (
+                    <div className="flex items-start gap-3">
+                      <FiClock
+                        size={17}
+                        className="mt-1 shrink-0 text-beaming-orange"
                       />
-                    ) : (
-                      <></>
-                    )}
-                  </div>
-                )}
-              </div>
+                      {isEdit ? (
+                        <div className="flex flex-col gap-2 flex-1">
+                          <span
+                            className={
+                              EVENT_DETAILS_PRIMARY_CLASS +
+                              ' text-beaming-orange outline-none focus:bg-white focus:border-2 focus:border-ocean-blue focus:px-2 focus:rounded-md'
+                            }
+                            contentEditable
+                            suppressContentEditableWarning
+                            onBlur={(e) =>
+                              onValueChangeHandler(
+                                'start_time',
+                                (e.target as any).outerText
+                              )
+                            }
+                          >
+                            {formattedTime(
+                              eventDetailsDialog.event.start_time
+                            ) || '...'}
+                          </span>
+                          <span
+                            className={
+                              EVENT_DETAILS_PRIMARY_CLASS +
+                              ' text-beaming-orange outline-none focus:bg-white focus:border-2 focus:border-ocean-blue focus:px-2 focus:rounded-md'
+                            }
+                            contentEditable
+                            suppressContentEditableWarning
+                            onBlur={(e) =>
+                              onValueChangeHandler(
+                                'end_time',
+                                (e.target as any).outerText
+                              )
+                            }
+                          >
+                            {formattedTime(
+                              eventDetailsDialog.event.end_time
+                            ) || '...'}
+                          </span>
+                        </div>
+                      ) : (
+                        <span className={EVENT_DETAILS_PRIMARY_CLASS}>
+                          {timeRange}
+                        </span>
+                      )}
+                    </div>
+                  )}
 
-              <div
-                className={`mx-auto lg:mx-0 w-full flex flex-col items-end lg:justify-between justify-self-end gap-4 lg:gap-0 ${
-                  isMobile ? ' mr-2' : ''
-                }`}
-              >
-                <div className="flex flex-col w-full">
-                  <div className="p-4 px-5 hidden text-off-white w-full lg:flex flex-col rounded-lg font-medium gap-3 bg-gradient-to-r from-beaming-orange-dark to-beaming-orange-light mt-4 min-w-[254px]">
-                    <div className="flex items-center gap-6 ">
-                      <FaRegCalendar className="w-4 h-4 text-slate-black" />
-                      <span
-                        className="text-midnight font-medium text-sm outline-none focus:bg-white focus:border-2 focus:border-solid focus:border-ocean-blue focus:px-2 focus:py-1 focus:rounded-md"
-                        contentEditable={isEdit}
-                        onBlur={(e) =>
-                          onValueChangeHandler(
-                            'start_date',
-                            (e.target as any).outerText
-                          )
-                        }
-                      >
-                        {eventDetailsDialog.event.start_date
-                          ? formattedDate(eventDetailsDialog.event.start_date)
-                          : '...'}
-                      </span>
+                  {(isEdit || hasLocation) && (
+                    <div className="flex items-start gap-3">
+                      <FaLocationDot className="w-4 h-4 mt-1 shrink-0 text-beaming-orange" />
+                      <div className="flex flex-col min-w-0 gap-0.5">
+                        <span
+                          className={
+                            EVENT_DETAILS_PRIMARY_CLASS +
+                            (isEdit
+                              ? ' text-beaming-orange outline-none focus:bg-white focus:border-2 focus:border-ocean-blue focus:px-2 focus:rounded-md'
+                              : ' hover:underline hover:!text-teal-ocean hover:cursor-pointer')
+                          }
+                          contentEditable={isEdit}
+                          suppressContentEditableWarning
+                          onBlur={
+                            isEdit
+                              ? (e) =>
+                                  onValueChangeHandler(
+                                    'address',
+                                    (e.target as any).outerText
+                                  )
+                              : undefined
+                          }
+                          onClick={() => {
+                            if (!isEdit) openMap();
+                          }}
+                        >
+                          {venueName ||
+                            streetLine ||
+                            regionLine ||
+                            (isEdit ? '...' : '')}
+                        </span>
+                        {/* Mock: venue name on top, city/region (or street) under. */}
+                        {!isEdit && venueName && regionLine ? (
+                          <span className={EVENT_DETAILS_ADDRESS_CLASS}>
+                            {regionLine}
+                          </span>
+                        ) : null}
+                        {!isEdit &&
+                        venueName &&
+                        !regionLine &&
+                        streetLine &&
+                        !streetLine
+                          .toLowerCase()
+                          .includes(venueName.toLowerCase()) ? (
+                          <span className={EVENT_DETAILS_ADDRESS_CLASS}>
+                            {streetLine}
+                          </span>
+                        ) : null}
+                        {!isEdit &&
+                        !venueName &&
+                        streetLine &&
+                        regionLine ? (
+                          <span className={EVENT_DETAILS_ADDRESS_CLASS}>
+                            {regionLine}
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
-                    <div className="grid grid-cols-[auto_1fr]  items-center gap-6">
-                      <FiClock size={17} className=" text-slate-black" />
-                      <span
-                        className="text-midnight font-medium text-sm outline-none focus:bg-white focus:border-2 focus:border-solid focus:border-ocean-blue focus:px-2 focus:py-1 focus:rounded-md"
-                        contentEditable={isEdit}
-                        onBlur={(e) =>
-                          onValueChangeHandler(
-                            'start_time',
-                            (e.target as any).outerText
-                          )
-                        }
-                      >
-                        {eventDetailsDialog.event.start_time
-                          ? formattedTime(eventDetailsDialog.event.start_time)
-                          : '...'}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-[auto_1fr]  items-center gap-6">
-                      <FaLocationDot className="w-4 h-4 text-slate-black" />
+                  )}
+
+                  {(isEdit || priceDisplay) && (
+                    <div className="flex items-start gap-3">
+                      <FaTicket className="w-4 h-4 mt-1 shrink-0 text-beaming-orange" />
                       <span
                         className={
-                          'text-midnight text-sm outline-none font-medium focus:bg-white focus:border-2 focus:border-solid focus:border-ocean-blue focus:px-2 focus:py-1 focus:rounded-md ' +
+                          EVENT_DETAILS_PRIMARY_CLASS +
                           (isEdit
-                            ? ''
-                            : 'hover:underline hover:!text-teal-ocean hover:cursor-pointer')
+                            ? ' text-beaming-orange outline-none focus:bg-white focus:border-2 focus:border-ocean-blue focus:px-2 focus:rounded-md'
+                            : '')
                         }
                         contentEditable={isEdit}
-                        onBlur={(e) =>
-                          onValueChangeHandler(
-                            'address',
-                            (e.target as any).outerText
-                          )
+                        suppressContentEditableWarning
+                        onInput={
+                          isEdit
+                            ? (e) =>
+                                onValueChangeHandler(
+                                  'price',
+                                  (e.target as any).outerText
+                                )
+                            : undefined
                         }
-                        onClick={(e) => {
-                          if (isEdit) {
-                            return;
-                          }
-                          dispatch({ type: SHOW_SPINNER });
-                          setIsMapDialogOpen(true);
-                          // Use complete address for better geocoding accuracy
-                          const fullAddress = formatAddress(
-                            eventDetailsDialog.event.venue?.address,
-                            eventDetailsDialog.event.venue?.city,
-                            eventDetailsDialog.event.venue?.state,
-                            eventDetailsDialog.event.venue?.country
-                          );
-                          showMap(
-                            fullAddress,
-                            coordsFromVenue(eventDetailsDialog.event.venue)
-                          )(dispatch);
-                        }}
                       >
-                        {formatAddressAndVenue(eventDetailsDialog.event.venue?.address, eventDetailsDialog.event.venue?.name)}
+                        {isEdit
+                          ? formatProperty(eventDetailsDialog.event.price)
+                          : priceDisplay}
                       </span>
                     </div>
-                    <div className="text-midnight font-medium flex items-center gap-6">
-                      <FaMoneyBill className="w-4 h-4 text-slate-black" />
+                  )}
+
+                  {(isEdit || ageDisplay) && (
+                    <div className="flex items-start gap-3">
+                      <FiUser className="w-4 h-4 mt-1 shrink-0 text-beaming-orange" />
                       <span
-                        className="text-midnight font-medium text-sm outline-none focus:bg-white focus:border-2 focus:border-solid focus:border-ocean-blue focus:px-2 focus:py-1 focus:rounded-md"
+                        className={
+                          EVENT_DETAILS_PRIMARY_CLASS +
+                          (isEdit
+                            ? ' text-beaming-orange outline-none focus:bg-white focus:border-2 focus:border-ocean-blue focus:px-2 focus:rounded-md'
+                            : '')
+                        }
                         contentEditable={isEdit}
-                        onInput={(e) =>
-                          onValueChangeHandler(
-                            'price',
-                            (e.target as any).outerText
-                          )
+                        suppressContentEditableWarning
+                        onInput={
+                          isEdit
+                            ? (e) =>
+                                onValueChangeHandler(
+                                  'age_barrier',
+                                  (e.target as any).outerText
+                                )
+                            : undefined
                         }
                       >
-                        {formatPrice(eventDetailsDialog.event.price)}
+                        {isEdit
+                          ? formatProperty(
+                              eventDetailsDialog.event.age_barrier
+                            ) || ageDisplay || '...'
+                          : ageDisplay}
                       </span>
                     </div>
-                    {eventDetailsDialog.event.age_barrier && (
-                      <div className="grid grid-cols-[auto_1fr]  items-center gap-6">
-                        <FiUser className="w-4 h-4 text-slate-black" />
-                        <span
-                          className="text-midnight font-medium text-sm outline-none focus:bg-white focus:border-2 focus:border-solid focus:border-ocean-blue focus:px-2 focus:py-1 focus:rounded-md"
-                          contentEditable={isEdit}
+                  )}
+                </div>
+              )}
+
+              {/* Card 2 — artists / opener / host / promoter */}
+              {peopleVisible && (
+                <div className={EVENT_DETAILS_CARD_CLASS}>
+                  {labelValueRow(
+                    lang === 'es' ? 'Artista(s)' : 'Artists',
+                    'artist',
+                    eventDetailsDialog.event.artist,
+                    isEdit || hasArtist
+                  )}
+                  {labelValueRow(
+                    lang === 'es' ? 'Con / Opener' : 'With / Opener',
+                    'opener',
+                    eventDetailsDialog.event.opener,
+                    isEdit || hasOpener
+                  )}
+                  {labelValueRow(
+                    lang === 'es' ? 'Organizador' : 'Host',
+                    'host',
+                    eventDetailsDialog.event.host,
+                    isEdit || hasHost
+                  )}
+                  {labelValueRow(
+                    lang === 'es' ? 'Promotor' : 'Promoter',
+                    'promoter',
+                    eventDetailsDialog.event.promoter,
+                    isEdit || hasPromoter
+                  )}
+                  {isEdit &&
+                    labelValueRow(
+                      lang === 'es' ? 'Estado' : 'State',
+                      'state',
+                      eventDetailsDialog.event.venue?.state,
+                      true
+                    )}
+                </div>
+              )}
+
+              {/* Card 3 — genres + includes pills */}
+              {tagsVisible && (
+                <div className={EVENT_DETAILS_CARD_CLASS + ' gap-4'}>
+                  {(isEdit || hasGenres) && (
+                    <div className="flex flex-col gap-2">
+                      <div className={EVENT_DETAILS_SECTION_HEADING_CLASS}>
+                        <FaMusic className="w-3.5 h-3.5 text-beaming-orange" />
+                        <span>{lang === 'es' ? 'Géneros' : 'Genres'}</span>
+                      </div>
+                      {isEdit ? (
+                        <div
+                          className={
+                            EVENT_DETAILS_LABEL_VALUE_CLASS +
+                            ' text-beaming-orange'
+                          }
+                          contentEditable
+                          suppressContentEditableWarning
                           onInput={(e) =>
                             onValueChangeHandler(
-                              'age_barrier',
+                              'genres',
                               (e.target as any).outerText
                             )
                           }
                         >
-                          {eventDetailsDialog.event.age_barrier}
-                        </span>
+                          {formatProperty(eventDetailsDialog.event.genres)}
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          {genreTags.map((tag) => (
+                            <span key={tag} className={EVENT_DETAILS_PILL_CLASS}>
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {(isEdit || hasIncludes) && (
+                    <div className="flex flex-col gap-2">
+                      <div className={EVENT_DETAILS_SECTION_HEADING_CLASS}>
+                        <HiSparkles className="w-4 h-4 text-beaming-orange" />
+                        <span>{lang === 'es' ? 'Incluye' : 'Includes'}</span>
                       </div>
-                    )}
-                  </div>
-                  {/* 2026-11-17: Copy Event Link is the filled orange CTA
-                      (same look as the old ticket CTA), not a midnight
-                      underline bar. Ticket and RSVP CTAs stay hidden. */}
-                  <button
-                    type="button"
-                    onClick={handleCopyLink}
-                    className="bg-beaming-orange text-midnight hover:bg-gradient-to-r from-beaming-orange-dark to-beaming-orange-light border-beaming-orange-dark hidden lg:flex w-[90%] justify-center items-center rounded-lg border-2 gap-4 p-3 font-medium self-center hover:cursor-pointer mt-4 mb-2"
-                  >
-                    <GrShare className="w-5 h-5 font-bold text-slate-black" />
-                    <span className="font-semibold">
-                      {copyEventLinkLabel(
-                        eventDetailsDialog.event.viewing_language
+                      {isEdit ? (
+                        isEditOfferings ? (
+                          <textarea
+                            className="border-2 border-ocean-blue min-h-[6rem] rounded-lg pt-2 px-2 pb-2 text-sm resize-none outline-none bg-slate-black text-beaming-orange"
+                            onClick={(e) => e.stopPropagation()}
+                            value={
+                              (updatedEvent as Event).offering
+                                ? ((updatedEvent as Event).offering ?? '')
+                                : ''
+                            }
+                            onChange={(e) =>
+                              onValueChangeHandler('offering', e.target.value)
+                            }
+                          />
+                        ) : (
+                          <div
+                            className={
+                              EVENT_DETAILS_LABEL_VALUE_CLASS +
+                              ' text-beaming-orange'
+                            }
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setIsEditOfferings(true);
+                            }}
+                          >
+                            {eventDetailsDialog.event.offering
+                              ? eventDetailsDialog.event.offering
+                              : 'N/A'}
+                          </div>
+                        )
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          {includeTags.map((tag) => (
+                            <span key={tag} className={EVENT_DETAILS_PILL_CLASS}>
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
                       )}
-                    </span>
-                  </button>
+                    </div>
+                  )}
                 </div>
-                {/* 2026-11-16: w-full + items-stretch (was invalid w-100 +
-                    items-center) so the muted source lines left-align cleanly
-                    under the Copy Event Link CTA. */}
-                <div className="w-full flex flex-col justify-between gap-4 items-stretch mt-8 md:mt-0">
+              )}
+
+              {/* CTAs */}
+              {!isEdit && (
+                <div className="flex flex-col gap-3 mt-1 w-full">
                   <button
                     type="button"
                     onClick={handleCopyLink}
-                    className="bg-beaming-orange text-midnight hover:bg-gradient-to-r from-beaming-orange-dark to-beaming-orange-light border-beaming-orange-dark flex lg:hidden w-[90%] justify-center items-center rounded-lg border-2 gap-4 p-3 font-medium self-center hover:cursor-pointer mt-4 mb-2"
+                    className={EVENT_DETAILS_COPY_CTA_CLASS}
                   >
-                    <GrShare className="w-5 h-5 font-bold text-slate-black" />
-                    <span className="font-semibold">
-                      {copyEventLinkLabel(
-                        eventDetailsDialog.event.viewing_language
-                      )}
-                    </span>
+                    <FiLink className="w-5 h-5 text-slate-black" />
+                    <span>{copyEventLinkLabel(lang)}</span>
                   </button>
 
-                  {/* Source block: plain muted text. poster.user is a compact
-                      inline orange underline <a> only — not a padded CTA, not
-                      flex-1, not a full-width hit target (owner 2026-11-16). */}
-                  <div className="w-full self-start text-[0.7rem] pt-2 pr-1 text-mist-white text-left font-light mt-4 mb-2 md:mb-0">
-                    <p className="opacity-70 mb-3">
-                      {eventDetailDisclaimer(
-                        eventDetailsDialog.event.viewing_language
-                      )}
-                    </p>
-                    <p>
-                      {eventDetailsDialog.event.viewing_language === 'es'
-                        ? 'Este evento se ha recuperado de la cuenta'
-                        : 'This event was retrieved from account'}
-                      :{' '}
+                  {eventDetailsDialog.event.orig_link ? (
+                    <a
+                      href={eventDetailsDialog.event.orig_link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={EVENT_DETAILS_OUTLINE_CTA_CLASS}
+                    >
+                      <FiExternalLink className="w-5 h-5" />
+                      <span>{viewOriginalPostLabel(lang)}</span>
+                    </a>
+                  ) : null}
+                </div>
+              )}
+
+              {/* Footer: Posted by / disclaimer / suggest edit */}
+              {!isEdit && (
+                <div className="w-full self-start flex flex-col gap-3 pt-2 mt-1 border-t border-white/10 text-left">
+                  {posterHandle ? (
+                    <p className={EVENT_DETAILS_FOOTER_CLASS}>
+                      {postedByLabel(lang)}{' '}
                       {posterProfileUrl ? (
                         <a
                           href={posterProfileUrl}
@@ -1341,57 +1138,64 @@ function EventDetails({
                           rel="noopener noreferrer"
                           className="inline text-beaming-orange underline"
                         >
-                          {eventDetailsDialog.event.poster.user}
+                          <FaInstagram className="inline w-3.5 h-3.5 mr-1 align-text-bottom" />
+                          {posterHandle}
                         </a>
                       ) : (
-                        eventDetailsDialog.event.poster.user
+                        posterHandle
                       )}
                     </p>
-                    {/* The original link is the Instagram post the event was
-                        found in (orig_link). This block used to render
-                        ticket_link, which only LOOKED right because the old
-                        extractor wrote the post URL into ticket_link; since
-                        2026-08-30 ticket_link holds a real ticket/bio URL, so
-                        the "original" link pointed at linktr.ee pages. */}
-                    {eventDetailsDialog.event.orig_link && (
-                      <p className="mt-3">
-                        Original event link:{' '}
-                        <a
-                          href={eventDetailsDialog.event.orig_link}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline text-beaming-orange underline max-w-full break-all"
-                        >
-                          {eventDetailsDialog.event.orig_link.length > 30
-                            ? `${eventDetailsDialog.event.orig_link.substring(
-                                0,
-                                30
-                              )}...`
-                            : eventDetailsDialog.event.orig_link}
-                        </a>
-                      </p>
-                    )}
-                    {/* 2026-11-16: "found in bio" line removed from the detail
-                        view; ticket/RSVP CTAs hidden for now (2026-11-17). */}
-                  </div>
+                  ) : null}
 
-                  {isEdit && (
-                    <button
-                      className="flex w-[90%] justify-center items-center text-midnight rounded-lg border-beaming-orange-dark border-2 gap-4 p-3 self-end hover:cursor-pointer bg-beaming-orange"
-                      onClick={() => onSaveEventHandler()}
-                    >
-                      <span className="font-semibold">Save Event</span>
-                    </button>
-                  )}
+                  <p className={EVENT_DETAILS_FOOTER_CLASS + ' opacity-80'}>
+                    {eventDetailDisclaimer(lang)}
+                  </p>
+
+                  <button
+                    type="button"
+                    id="give_feedback"
+                    className="flex flex-row items-center justify-start gap-1.5 group hover:cursor-pointer bg-transparent border-0 p-0 w-fit"
+                    onClick={() =>
+                      showFeedbackDialog(eventDetailsDialog.event.id)(dispatch)
+                    }
+                  >
+                    <RiEdit2Line className="text-beaming-orange w-4 h-4" />
+                    <span className="text-beaming-orange text-[13px] font-normal group-hover:underline">
+                      {suggestEditLabel(lang)}
+                    </span>
+                  </button>
+                  <ReactTooltip
+                    anchorId="give_feedback"
+                    place="bottom"
+                    content={
+                      lang === 'es'
+                        ? '¿Ves errores en la edición? ¡Repórtalos, por favor!'
+                        : 'See errors in the card? Please report them!'
+                    }
+                    className="z-[10] flex bg-gradient-to-r from-beaming-orange-dark to-beaming-orange-light"
+                    style={{ backgroundColor: '#DA702C', color: '#282726' }}
+                  />
                 </div>
-              </div>
+              )}
+
+              {isEdit && (
+                <button
+                  className={EVENT_DETAILS_COPY_CTA_CLASS + ' mt-2'}
+                  onClick={() => onSaveEventHandler()}
+                >
+                  <span className="font-semibold">Save Event</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
       </div>
       <ImageDialog />
       {isMapDialogOpen && <MapDialog setIsMapDialogOpen={setIsMapDialogOpen} />}
-      <FeedbackDialog existingEvent={eventDetailsDialog.event} language={eventDetailsDialog.event.viewing_language} />
+      <FeedbackDialog
+        existingEvent={eventDetailsDialog.event}
+        language={eventDetailsDialog.event.viewing_language}
+      />
       {overlay.isVisible && (
         <InfoOverlay
           message={overlay.message}
