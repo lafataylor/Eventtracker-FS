@@ -8,7 +8,10 @@ import {
   EVENT_DETAILS_CARD_CLASS,
   EVENT_DETAILS_COPY_CTA_CLASS,
   EVENT_DETAILS_LABEL_PILL_CLASS,
+  EVENT_DETAILS_LABEL_ROW_CLASS,
+  EVENT_DETAILS_LABEL_VALUE_VIEW_CLASS,
   EVENT_DETAILS_OUTLINE_CTA_CLASS,
+  EVENT_DETAILS_PEOPLE_STACK_CLASS,
   formatDetailAgeDisplay,
   formatDetailPriceDisplay,
   formatDetailRegionLine,
@@ -208,6 +211,22 @@ test('people-card label pills center text in a shared min-width', () => {
   assert.match(EVENT_DETAILS_LABEL_PILL_CLASS, /justify-center/);
   assert.match(EVENT_DETAILS_LABEL_PILL_CLASS, /text-center/);
   assert.match(EVENT_DETAILS_LABEL_PILL_CLASS, /min-w-\[9\.5rem\]/);
+});
+
+test('people-card stack is centered; wrapped values expand from center', () => {
+  assert.match(EVENT_DETAILS_PEOPLE_STACK_CLASS, /flex-col/);
+  assert.match(EVENT_DETAILS_LABEL_ROW_CLASS, /flex items-start/);
+  assert.match(EVENT_DETAILS_LABEL_VALUE_VIEW_CLASS, /text-center/);
+  assert.match(EVENT_DETAILS_LABEL_VALUE_VIEW_CLASS, /max-w-/);
+  assert.match(eventDetailsSrc, /EVENT_DETAILS_PEOPLE_STACK_CLASS/);
+  assert.match(eventDetailsSrc, /EVENT_DETAILS_LABEL_ROW_CLASS/);
+  assert.match(eventDetailsSrc, /EVENT_DETAILS_LABEL_VALUE_VIEW_CLASS/);
+  // Card centers the stack in view mode; values no longer flex-1.
+  assert.match(eventDetailsSrc, /isEdit \? '' : ' items-center'/);
+  assert.doesNotMatch(
+    eventDetailsSrc,
+    /EVENT_DETAILS_LABEL_VALUE_CLASS \+\s*\n\s*\(isEdit \? ' text-beaming-orange flex-1' : ' flex-1'\)/
+  );
 });
 
 test('EventDetails flyer has no permanent midnight card under the image', () => {

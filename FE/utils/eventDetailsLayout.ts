@@ -29,6 +29,20 @@ export const EVENT_DETAILS_LABEL_VALUE_CLASS =
   'focus:bg-white focus:border-2 focus:border-solid focus:border-ocean-blue ' +
   'focus:px-2 focus:py-1 focus:rounded-md';
 
+// 2026-11-29: people rows were left-stretched (flex-1), so Artists/Host
+// sat on the left of a wide card and wrapped Host lines stayed left-heavy.
+// Wrap all rows in one shrink-to-fit stack (PEOPLE_STACK) centered in the
+// card so pills share a left edge; each value uses text-center + max-w so
+// extra lines grow out from the middle instead of anchoring left.
+export const EVENT_DETAILS_PEOPLE_STACK_CLASS =
+  'flex flex-col gap-3 max-w-full items-stretch';
+
+export const EVENT_DETAILS_LABEL_ROW_CLASS =
+  'flex items-start gap-3';
+
+export const EVENT_DETAILS_LABEL_VALUE_VIEW_CLASS =
+  'text-center min-w-0 max-w-[14rem] sm:max-w-[16rem]';
+
 // Section titles (Genres / Includes) stay left; people-card label
 // pills handle their own horizontal centering via the pill class.
 export const EVENT_DETAILS_SECTION_HEADING_CLASS =
