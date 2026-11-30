@@ -684,21 +684,19 @@ function EventDetails({
             </div>
           </div>
 
-          <div className="flex flex-col lg:flex-row lg:gap-6">
-            {/* Flyer */}
-            <div className="w-full lg:w-[48%] lg:max-w-[48%] mx-auto lg:mx-0 pb-4 relative">
-              <div className="absolute inset-0 flex items-center justify-center bg-midnight rounded-2xl w-full h-full z-[0]">
-                {eventDetailsDialog.event.orig_thumb == null ||
-                newImageUploading ? (
+          {/* 2026-11-29: gap (not flyer pb + absolute midnight mat) so
+              nothing peeks under the rounded flyer corners. */}
+          <div className="flex flex-col lg:flex-row gap-3 lg:gap-6">
+            {/* Flyer — image only; spinner placeholder when loading */}
+            <div className="w-full lg:w-[48%] lg:max-w-[48%] mx-auto lg:mx-0 relative">
+              {eventDetailsDialog.event.orig_thumb == null ||
+              newImageUploading ? (
+                <div className="flex items-center justify-center bg-midnight rounded-2xl w-full min-h-[220px] aspect-[3/4] max-h-[90vh]">
                   <Spinner colorClass={'text-beaming-orange'} size={48} />
-                ) : (
-                  <></>
-                )}
-              </div>
-
-              {!newImageUploading && (
+                </div>
+              ) : (
                 <div
-                  className="relative z-[10] w-full cursor-pointer rounded-2xl overflow-hidden"
+                  className="relative w-full cursor-pointer rounded-2xl overflow-hidden"
                   style={{ maxHeight: '90vh', cursor: 'pointer' }}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -1099,9 +1097,9 @@ function EventDetails({
                 </div>
               )}
 
-              {/* CTAs */}
+              {/* CTAs — Copy full width; Original content-width + centered */}
               {!isEdit && (
-                <div className="flex flex-col gap-3 mt-1 w-full">
+                <div className="flex flex-col items-center gap-3 mt-1 w-full">
                   <button
                     type="button"
                     onClick={handleCopyLink}

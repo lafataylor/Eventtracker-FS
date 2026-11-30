@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import {
   EVENT_DETAILS_CARD_CLASS,
   EVENT_DETAILS_COPY_CTA_CLASS,
+  EVENT_DETAILS_LABEL_PILL_CLASS,
   EVENT_DETAILS_OUTLINE_CTA_CLASS,
   formatDetailAgeDisplay,
   formatDetailPriceDisplay,
@@ -194,4 +195,27 @@ test('layout class tokens match mock typography sizes', () => {
   assert.match(EVENT_DETAILS_CARD_CLASS, /bg-midnight/);
   assert.match(EVENT_DETAILS_COPY_CTA_CLASS, /bg-beaming-orange/);
   assert.match(EVENT_DETAILS_OUTLINE_CTA_CLASS, /border-beaming-orange/);
+});
+
+test('Copy CTA is full width; Original Post outline is narrower (w-fit)', () => {
+  assert.match(EVENT_DETAILS_COPY_CTA_CLASS, /(^|\s)w-full(\s|$)/);
+  assert.match(EVENT_DETAILS_OUTLINE_CTA_CLASS, /(^|\s)w-fit(\s|$)/);
+  // max-w-full is fine; bare w-full would make it as wide as Copy.
+  assert.doesNotMatch(EVENT_DETAILS_OUTLINE_CTA_CLASS, /(^|\s)w-full(\s|$)/);
+});
+
+test('people-card label pills center text in a shared min-width', () => {
+  assert.match(EVENT_DETAILS_LABEL_PILL_CLASS, /justify-center/);
+  assert.match(EVENT_DETAILS_LABEL_PILL_CLASS, /text-center/);
+  assert.match(EVENT_DETAILS_LABEL_PILL_CLASS, /min-w-\[9\.5rem\]/);
+});
+
+test('EventDetails flyer has no permanent midnight card under the image', () => {
+  // Loaded flyer must not sit on an absolute inset midnight mat
+  // (that peeked as a gray strip under rounded flyer corners).
+  assert.doesNotMatch(
+    eventDetailsSrc,
+    /absolute inset-0[^>]*bg-midnight/
+  );
+  assert.match(eventDetailsSrc, /gap-3 lg:gap-6/);
 });
