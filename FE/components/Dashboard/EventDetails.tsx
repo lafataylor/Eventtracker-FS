@@ -62,9 +62,7 @@ import {
   EVENT_DETAILS_LABEL_PILL_CLASS,
   EVENT_DETAILS_LABEL_ROW_CLASS,
   EVENT_DETAILS_LABEL_VALUE_CLASS,
-  EVENT_DETAILS_LABEL_VALUE_VIEW_CLASS,
   EVENT_DETAILS_OUTLINE_CTA_CLASS,
-  EVENT_DETAILS_PEOPLE_STACK_CLASS,
   EVENT_DETAILS_PILL_CLASS,
   EVENT_DETAILS_PRIMARY_CLASS,
   EVENT_DETAILS_SECTION_HEADING_CLASS,
@@ -619,9 +617,7 @@ function EventDetails({
         <div
           className={
             EVENT_DETAILS_LABEL_VALUE_CLASS +
-            (isEdit
-              ? ' text-beaming-orange flex-1 text-left'
-              : ' ' + EVENT_DETAILS_LABEL_VALUE_VIEW_CLASS)
+            (isEdit ? ' text-beaming-orange flex-1' : ' flex-1')
           }
           contentEditable={isEdit}
           suppressContentEditableWarning
@@ -977,55 +973,40 @@ function EventDetails({
                 </div>
               )}
 
-              {/* Card 2 — artists / opener / host / promoter.
-                  items-center + shrink stack: block sits in the middle of
-                  the card; pills stay column-aligned with each other. */}
+              {/* Card 2 — artists / opener / host / promoter */}
               {peopleVisible && (
-                <div
-                  className={
-                    EVENT_DETAILS_CARD_CLASS +
-                    (isEdit ? '' : ' items-center')
-                  }
-                >
-                  <div
-                    className={
-                      isEdit
-                        ? 'flex flex-col gap-3 w-full'
-                        : EVENT_DETAILS_PEOPLE_STACK_CLASS
-                    }
-                  >
-                    {labelValueRow(
-                      lang === 'es' ? 'Artista(s)' : 'Artists',
-                      'artist',
-                      eventDetailsDialog.event.artist,
-                      isEdit || hasArtist
+                <div className={EVENT_DETAILS_CARD_CLASS}>
+                  {labelValueRow(
+                    lang === 'es' ? 'Artista(s)' : 'Artists',
+                    'artist',
+                    eventDetailsDialog.event.artist,
+                    isEdit || hasArtist
+                  )}
+                  {labelValueRow(
+                    lang === 'es' ? 'Con / Opener' : 'With / Opener',
+                    'opener',
+                    eventDetailsDialog.event.opener,
+                    isEdit || hasOpener
+                  )}
+                  {labelValueRow(
+                    lang === 'es' ? 'Organizador' : 'Host',
+                    'host',
+                    eventDetailsDialog.event.host,
+                    isEdit || hasHost
+                  )}
+                  {labelValueRow(
+                    lang === 'es' ? 'Promotor' : 'Promoter',
+                    'promoter',
+                    eventDetailsDialog.event.promoter,
+                    isEdit || hasPromoter
+                  )}
+                  {isEdit &&
+                    labelValueRow(
+                      lang === 'es' ? 'Estado' : 'State',
+                      'state',
+                      eventDetailsDialog.event.venue?.state,
+                      true
                     )}
-                    {labelValueRow(
-                      lang === 'es' ? 'Con / Opener' : 'With / Opener',
-                      'opener',
-                      eventDetailsDialog.event.opener,
-                      isEdit || hasOpener
-                    )}
-                    {labelValueRow(
-                      lang === 'es' ? 'Organizador' : 'Host',
-                      'host',
-                      eventDetailsDialog.event.host,
-                      isEdit || hasHost
-                    )}
-                    {labelValueRow(
-                      lang === 'es' ? 'Promotor' : 'Promoter',
-                      'promoter',
-                      eventDetailsDialog.event.promoter,
-                      isEdit || hasPromoter
-                    )}
-                    {isEdit &&
-                      labelValueRow(
-                        lang === 'es' ? 'Estado' : 'State',
-                        'state',
-                        eventDetailsDialog.event.venue?.state,
-                        true
-                      )}
-                  </div>
                 </div>
               )}
 
