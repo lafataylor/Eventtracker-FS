@@ -36,8 +36,25 @@ class ExtractedEvent(BaseModel):
     openers: List[str]
     hosts: List[str]
     promoters: List[str]
-    offerings: List[str]
-    genres: Optional[str] = Field(description="Comma-separated genres, or null.")
+    # LAF-77 (2026-11-29): offerings/genres double as the public tag chips.
+    # Extrapolated style tags (≤3) land in genres; literal printed style/
+    # scene/amenity phrases land in offerings. No new Event columns — the
+    # FE already reads these two CharFields (mobile list prepends genres).
+    offerings: List[str] = Field(
+        description="Literal printed style/scene/amenity tags from the flyer "
+                    "only (printed genre words, program phrases like "
+                    "'Hydration Station', 'Wellness Lounge'). Not artist/"
+                    "person names, dates, times, venue, address, or ticket/"
+                    "free-entry/cover language (those have their own fields). "
+                    "Drop any tag that case-insensitively duplicates a genres "
+                    "tag. Empty list if none.")
+    genres: Optional[str] = Field(
+        description="Comma-separated extrapolated style tags (at most 3), "
+                    "inferred from artists + flyer context + visual/scene "
+                    "cues — e.g. 'house-leaning, garage, underground' or "
+                    "'jazz' or 'natural wine, cold plunge'. Never artist/"
+                    "person names, event-title restates, tickets/free entry, "
+                    "or generic nightlife/dj/party. Null if none.")
     start_date: Optional[str] = Field(description="MM-DD-YYYY, or null if not found.")
     end_date: Optional[str] = Field(description="MM-DD-YYYY, or null.")
     start_time: Optional[str] = Field(description="HH:MM AM/PM, or null.")
@@ -149,6 +166,39 @@ any neighbourhood or nearby city of Greater Los Angeles, Greater Mexico City or 
 Berlin is that metro. Only use OTHER when the event is clearly in a metro that is \
 not Mexico City, Berlin, Los Angeles or Bali (a different country, island or \
 region); if the location is absent or ambiguous use UNKNOWN.
+
+3) Artist-style tags (genres + offerings) — fold into THIS call, no extra lookup.
+
+genres = extrapolated tags (≤3, listed first for the public UI):
+- Valuable search/excitement tags only. Cap at 3; pick the most distinctive.
+- MUSIC nights — front and center: specific genre/style tags (Afro House, hard \
+techno, dancehall, amapiano, bass music, funk carioca, house, techno, \
+house-leaning, garage, lofi, underground only when that specificity is real). \
+Prefer sub-styles over umbrellas (baile funk / jersey club / plug over "hip hop"; \
+minneapolis / funk / r&b over a vague umbrella). When the flyer prints both an \
+umbrella and more specific styles, put the specific ones in genres.
+- Dig genre from artists + flyer context + visual/scene cues. Use training \
+knowledge of known artists/DJs. For music nights prefer an informed genre over \
+leaving genres null — including when the acts are local/unknown: pick a grounded \
+house-leaning / garage / lofi / similar style from visual + name + scene cues \
+rather than null. Grounded flare is OK when you understand the event.
+- NON-MUSIC: same bar for concrete scene tags (natural wine, kundalini, cold \
+plunge, cocktail experimentation, car audio / paredão, running club, wellness…).
+- NEVER put in genres: artist/person names (those go in artists/openers/hosts, \
+never in genres); event title restated; tickets / free entry / drinks (weak) / \
+cover language; generic nightlife / dj / party / bare vibe words.
+- Output genres as a comma-separated string of at most 3 tags, or null.
+
+offerings = literal printed tags (after genres; uncapped):
+- Printed flyer text that is a style/scene/amenity/program phrase only — e.g. \
+printed genre words ("SYNTH POP", "HIP HOP"), "Hydration Station", "Wellness \
+Lounge", "Pay What You Can Food Hall", "Family Portrait Studio".
+- No genre guessing in offerings unless the word is actually printed.
+- Drop any offerings tag that case-insensitively duplicates a genres tag.
+- Do NOT dump the whole flyer into offerings. Artist/person names → artists \
+(or openers/hosts); dates/times → start_date/start_time; venue/address → venue/\
+address fields; ticket/free-entry/cover/RSVP language → price/age_barrier/\
+ticket_link/rsvp_required — never offerings.
 
 Caption:
 {caption}
@@ -328,6 +378,49 @@ def _join(values):
     return ", ".join(v for v in values if v) if values else None
 
 
+# Event.genres / Event.offering are CharField(max_length=255). Soft-cap here
+# so a chatty model cannot blow the column on upsert (LAF-77, 2026-11-29).
+EVENT_TAG_MAX_LEN = 255
+MAX_EXTRAPOLATED_TAGS = 3
+
+
+def _split_comma_tags(value):
+    if not value:
+        return []
+    return [part.strip() for part in str(value).split(",") if part and part.strip()]
+
+
+def _clip_tag_string(value):
+    if not value:
+        return None
+    if len(value) <= EVENT_TAG_MAX_LEN:
+        return value
+    return value[:EVENT_TAG_MAX_LEN].rstrip(" ,")
+
+
+def normalize_genres(genres):
+    """Extrapolated tags → Event.genres comma string, capped at 3 and 255 chars."""
+    tags = _split_comma_tags(genres)[:MAX_EXTRAPOLATED_TAGS]
+    return _clip_tag_string(_join(tags))
+
+
+def normalize_offerings(offerings, genres=None):
+    """Literal tags → Event.offering, dropping case-insensitive genres dupes."""
+    genre_set = {t.lower() for t in _split_comma_tags(genres)}
+    seen = set()
+    kept = []
+    for raw in offerings or []:
+        tag = (raw or "").strip()
+        if not tag:
+            continue
+        key = tag.lower()
+        if key in genre_set or key in seen:
+            continue
+        seen.add(key)
+        kept.append(tag)
+    return _clip_tag_string(_join(kept))
+
+
 def _today_mmddyyyy():
     from datetime import date
     return date.today().strftime("%m-%d-%Y")
@@ -347,14 +440,15 @@ def to_api_payload(event: ExtractedEvent, *, shortcode, slide_index, ordinal,
     skipped entirely when poster is absent.
     """
     slide = slide_index if slide_index is not None else event.source_slide_index
+    genres = normalize_genres(event.genres)
     return {
         "name": event.event_name,
         "artist": _join(event.artists),
         "opener": _join(event.openers),
         "host": _join(event.hosts),
         "promoter": _join(event.promoters),
-        "offering": _join(event.offerings),
-        "genres": event.genres,
+        "offering": normalize_offerings(event.offerings, genres),
+        "genres": genres,
         "startDate": event.start_date,
         "endDate": event.end_date,
         "startTime": event.start_time,
