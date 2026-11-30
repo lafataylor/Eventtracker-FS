@@ -66,9 +66,11 @@ import {
   EVENT_DETAILS_COPY_CTA_CLASS,
   EVENT_DETAILS_FOOTER_CLASS,
   EVENT_DETAILS_LABEL_PILL_CLASS,
-  EVENT_DETAILS_LABEL_ROW_CLASS,
   EVENT_DETAILS_LABEL_VALUE_CLASS,
   EVENT_DETAILS_OUTLINE_CTA_CLASS,
+  EVENT_DETAILS_PEOPLE_CARD_CLASS,
+  EVENT_DETAILS_PEOPLE_ROW_CLASS,
+  EVENT_DETAILS_PEOPLE_VALUE_CLASS,
   EVENT_DETAILS_PILL_CLASS,
   EVENT_DETAILS_PRIMARY_CLASS,
   EVENT_DETAILS_SECTION_HEADING_CLASS,
@@ -618,11 +620,11 @@ function EventDetails({
   ) => {
     if (!show) return null;
     return (
-      <div key={field} className={EVENT_DETAILS_LABEL_ROW_CLASS}>
+      <div key={field} className={EVENT_DETAILS_PEOPLE_ROW_CLASS}>
         <span className={EVENT_DETAILS_LABEL_PILL_CLASS}>{label}</span>
         <div
           className={
-            EVENT_DETAILS_LABEL_VALUE_CLASS +
+            EVENT_DETAILS_PEOPLE_VALUE_CLASS +
             (isEdit ? ' text-beaming-orange flex-1' : ' flex-1')
           }
           contentEditable={isEdit}
@@ -981,7 +983,7 @@ function EventDetails({
 
               {/* Card 2 — artists / opener / host / promoter */}
               {peopleVisible && (
-                <div className={EVENT_DETAILS_CARD_CLASS}>
+                <div className={EVENT_DETAILS_PEOPLE_CARD_CLASS}>
                   {labelValueRow(
                     lang === 'es' ? 'Artista(s)' : 'Artists',
                     'artist',
