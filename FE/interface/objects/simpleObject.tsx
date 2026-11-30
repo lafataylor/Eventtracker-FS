@@ -9,6 +9,8 @@ export interface Account {
   // Manage Accounts toggles; null from API means use defaults (feed on / stories off)
   track_feed?: boolean | null;
   track_stories?: boolean | null;
+  // Unix-seconds string from LastRun (keyed by username); null when never scraped
+  last_run?: string | null;
 }
 
 export interface Log {

@@ -4,6 +4,11 @@ from .models import Account, Logs, Keywords, UserFeedback, GeocodingCache, Accou
 
 
 class AccountSerializer(ModelSerializer):
+    # LastRun is keyed by username string (not Account.id). Manage Accounts
+    # shows "Last run: 2h ago"; the view passes a prefetched map via context
+    # so listing hundreds of accounts does not N+1. 2026-11-29 (LAF-104).
+    last_run = serializers.SerializerMethodField()
+
     class Meta:
         model = Account
         fields = [
@@ -15,7 +20,14 @@ class AccountSerializer(ModelSerializer):
             "status",
             "track_feed",
             "track_stories",
+            "last_run",
         ]
+
+    def get_last_run(self, obj):
+        last_runs = self.context.get('last_runs')
+        if last_runs is None:
+            return None
+        return last_runs.get(obj.user)
 
 class LogsSerializer(ModelSerializer):
     class Meta:
