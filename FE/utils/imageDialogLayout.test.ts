@@ -2,26 +2,49 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  imageDialogCloseRowClass,
+  imageDialogBackdropClass,
+  imageDialogCloseClass,
+  imageDialogFrameClass,
   imageDialogImageClass,
-  imageDialogImageWrapClass,
-  imageDialogPanelClass,
 } from './imageDialogLayout.ts';
 
-test('expanded flyer panel is full-bleed: full width, no side padding or 70vw gutters', () => {
-  const cls = imageDialogPanelClass();
-  assert.match(cls, /\bw-full\b/);
-  assert.match(cls, /\bh-full\b/);
-  assert.match(cls, /\binset-0\b/);
+test('backdrop fills the viewport and is the dismiss surface (no solid gray panel)', () => {
+  const cls = imageDialogBackdropClass();
+  assert.match(cls, /\bfixed\b/);
+  assert.match(cls, /w-\[100vw\]/);
+  assert.match(cls, /h-\[100vh\]/);
+  // Opaque slate chrome above/below the photo was the complaint after #68.
+  assert.doesNotMatch(cls, /bg-slate-black/);
   assert.doesNotMatch(cls, /\bpx-\d+\b/);
   assert.doesNotMatch(cls, /70vw/);
-  assert.doesNotMatch(cls, /\bmx-\d+\b/);
 });
 
-test('close row is the only horizontal inset; image wrap and img fill the rest', () => {
-  assert.match(imageDialogCloseRowClass(), /\bpx-4\b/);
-  assert.match(imageDialogImageWrapClass(), /\bflex-1\b/);
-  assert.match(imageDialogImageClass(), /\bw-full\b/);
-  assert.match(imageDialogImageClass(), /\bh-full\b/);
-  assert.match(imageDialogImageClass(), /\bobject-contain\b/);
+test('frame shrink-wraps the photo so empty space above/below is tappable backdrop', () => {
+  const cls = imageDialogFrameClass();
+  assert.match(cls, /\brelative\b/);
+  assert.match(cls, /\bw-fit\b/);
+  assert.match(cls, /\bh-fit\b/);
+  assert.match(cls, /\bmax-w-full\b/);
+  assert.match(cls, /\bmax-h-full\b/);
+  assert.doesNotMatch(cls, /bg-slate-black/);
+  assert.doesNotMatch(cls, /\bpt-\d+\b/);
+  assert.doesNotMatch(cls, /\bpb-\d+\b/);
+});
+
+test('image is raw photo sized to the viewport, not stretched into letterbox chrome', () => {
+  const cls = imageDialogImageClass();
+  assert.match(cls, /\bmax-w-full\b/);
+  assert.match(cls, /max-h-\[100vh\]/);
+  assert.match(cls, /\bw-auto\b/);
+  assert.match(cls, /\bh-auto\b/);
+  // Token check: max-w-full must not count as a lone w-full stretch.
+  assert.doesNotMatch(cls, /(?:^|\s)w-full(?:\s|$)/);
+  assert.doesNotMatch(cls, /(?:^|\s)h-full(?:\s|$)/);
+});
+
+test('close control sits on the image top-right, not a separate chrome row', () => {
+  const cls = imageDialogCloseClass();
+  assert.match(cls, /\babsolute\b/);
+  assert.match(cls, /\btop-2\b/);
+  assert.match(cls, /\bright-2\b/);
 });
