@@ -7,6 +7,7 @@ from .series import collapse_series, series_key
 from .verdicts import (carry_keep_to_other_dates, carry_rejection_to_other_dates,
                        keep_over)
 from .visibility import (hide_pending_duplicate_extras,
+                         partition_pending_match_groups,
                          pending_duplicate_loser_ids, reviewable_matches)
 from .management.commands.detect_duplicates import completeness
 from .ingest import (build_source_key, coerce_int, normalize_poster_name,
@@ -1609,10 +1610,15 @@ def _collapse_later_weeks(ordered, events):
 
 @api_view(["GET"])
 def get_event_match_groups(request):
-    """The review page as GROUPS: every reviewable pending pair on one local
-    day connected through shared events, plus events on that day carrying the
-    identical flyer image. Measured 2026-09-18: 137 pairs were 76 groups, 21
-    of them with 3 to 6 events, so one event was judged up to five times.
+    """The review page as GROUPS.
+
+    Strong pending edges (exact same Instagram post, or score at/above
+    STRONG_GROUP_SCORE) connected through shared events form one card, plus
+    identical flyer URL on that local day among those strong members.
+    Weak review edges (same_place_day / mid-flyer / wide-net 80–85) stay
+    their own pair so they cannot transitive-glue a busy night into one
+    giant "one event" blob (owner 2026-11-29, 36@91% case).
+
     Later weeks of the SAME posts are not listed: a verdict already carries
     (Toledo Rooftop / Ololo / Saint-Jacques, owner 2026-11-14). Different
     posts with the same artwork stay separate. Soonest first; `offset`/`limit`
@@ -1629,53 +1635,29 @@ def get_event_match_groups(request):
                        .select_related('event_a', 'event_a__venue', 'event_a__poster',
                                        'event_b', 'event_b__venue', 'event_b__poster')
                        .order_by('id'))
-        parent = {}
-
-        def find(x):
-            parent.setdefault(x, x)
-            while parent[x] != x:
-                parent[x] = parent[parent[x]]
-                x = parent[x]
-            return x
-
-        def union(a, b):
-            parent[find(a)] = find(b)
-
-        events = {}
-        for m in matches:
-            events[m.event_a_id] = m.event_a
-            events[m.event_b_id] = m.event_b
-            union(m.event_a_id, m.event_b_id)
-        # Identical flyer on the same local day joins groups.
-        by_flyer = {}
-        for e in events.values():
-            if e.orig_thumb and e.start_date:
-                by_flyer.setdefault((e.orig_thumb, _local_day(e)), []).append(e.id)
-        for ids in by_flyer.values():
-            for other in ids[1:]:
-                union(ids[0], other)
-
-        groups = {}
-        for m in matches:
-            groups.setdefault(find(m.event_a_id), {'pairs': [], 'ids': set()})
-            g = groups[find(m.event_a_id)]
-            g['pairs'].append(m)
-            g['ids'].update((m.event_a_id, m.event_b_id))
+        events, group_list = partition_pending_match_groups(matches)
 
         def soonest(g):
             days = [_local_day(events[i]) for i in g['ids']]
             upcoming = [d for d in days if d and d >= today]
-            return (not upcoming, min(upcoming) if upcoming else today, min(g['ids']))
+            # Prefer soonest day; break ties by smallest match id so a weak
+            # pair that shares an event with a strong cluster still has a
+            # stable, unique order key.
+            return (not upcoming, min(upcoming) if upcoming else today,
+                    min(m.id for m in g['pairs']))
 
-        ordered = sorted(groups.values(), key=soonest)
+        ordered = sorted(group_list, key=soonest)
         ordered, later_dates = _collapse_later_weeks(ordered, events)
         page = ordered[offset:offset + limit]
         data = []
         for idx, g in enumerate(page):
             # Fuller extracted text wins a field-count tie (owner 2026-11-14).
             suggested = max(g['ids'], key=lambda eid: (completeness(events[eid]), -eid))
+            # Match id, not event id: one event can sit in a strong cluster
+            # and a separate weak pair, and those cards need distinct keys.
             data.append({
-                "key": min(g['ids']),
+                "key": min(m.id for m in g['pairs']),
+                "strong": bool(g.get('strong')),
                 "soonest": (soonest(g)[1].isoformat() if not soonest(g)[0] else None),
                 "later_dates": later_dates[offset + idx],
                 "suggested_keep_id": suggested,
