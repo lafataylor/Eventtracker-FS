@@ -60,6 +60,7 @@ import {
   EVENT_DETAILS_COPY_CTA_CLASS,
   EVENT_DETAILS_FOOTER_CLASS,
   EVENT_DETAILS_LABEL_PILL_CLASS,
+  EVENT_DETAILS_LABEL_ROW_CLASS,
   EVENT_DETAILS_LABEL_VALUE_CLASS,
   EVENT_DETAILS_OUTLINE_CTA_CLASS,
   EVENT_DETAILS_PILL_CLASS,
@@ -611,7 +612,7 @@ function EventDetails({
   ) => {
     if (!show) return null;
     return (
-      <div key={field} className="flex items-start gap-3">
+      <div key={field} className={EVENT_DETAILS_LABEL_ROW_CLASS}>
         <span className={EVENT_DETAILS_LABEL_PILL_CLASS}>{label}</span>
         <div
           className={

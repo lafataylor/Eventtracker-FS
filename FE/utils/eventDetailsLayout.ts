@@ -29,6 +29,12 @@ export const EVENT_DETAILS_LABEL_VALUE_CLASS =
   'focus:bg-white focus:border-2 focus:border-solid focus:border-ocean-blue ' +
   'focus:px-2 focus:py-1 focus:rounded-md';
 
+// 2026-11-29: items-center (not items-start) so a multi-line Host value
+// grows up and down from the pill's vertical middle, instead of the pill
+// sticking to the first line with everything hanging below.
+export const EVENT_DETAILS_LABEL_ROW_CLASS =
+  'flex items-center gap-3';
+
 // Section titles (Genres / Includes) stay left; people-card label
 // pills handle their own horizontal centering via the pill class.
 export const EVENT_DETAILS_SECTION_HEADING_CLASS =
