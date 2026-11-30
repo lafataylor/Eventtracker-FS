@@ -107,10 +107,17 @@ Return a PostExtraction:
 photos are all the SAME event). Return exactly ONE event.
    - "roundup": SEVERAL DIFFERENT events in one post (e.g. a "this weekend" list, \
 or one event per slide). Return one entry PER distinct event.
-   - "recurring": one event that repeats (e.g. "every Thursday"). Return ONE entry \
+   - "recurring": one event that repeats on a stated schedule. Return ONE entry \
 describing the series, with start_date set to the FIRST occurrence and \
 recurrence set to weekly/biweekly/monthly (the server expands it into one event \
 per date). Set recurrence_until only if the post states an end date.
+   Recurring requires EXPLICIT cadence language in the flyer, caption, or bio \
+(e.g. "every Thursday", "every Sunday", "weekly", "biweekly", "monthly", \
+"Thursdays", "cada jueves", "todos los viernes", "semanal"). Present-tense \
+open-hours vibes are NOT recurring: "doors are open", "we're open", "we're \
+here", "come by", business hours, or a venue that is generally open do not \
+count — use "single" (or is_event=false if it is not a dated event at all). \
+Bio hours alone never make a post recurring.
    Do NOT split a single event into multiple events just because it spans slides.
 
 2) For each event set source_slide_index to the 0-based slide it came from \
