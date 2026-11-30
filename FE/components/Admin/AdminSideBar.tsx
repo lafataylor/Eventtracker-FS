@@ -229,7 +229,11 @@ function AdminSideBar({
           'flex items-center justify-between gap-2 px-3 bg-midnight ' +
           'border-b-2 border-beaming-orange ' +
           'transition-transform duration-200 ease-out ' +
-          (mobileBarHidden ? '-translate-y-full' : 'translate-y-0')
+          // pointer-events-none while off-screen: some WebKit builds still
+          // hit-test the untransformed box and steal list scroll (LAF-81).
+          (mobileBarHidden
+            ? '-translate-y-full pointer-events-none'
+            : 'translate-y-0')
         }
       >
         <button

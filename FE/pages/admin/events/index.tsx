@@ -5,6 +5,7 @@ import {
   adminEventsDenseContentPadClass,
   adminEventsDenseIconBtnClass,
   adminEventsDenseMainPaneClass,
+  adminEventsDenseScrollSpacerClass,
   adminEventsDenseToolbarClass,
   adminEventsListWrapClass,
   shouldHideAdminChrome,
@@ -481,7 +482,7 @@ const Index = () => {
         }
       />
       <div
-        className={adminEventsDenseMainPaneClass(chromeHidden)}
+        className={adminEventsDenseMainPaneClass()}
         onClick={() => {
           setShowFilter(false);
           setShowHideDialog(false);
@@ -739,9 +740,16 @@ const Index = () => {
           ref={scrollBodyRef}
           className={
             'flex-1 w-full overflow-x-auto overflow-y-auto pb-8 ' +
-            adminEventsDenseContentPadClass(chromeHidden)
+            adminEventsDenseContentPadClass()
           }
         >
+          {/* In-flow spacer (not sticky pt-*) so fixed header+toolbar
+              clear the first card; scrolls away when chrome hides via
+              transform only — no layout jump / stuck scroll (LAF-81). */}
+          <div
+            className={adminEventsDenseScrollSpacerClass()}
+            aria-hidden
+          />
           <div className={adminEventsListWrapClass()}>
             {search.show ? (
               <EventsSection

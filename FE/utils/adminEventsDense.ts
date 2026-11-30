@@ -3,12 +3,14 @@
 // Select beside the section label; hide chrome on scroll-down, reveal on up.
 // Desktop (md+) is unchanged — these helpers are mobile-only class strings.
 //
-// 2026-11-27 follow-up (LAF-68): content pad must match the real toolbar
-// height (SearchBar h-12 + py-2 = 64), not the header's 56. When chrome
-// hides, the main-pane pt-[56px] spacer must also collapse — otherwise a
-// solid black bar stays at the top and clips the first card. The accordion
-// `before:` orange connector is desktop-only (it bled as a thin vertical
-// bar behind the first mobile card).
+// 2026-11-27 follow-up (LAF-68): clearance must match header 56 + toolbar 64.
+// 2026-11-29 (LAF-81): do NOT collapse layout padding when chrome hides —
+// toggling pt-[56px]/pt-16 ↔ pt-0/pt-2 shrank the scroll range by ~112px,
+// which jumped the list and could leave maxScroll≈0 (stuck, cannot scroll
+// down). Fixed chrome hides with transform only; an in-flow spacer inside
+// the scroll content clears the overlay and scrolls away naturally (no
+// leftover black bar, no layout jump). The accordion `before:` orange
+// connector stays desktop-only.
 
 /** Fixed mobile admin bar height (includes 2px orange bottom border). */
 export const ADMIN_EVENTS_MOBILE_HEADER_PX = 56;
@@ -19,6 +21,10 @@ export const ADMIN_EVENTS_MOBILE_HEADER_PX = 56;
  * itself at h-16 so pad and chrome stay in lockstep.
  */
 export const ADMIN_EVENTS_MOBILE_TOOLBAR_PX = 64;
+
+/** Header + toolbar: in-flow spacer height under the fixed overlay stack. */
+export const ADMIN_EVENTS_MOBILE_CHROME_PX =
+  ADMIN_EVENTS_MOBILE_HEADER_PX + ADMIN_EVENTS_MOBILE_TOOLBAR_PX;
 
 /** Touch target for icon-only Filter / Sort / More. */
 export const ADMIN_EVENTS_ICON_BTN_PX = 44;
@@ -48,36 +54,41 @@ export function shouldHideAdminChrome(opts: {
 }
 
 /**
- * Mobile Events main-pane pad: 12px sides.
- * When chrome is visible, clear the fixed 56px header. When chrome is
- * hidden (header translated off-screen), drop that spacer so a black bar
- * does not remain (owner 2026-11-27).
+ * Mobile Events main pane: 12px sides, full-height flex column.
+ * Top clearance for the fixed header/toolbar lives in the scroll-body
+ * spacer (adminEventsDenseScrollSpacerClass) — not as toggling pt-* here —
+ * so hide-on-scroll cannot change layout height (LAF-81).
  */
-export function adminEventsDenseMainPaneClass(chromeHidden = false): string {
-  const topPad = chromeHidden ? 'pt-0' : 'pt-[56px]';
+export function adminEventsDenseMainPaneClass(): string {
   return (
     'min-w-0 flex-1 h-full font-montserrat flex flex-col text-off-white ' +
     'overflow-x-hidden md:overflow-x-auto overflow-y-hidden ' +
-    `px-3 md:px-8 ${topPad} md:pt-8`
+    'px-3 md:px-8 pt-0 md:pt-8'
   );
 }
 
 /**
- * Extra top pad on the scroll body so the fixed toolbar does not cover
- * the All Events accordion. Must match ADMIN_EVENTS_MOBILE_TOOLBAR_PX
- * (64), not the header's 56 — short pad clipped the orange title tab.
+ * Scroll body: no sticky top padding that collapses when chrome hides.
+ * Mobile clearance is the in-flow spacer; desktop needs no extra pad.
  */
-export function adminEventsDenseContentPadClass(chromeHidden: boolean): string {
-  // When chrome is hidden the fixed stack is off-screen; keep a small top gap.
-  return chromeHidden
-    ? 'pt-2 md:pt-0'
-    : 'pt-16 md:pt-0';
+export function adminEventsDenseContentPadClass(): string {
+  return 'pt-0';
 }
 
-/** One-row mobile toolbar under the header. Fixed h-16 matches content pad. */
+/**
+ * In-flow spacer at the top of the Events scroll content.
+ * Matches fixed header (56) + toolbar (64). Because it is real content,
+ * it scrolls away as the owner scrolls — chrome can translate off-screen
+ * without shrinking scrollHeight or shoving cards (LAF-81).
+ */
+export function adminEventsDenseScrollSpacerClass(): string {
+  return 'md:hidden shrink-0 w-full h-[120px] pointer-events-none';
+}
+
+/** One-row mobile toolbar under the header. Fixed h-16; transform-only hide. */
 export function adminEventsDenseToolbarClass(chromeHidden: boolean): string {
   const hide = chromeHidden
-    ? '-translate-y-[calc(100%+56px)]'
+    ? '-translate-y-[calc(100%+56px)] pointer-events-none'
     : 'translate-y-0';
   return (
     'md:hidden fixed left-0 right-0 top-[56px] z-[35] ' +
