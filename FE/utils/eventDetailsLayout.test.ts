@@ -14,6 +14,7 @@ import {
   EVENT_DETAILS_OUTLINE_CTA_CLASS,
   EVENT_DETAILS_PEOPLE_CARD_CLASS,
   EVENT_DETAILS_PEOPLE_ROW_CLASS,
+  EVENT_DETAILS_PEOPLE_VALUE_CLASS,
   formatDetailAgeDisplay,
   formatDetailPriceDisplay,
   formatDetailRegionLine,
@@ -273,6 +274,18 @@ test('people-card rows vertically center the pill with multi-line values', () =>
   assert.match(EVENT_DETAILS_PEOPLE_ROW_CLASS, /items-center/);
   assert.doesNotMatch(EVENT_DETAILS_PEOPLE_ROW_CLASS, /items-start/);
   assert.match(eventDetailsSrc, /EVENT_DETAILS_PEOPLE_ROW_CLASS/);
+});
+
+test('people values vertically center against the label badge', () => {
+  assert.match(EVENT_DETAILS_PEOPLE_VALUE_CLASS, /flex/);
+  assert.match(EVENT_DETAILS_PEOPLE_VALUE_CLASS, /items-center/);
+  assert.match(EVENT_DETAILS_PEOPLE_VALUE_CLASS, /self-stretch/);
+  assert.match(EVENT_DETAILS_PEOPLE_VALUE_CLASS, /text-\[15px\]/);
+  assert.match(EVENT_DETAILS_PEOPLE_VALUE_CLASS, /font-normal/);
+  assert.match(eventDetailsSrc, /EVENT_DETAILS_PEOPLE_VALUE_CLASS/);
+  // Label pills stay horizontally centered; row keeps items-center.
+  assert.match(EVENT_DETAILS_LABEL_PILL_CLASS, /justify-center/);
+  assert.match(EVENT_DETAILS_LABEL_PILL_CLASS, /text-center/);
 });
 
 test('EventDetails flyer has no permanent midnight card under the image', () => {

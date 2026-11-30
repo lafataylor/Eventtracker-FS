@@ -38,8 +38,14 @@ export const EVENT_DETAILS_PEOPLE_CARD_CLASS =
   'w-full rounded-2xl bg-midnight px-4 py-2 flex flex-col ' +
   'divide-y divide-white/10';
 
+// items-center on the row + value that stretches and flex-centers its
+// text so single-line values sit mid-badge (owner: values looked top-heavy).
 export const EVENT_DETAILS_PEOPLE_ROW_CLASS =
   'flex items-center gap-3 py-2.5';
+
+export const EVENT_DETAILS_PEOPLE_VALUE_CLASS =
+  EVENT_DETAILS_LABEL_VALUE_CLASS +
+  ' flex items-center self-stretch leading-snug';
 
 // Section titles (Genres / Includes) stay left; people-card label
 // pills handle their own horizontal centering via the pill class.

@@ -70,6 +70,7 @@ import {
   EVENT_DETAILS_OUTLINE_CTA_CLASS,
   EVENT_DETAILS_PEOPLE_CARD_CLASS,
   EVENT_DETAILS_PEOPLE_ROW_CLASS,
+  EVENT_DETAILS_PEOPLE_VALUE_CLASS,
   EVENT_DETAILS_PILL_CLASS,
   EVENT_DETAILS_PRIMARY_CLASS,
   EVENT_DETAILS_SECTION_HEADING_CLASS,
@@ -623,7 +624,7 @@ function EventDetails({
         <span className={EVENT_DETAILS_LABEL_PILL_CLASS}>{label}</span>
         <div
           className={
-            EVENT_DETAILS_LABEL_VALUE_CLASS +
+            EVENT_DETAILS_PEOPLE_VALUE_CLASS +
             (isEdit ? ' text-beaming-orange flex-1' : ' flex-1')
           }
           contentEditable={isEdit}
