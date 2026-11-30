@@ -302,3 +302,102 @@ export function formatEventDateSpan(
 
   return start.toLocaleDateString('en-US', fullOptions);
 }
+
+/** True when effective calendar end is after the start day (not overnight collapse). */
+export function isMultiDaySpanEvent(event: Event): boolean {
+  const start = new Date(event.start_date);
+  if (Number.isNaN(start.getTime())) return false;
+  const endCandidate =
+    event.end_date != null ? String(event.end_date).trim() : '';
+  if (!endCandidate) return false;
+  const parsedEnd = new Date(endCandidate);
+  if (Number.isNaN(parsedEnd.getTime())) return false;
+  const effective = effectiveEndCalendarDate(start, parsedEnd, {
+    endTime: event.end_time,
+    late: event.late,
+  });
+  if (!effective) return false;
+  return !sameCalendarDay(start, effective);
+}
+
+/**
+ * Epoch ms of a parseable clock end that falls on the section day, or null.
+ * Late / blank / junk → null. Clock is applied on end_date's calendar day
+ * when present, else start_date's.
+ */
+export function clockEndOnDayMs(
+  event: Event,
+  dayStartMs: number
+): number | null {
+  if (event.late === true) return null;
+  const clock = parseClockTime(event.end_time);
+  if (!clock) return null;
+  const baseRaw = event.end_date || event.start_date;
+  if (baseRaw == null || String(baseRaw).trim() === '') return null;
+  const base = new Date(baseRaw);
+  if (Number.isNaN(base.getTime())) return null;
+  const endInstant = new Date(
+    base.getFullYear(),
+    base.getMonth(),
+    base.getDate(),
+    clock.hour,
+    clock.minute,
+    0,
+    0
+  );
+  const sectionDay = calendarDayStart(new Date(dayStartMs));
+  if (!sameCalendarDay(endInstant, sectionDay)) return null;
+  return endInstant.getTime();
+}
+
+/** Missing / Late ends sort after any parseable clock that day. */
+function comparableEndMs(event: Event, dayStartMs: number): number {
+  const clock = clockEndOnDayMs(event, dayStartMs);
+  if (clock != null) return clock;
+  return dayStartMs + 24 * 60 * 60 * 1000 - 1;
+}
+
+function startMs(event: Event): number {
+  const t = new Date(event.start_date).getTime();
+  return Number.isNaN(t) ? 0 : t;
+}
+
+/**
+ * Order a single-day section: same-day / overnight-as-one-night first,
+ * multi-day spans after. Exception: a spanning event with a parseable clock
+ * end that day earlier than another event's end ranks by end (midday above
+ * later). LAF-94 / owner OK 2026-11-29.
+ */
+export function sortDayListEvents(
+  events: Event[],
+  dayStartMs: number
+): Event[] {
+  const decorated = events.map((event, index) => ({ event, index }));
+  decorated.sort((a, b) => {
+    const aSpan = isMultiDaySpanEvent(a.event);
+    const bSpan = isMultiDaySpanEvent(b.event);
+    const aClock = clockEndOnDayMs(a.event, dayStartMs);
+    const bClock = clockEndOnDayMs(b.event, dayStartMs);
+
+    if (aSpan && !bSpan && aClock != null) {
+      const aEnd = aClock;
+      const bEnd = comparableEndMs(b.event, dayStartMs);
+      if (aEnd < bEnd) return aEnd - bEnd;
+    }
+    if (bSpan && !aSpan && bClock != null) {
+      const bEnd = bClock;
+      const aEnd = comparableEndMs(a.event, dayStartMs);
+      if (bEnd < aEnd) return aEnd - bEnd;
+    }
+
+    if (aSpan !== bSpan) return aSpan ? 1 : -1;
+
+    if (aClock != null && bClock != null && aClock !== bClock) {
+      return aClock - bClock;
+    }
+    const byStart = startMs(a.event) - startMs(b.event);
+    if (byStart !== 0) return byStart;
+    return a.index - b.index;
+  });
+  return decorated.map((d) => d.event);
+}

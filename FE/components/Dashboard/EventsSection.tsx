@@ -16,6 +16,7 @@ import {
   eventIsOutsideRegion,
   sortInRegionFirst,
 } from '../../utils/cityRegion';
+import { sortDayListEvents } from '../../utils/eventDateSpan';
 
 interface EventsSectionProps {
   title: string;
@@ -449,6 +450,11 @@ const EventsSection = ({
         const bOver = isAlmostOverFn(b) ? 0 : 1;
         return aOver - bOver;
       });
+    }
+    // Day sections: same-day / overnight-as-one-night before multi-day spans;
+    // midday clock end on a span can still rank above a later end (LAF-94).
+    if (sectionDayStartMs != null) {
+      list = sortDayListEvents(list, sectionDayStartMs);
     }
     return sortInRegionFirst(list, resolveOutside);
   })();
