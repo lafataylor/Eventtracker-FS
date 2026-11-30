@@ -14,6 +14,7 @@ import { FiX } from 'react-icons/fi';
 import InfoOverlay from './InfoOverlay';
 import FollowingListFetchModal from './FollowingListFetchModal';
 import { OnChangeValue } from 'react-select';
+import { adminAddAccountPanelClass } from '../../utils/adminMobileLayout';
 
 interface AddAccountProps {
   existingAccounts: Account[];
@@ -263,7 +264,7 @@ function AddAccount({
         onClick={() => hide()}
       >
         <div
-          className="fixed top-1/2 lg:left-1/2 -translate-x-1/2 -translate-y-1/2 justify-between gap-2  lg:w-[40vw] h-full lg:h-fit w-full p-6 px-8 lg:rounded-lg rounded-3xl bg-slate-black shadow-[8px_8px_32px_rgba(0,0,0,0.25)] shadow-transparent-black"
+          className={adminAddAccountPanelClass()}
           onClick={(e) => e.stopPropagation()}
         >
           <div

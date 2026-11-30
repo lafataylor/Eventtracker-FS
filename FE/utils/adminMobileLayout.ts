@@ -38,3 +38,19 @@ export function adminMainPaneClass(extra = ''): string {
     ADMIN_MOBILE_TOP_PAD;
   return extra ? `${base} ${extra}` : base;
 }
+
+/**
+ * Manage Accounts "+ Add" panel (Select Location → Next).
+ * 2026-11-29: was `lg:left-1/2` with `-translate-x-1/2` on all sizes, so
+ * below lg the full-width sheet sat with left:auto and the -50% X shift
+ * clipped the left edge ("…ation", "…e new accounts, or"). Always set
+ * left-1/2 with the translate so the sheet stays in the viewport.
+ */
+export function adminAddAccountPanelClass(): string {
+  return (
+    'fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 ' +
+    'justify-between gap-2 lg:w-[40vw] h-full lg:h-fit w-full ' +
+    'p-6 px-8 lg:rounded-lg rounded-3xl bg-slate-black ' +
+    'shadow-[8px_8px_32px_rgba(0,0,0,0.25)] shadow-transparent-black'
+  );
+}
