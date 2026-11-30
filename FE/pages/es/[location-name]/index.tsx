@@ -7,7 +7,10 @@ import { BiSortAlt2 } from 'react-icons/bi';
 import EventService from '../../../services/lib/event';
 import { formatDate, displayLocationName, isSanFrancisco, locationSlugMatches, isStateCode } from '../../../utils/utils';
 import { fetchAllLocations } from '../../../utils/locations';
-import { eventSpanOverlapsWindow } from '../../../utils/eventDateSpan';
+import {
+  eventSpanOverlapsWindow,
+  eventStillVisibleAfterEnd,
+} from '../../../utils/eventDateSpan';
 import { Option } from '../../../interface/filterInterface';
 import { Constants } from '../../../utils/constants';
 import { Event } from '../../../interface/objects/simpleObject';
@@ -644,8 +647,12 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
         const windowStart =
           currentTimeHour < 5 ? yesterdayMidnight : todayMidnight;
         const windowEnd = endOfToday;
-        filteredEvents = filteredEvents.filter((event) =>
-          eventSpanOverlapsWindow(event, windowStart, windowEnd)
+        // Clock ends leave one hour after end_time; Late/date-only keep the
+        // overnight window above (LAF-88 — matches API drop_past_clock_ends).
+        filteredEvents = filteredEvents.filter(
+          (event) =>
+            eventSpanOverlapsWindow(event, windowStart, windowEnd) &&
+            eventStillVisibleAfterEnd(event)
         );
         break;
       }

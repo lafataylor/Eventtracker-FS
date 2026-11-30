@@ -193,6 +193,59 @@ export function eventStartsInWindow(
   return start >= windowStart && start <= windowEnd;
 }
 
+/** Parse free-text ``H:MM AM/PM``. Late / blank / junk → null (keep 5 AM floor). */
+export function parseClockTime(
+  endTime?: string | null
+): { hour: number; minute: number } | null {
+  if (endTime == null) return null;
+  const text = String(endTime).trim();
+  if (!text || /^late$/i.test(text)) return null;
+  const match = text.match(/(\d+):(\d+)\s*(AM|PM)/i);
+  if (!match) return null;
+  let hour = parseInt(match[1], 10);
+  const minute = parseInt(match[2], 10);
+  const period = match[3].toUpperCase();
+  if (period === 'AM' && hour === 12) hour = 0;
+  if (period === 'PM' && hour !== 12) hour += 12;
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+  return { hour, minute };
+}
+
+/**
+ * Epoch ms when a parseable clock end leaves public feeds / Today, or null.
+ * Late / date-only → null so the overnight calendar floor stays the gate
+ * (LAF-88 / owner 2026-11). Matches API ``event_clock_hide_after``.
+ */
+export function eventClockHideAfterMs(event: Event): number | null {
+  if (event.late === true) return null;
+  const clock = parseClockTime(event.end_time);
+  if (!clock) return null;
+  const baseRaw = event.end_date || event.start_date;
+  if (baseRaw == null || String(baseRaw).trim() === '') return null;
+  const base = new Date(baseRaw);
+  if (Number.isNaN(base.getTime())) return null;
+  const endInstant = new Date(
+    base.getFullYear(),
+    base.getMonth(),
+    base.getDate(),
+    clock.hour,
+    clock.minute,
+    0,
+    0
+  );
+  return endInstant.getTime() + 60 * 60 * 1000;
+}
+
+/** False once a parseable clock end is at least one hour past. */
+export function eventStillVisibleAfterEnd(
+  event: Event,
+  now: Date = new Date()
+): boolean {
+  const hideAfter = eventClockHideAfterMs(event);
+  if (hideAfter == null) return true;
+  return now.getTime() < hideAfter;
+}
+
 function sameCalendarDay(a: Date, b: Date) {
   return (
     a.getFullYear() === b.getFullYear() &&
