@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   APIProvider,
   Map,
   AdvancedMarker,
   useMap,
+  useMapsLibrary,
 } from '@vis.gl/react-google-maps';
 import { useStore } from '../../store/store';
 import { hideMap } from '../../store/actions/mapDialog';
@@ -11,10 +12,13 @@ import { FiX } from 'react-icons/fi';
 import Spinner from '../Spinner';
 import BottomDrawer from './BottomDrawer';
 import { resolveGoogleMapsMapId } from '../../utils/googleMapsMapId';
+import { isPlaceholderCaliforniaCenter } from '../../utils/geocodeConstants';
 
 interface MapDialogProps {
   setIsMapDialogOpen: (open: boolean) => void;
 }
+
+type LatLng = { lat: number; lng: number };
 
 // AdvancedMarker must wait for the map instance; attaching early throws
 // getRootNode inside maps-api-v3 (same crash as city-page map view).
@@ -24,31 +28,106 @@ const DialogMarker = ({ position }: { position: google.maps.LatLngLiteral }) => 
   return <AdvancedMarker position={position} />;
 };
 
+/**
+ * Resolve pin coords after Maps JS is loaded. Backend /admin/geocode/ often
+ * 403s (referrer-restricted key); the old code then fell back to CA-center
+ * (Fresno) before the Geocoder existed. Client geocode here uses the same
+ * browser key with a valid referrer, so the pin matches Open in Maps.
+ */
+const GeocodedMapPane = ({
+  location,
+  seedCoords,
+}: {
+  location: string;
+  seedCoords: LatLng | null;
+}) => {
+  const usableSeed =
+    seedCoords && !isPlaceholderCaliforniaCenter(seedCoords)
+      ? seedCoords
+      : null;
+  const [coords, setCoords] = useState<LatLng | null>(usableSeed);
+  const [failed, setFailed] = useState(false);
+  const geocoding = useMapsLibrary('geocoding');
+
+  const seedLat = usableSeed?.lat;
+  const seedLng = usableSeed?.lng;
+
+  useEffect(() => {
+    if (seedLat != null && seedLng != null) {
+      setCoords({ lat: seedLat, lng: seedLng });
+      setFailed(false);
+    } else {
+      setCoords(null);
+      setFailed(false);
+    }
+  }, [seedLat, seedLng, location]);
+
+  useEffect(() => {
+    if (coords || !location || !geocoding) return;
+
+    let cancelled = false;
+    const geocoder = new geocoding.Geocoder();
+    geocoder.geocode({ address: location }, (results, status) => {
+      if (cancelled) return;
+      if (status === 'OK' && results?.[0]) {
+        const loc = results[0].geometry.location;
+        setCoords({ lat: loc.lat(), lng: loc.lng() });
+      } else {
+        console.warn('MapDialog client geocode failed:', status);
+        setFailed(true);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [coords, location, geocoding]);
+
+  if (!coords) {
+    if (failed) {
+      return (
+        <p className="text-stone-gray text-center px-4">
+          Couldn&apos;t place this address on the map. Use Open in Maps instead.
+        </p>
+      );
+    }
+    return <Spinner size={66} colorClass="text-beaming-orange" />;
+  }
+
+  // key remounts when geocode lands; defaultCenter alone would keep the first
+  // (wrong) center if the Map had already mounted.
+  return (
+    <Map
+      key={`${coords.lat},${coords.lng}`}
+      defaultZoom={18}
+      defaultCenter={coords}
+      disableDefaultUI={false}
+      zoomControl={true}
+      clickableIcons={true}
+      gestureHandling="greedy"
+      mapId={resolveGoogleMapsMapId()}
+      className="map-container"
+    >
+      <DialogMarker position={coords} />
+    </Map>
+  );
+};
+
 const MapDialog: React.FC<MapDialogProps> = ({ setIsMapDialogOpen }) => {
   const [state, dispatch] = useStore();
   const { mapDialog, loader } = state;
 
-  const mapCenter = useMemo(
-    () => mapDialog.coordinates,
-    [mapDialog.coordinates]
-  );
   const mapQuery = encodeURIComponent(mapDialog.location);
 
-  // URLs for opening maps:
-  // For browser (Option 1):
+  // Open in Maps uses the address string — that path stayed correct while the
+  // preview pin used failed-geocode fallback coords near Fresno.
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${mapQuery}`;
-  // For Android native app :
   const geoUrl = `geo:0,0?q=${mapQuery}`;
-  // For iOS native maps: You can choose one of the following:
-  // To open Apple Maps:
   const appleMapsUrl = `https://maps.apple.com/?q=${mapQuery}`;
-  // Or, if you want to force Google Maps on iOS (if installed):
   const googleMapsIOSUrl = `comgooglemaps://?q=${mapQuery}`;
 
-  // State for controlling the mobile drawer
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
-  // Helper to detect device type
   const getDeviceType = () => {
     if (typeof navigator !== 'undefined') {
       const ua = navigator.userAgent.toLowerCase();
@@ -61,7 +140,6 @@ const MapDialog: React.FC<MapDialogProps> = ({ setIsMapDialogOpen }) => {
   const deviceType = getDeviceType();
   const isMobile = deviceType !== 'desktop';
 
-  // Handler for clicking the "Open in Maps" button
   const handleOpenMaps = () => {
     if (isMobile) {
       setIsDrawerOpen(true);
@@ -85,6 +163,9 @@ const MapDialog: React.FC<MapDialogProps> = ({ setIsMapDialogOpen }) => {
     }
     setIsDrawerOpen(false);
   };
+
+  const stillLoadingBackend = !!loader?.isSpinnerVisible;
+  const canOpenExternal = !!mapDialog.location && !stillLoadingBackend;
 
   return (
     <>
@@ -115,31 +196,23 @@ const MapDialog: React.FC<MapDialogProps> = ({ setIsMapDialogOpen }) => {
               />
             </div>
             <div className="h-[100%] flex rounded-xl items-center justify-center">
-              {loader?.isSpinnerVisible || !mapCenter ? (
+              {stillLoadingBackend || !mapDialog.location ? (
                 <Spinner size={66} colorClass="text-beaming-orange" />
               ) : (
-                <Map
-                  defaultZoom={18}
-                  defaultCenter={mapCenter}
-                  disableDefaultUI={false}
-                  zoomControl={true}
-                  clickableIcons={true}
-                  gestureHandling="greedy"
-                  mapId={resolveGoogleMapsMapId()}
-                  className="map-container"
-                >
-                  <DialogMarker position={mapDialog.coordinates} />
-                </Map>
+                <GeocodedMapPane
+                  location={mapDialog.location}
+                  seedCoords={mapDialog.coordinates}
+                />
               )}
             </div>
             <button
               className={`bg-beaming-orange text-black hover:bg-beaming-orange-dark border-beaming-orange-dark mx-auto flex w-64 justify-center items-center rounded-lg border-2 gap-4 p-3 font-medium self-end hover:cursor-pointer ${
-                loader.isSpinnerVisible || !mapCenter
+                !canOpenExternal
                   ? 'opacity-80 bg-beaming-orange-dark cursor-not-allowed'
                   : ''
               }`}
               onClick={handleOpenMaps}
-              disabled={loader.isSpinnerVisible || !mapCenter}
+              disabled={!canOpenExternal}
             >
               <img className="w-5" src="/images/buy.svg" alt="Map Icon" />
               <span>Open in Maps</span>
@@ -148,7 +221,6 @@ const MapDialog: React.FC<MapDialogProps> = ({ setIsMapDialogOpen }) => {
         </APIProvider>
       </div>
 
-      {/* Mobile: Show BottomDrawer only if isMobile */}
       {isMobile && (
         <BottomDrawer
           isOpen={isDrawerOpen}

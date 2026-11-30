@@ -23,6 +23,7 @@ import {
   makeSlugFromName,
 } from '../../utils/utils';
 import { showMap } from '../../store/actions/mapDialog';
+import { coordsFromVenue } from '../../utils/cityRegion';
 import { Tooltip as ReactTooltip } from 'react-tooltip';
 import 'react-tooltip/dist/react-tooltip.css';
 import { showFeedbackDialog } from '../../store/actions/feedbackDialog';
@@ -725,7 +726,10 @@ function EventCreate({ isEdit, onClose, account }: EventCreateProps) {
                           eventDetailsDialog.event.venue.state,
                           eventDetailsDialog.event.venue.country
                         );
-                        showMap(fullAddress)(dispatch);
+                        showMap(
+                          fullAddress,
+                          coordsFromVenue(eventDetailsDialog.event.venue)
+                        )(dispatch);
                       }}
                     >
                       {formatProperty(eventDetailsDialog.event.venue.address)}
@@ -1069,7 +1073,10 @@ function EventCreate({ isEdit, onClose, account }: EventCreateProps) {
                             eventDetailsDialog.event.venue.state,
                             eventDetailsDialog.event.venue.country
                           );
-                          showMap(fullAddress)(dispatch);
+                          showMap(
+                            fullAddress,
+                            coordsFromVenue(eventDetailsDialog.event.venue)
+                          )(dispatch);
                         }}
                       >
                         {formatProperty(eventDetailsDialog.event.venue.address)}

@@ -38,6 +38,7 @@ import {
 import ImageDialog from './ImageDialog';
 import { showMap } from '../../store/actions/mapDialog';
 import MapDialog from './MapDialog';
+import { coordsFromVenue } from '../../utils/cityRegion';
 import { Tooltip as ReactTooltip } from 'react-tooltip';
 import 'react-tooltip/dist/react-tooltip.css';
 import { hideFeedbackDialog, showFeedbackDialog } from '../../store/actions/feedbackDialog';
@@ -710,9 +711,14 @@ function EventDetails({ isEdit, locationName }: EventDetailsProps) {
                           eventDetailsDialog.event.venue?.state,
                           eventDetailsDialog.event.venue?.country
                         );
-                        showMap(fullAddress)(dispatch);
+                        // Prefer feed-cached venue lat/lng when present so the
+                        // preview pin does not wait on the broken server geocode.
+                        showMap(
+                          fullAddress,
+                          coordsFromVenue(eventDetailsDialog.event.venue)
+                        )(dispatch);
                       }}
-                    >
+                      >
                       {formatAddressAndVenue(eventDetailsDialog.event.venue?.address, eventDetailsDialog.event.venue?.name)}
                     </span>
                   </div>
@@ -1226,7 +1232,10 @@ function EventDetails({ isEdit, locationName }: EventDetailsProps) {
                             eventDetailsDialog.event.venue?.state,
                             eventDetailsDialog.event.venue?.country
                           );
-                          showMap(fullAddress)(dispatch);
+                          showMap(
+                            fullAddress,
+                            coordsFromVenue(eventDetailsDialog.event.venue)
+                          )(dispatch);
                         }}
                       >
                         {formatAddressAndVenue(eventDetailsDialog.event.venue?.address, eventDetailsDialog.event.venue?.name)}
