@@ -14,7 +14,7 @@ import {
   FaWallet,
 } from 'react-icons/fa';
 import { FaLocationDot } from 'react-icons/fa6';
-import { RiEdit2Line, RiExpandDiagonalLine } from 'react-icons/ri';
+import { RiEdit2Line } from 'react-icons/ri';
 import { Event } from '../../interface/objects/simpleObject';
 import { updateEvent, uploadImage } from '../../services/lib/admin';
 import { hideEvent } from '../../store/actions/eventDetailsDialog';
@@ -657,21 +657,15 @@ function EventDetails({ isEdit, locationName }: EventDetailsProps) {
               )}
               {isEdit && (
                 <div
-                  className="p-2 absolute right-16 top-2 z-20 bg-beaming-orange rounded-md hover:cursor-pointer border border-2 border-midnight-transparent"
-                  onClick={() => handleImageEdit(eventDetailsDialog.event.id)}
+                  className="p-2 absolute right-4 top-2 z-20 bg-beaming-orange rounded-md hover:cursor-pointer border border-2 border-midnight-transparent"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleImageEdit(eventDetailsDialog.event.id);
+                  }}
                 >
                   <RiEdit2Line className="w-5 h-5 text-slate-black" />
                 </div>
               )}
-              <div
-                className="p-2 absolute right-4 top-2 z-20 bg-beaming-orange rounded-md hover:cursor-pointer border border-2 border-midnight-transparent"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  showImage(eventDetailsDialog.event.orig_thumb)(dispatch);
-                }}
-              >
-                <RiExpandDiagonalLine className="w-5 h-5 text-slate-black" />
-              </div>
             </div>
 
             <div
