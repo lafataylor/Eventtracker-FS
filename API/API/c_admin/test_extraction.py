@@ -231,6 +231,104 @@ class ExtractionParseTests(TestCase):
         self.assertEqual(p["venue"]["city"], "Berlin")
 
 
+class ArtistStyleTagTests(TestCase):
+    """LAF-77: fold extrapolated (≤3) + literal tags into genres/offerings.
+
+    Owner-approved product rules live in the project store doc
+    ai-artist-tags-cost.md. Storage reuses Event.genres (extrapolated,
+    comma string) and Event.offering (literal printed tags) so mobile
+    list chips and event-details Genre/Includes pick them up without a
+    FE rewrite or migration.
+    """
+
+    def test_prompt_teaches_extrapolated_and_literal_tag_rules(self):
+        from c_admin.extraction import build_messages
+        text = build_messages(["http://img/1.jpg"], "lineup tonight", "", "")[-1]["content"][0]["text"]
+        self.assertRegex(text, r"extrapolat", msg="prompt must name extrapolated tags")
+        self.assertRegex(text, r"literal", msg="prompt must name literal tags")
+        self.assertRegex(text, r"(at most|≤|<=)\s*3|cap(ped)? at 3|max(imum)? of 3",
+                         msg="extrapolated tags must be capped at 3")
+        self.assertRegex(
+            text,
+            r"artist.?names|person names|never.*artist",
+            msg="extrapolated must forbid artist names",
+        )
+        self.assertRegex(
+            text,
+            r"tickets|free entry|generic.*(nightlife|dj|party)|nightlife.*/.*dj",
+            msg="extrapolated must forbid tickets/free/generic nightlife tags",
+        )
+        self.assertRegex(
+            text,
+            r"prefer.*(informed|genre)|informed genre|house-leaning|empty",
+            msg="music nights should prefer an informed genre over empty",
+        )
+        self.assertRegex(
+            text,
+            r"case[- ]insensitive|duplicates? an extrapolated|drop.*literal.*duplicat",
+            msg="literal must drop case-insensitive dupes of extrapolated",
+        )
+        self.assertRegex(
+            text,
+            r"genres|offerings",
+            msg="prompt must say where tags land in the schema fields",
+        )
+
+    def test_genres_field_description_is_extrapolated_style_tags(self):
+        desc = ExtractedEvent.model_fields["genres"].description or ""
+        self.assertRegex(desc, r"extrapolat|infer|style|artist",
+                         msg="genres Field must describe extrapolated style tags")
+        self.assertRegex(desc, r"3|three",
+                         msg="genres Field must mention the ≤3 cap")
+
+    def test_offerings_field_description_is_literal_printed_tags(self):
+        desc = ExtractedEvent.model_fields["offerings"].description or ""
+        self.assertRegex(desc, r"literal|printed",
+                         msg="offerings Field must describe literal printed tags")
+
+    def test_payload_maps_extrapolated_genres_and_literal_offerings(self):
+        # Extrapolated → genres comma string; literal → offering comma string.
+        ev = mk_event(
+            event_name="Reflections",
+            artists=["Michael Fam", "$coe"],
+            genres="house-leaning, garage, underground",
+            offerings=["FREE ENTRY 21+", "REFLECTIONS"],
+        )
+        p = to_api_payload(ev, shortcode="abc", slide_index=0, ordinal=0,
+                           post_link="L", image_url="I")
+        self.assertEqual(p["genres"], "house-leaning, garage, underground")
+        self.assertEqual(p["offering"], "FREE ENTRY 21+, REFLECTIONS")
+        self.assertEqual(p["artist"], "Michael Fam, $coe")
+
+    def test_payload_caps_genres_at_three(self):
+        # Soft guard: even if the model returns more than three, store ≤3 so
+        # Event.genres (max 255) and mobile chips stay short.
+        ev = mk_event(genres="house, techno, garage, disco, funk")
+        p = to_api_payload(ev, shortcode="abc", slide_index=0, ordinal=0,
+                           post_link="L", image_url="I")
+        self.assertEqual(p["genres"], "house, techno, garage")
+
+    def test_payload_drops_literal_offerings_that_duplicate_genres(self):
+        ev = mk_event(
+            genres="Jazz, House",
+            offerings=["jazz", "Live Music", "HOUSE", "Food"],
+        )
+        p = to_api_payload(ev, shortcode="abc", slide_index=0, ordinal=0,
+                           post_link="L", image_url="I")
+        self.assertEqual(p["genres"], "Jazz, House")
+        self.assertEqual(p["offering"], "Live Music, Food")
+
+    def test_payload_truncates_genres_and_offering_to_charfield(self):
+        # Event.genres / Event.offering are CharField(max_length=255).
+        long_genre = "x" * 300
+        long_offering = ["y" * 200, "z" * 200]
+        ev = mk_event(genres=long_genre, offerings=long_offering)
+        p = to_api_payload(ev, shortcode="abc", slide_index=0, ordinal=0,
+                           post_link="L", image_url="I")
+        self.assertLessEqual(len(p["genres"]), 255)
+        self.assertLessEqual(len(p["offering"]), 255)
+
+
 class CarouselIngestTests(TestCase):
     def test_single_event_many_slides_becomes_one(self):
         # H1/H2: 8-slide post, but it's ONE event -> exactly one row.
