@@ -15,6 +15,7 @@ import InfoOverlay from './InfoOverlay';
 import FollowingListFetchModal from './FollowingListFetchModal';
 import { OnChangeValue } from 'react-select';
 import { adminAddAccountPanelClass } from '../../utils/adminMobileLayout';
+import { igHandleInputAutofillProps } from '../../utils/manageAccountsUi';
 
 interface AddAccountProps {
   existingAccounts: Account[];
@@ -340,8 +341,9 @@ function AddAccount({
                     <span className=" text-beaming-orange ">@</span>
                     <input
                       className="w-full text-sm bg-midnight"
-                      type="text"
+                      {...igHandleInputAutofillProps('add-account-ig-handle')}
                       placeholder="Account Name"
+                      aria-label="Instagram handle"
                       onKeyDown={(e) => {
                         if (e.key !== 'Enter' && e.key !== ' ') {
                           setAddError(null);

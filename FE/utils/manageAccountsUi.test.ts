@@ -16,6 +16,7 @@ import {
   filterAccountsByKind,
   filterAccountsBySearch,
   formatLastRunLabel,
+  igHandleInputAutofillProps,
   isAccountPaused,
   isValidInstagramUsername,
   normalizeUsername,
@@ -25,6 +26,21 @@ import {
   sortManageAccounts,
   writeRememberedCity,
 } from './manageAccountsUi.ts';
+
+test('igHandleInputAutofillProps avoids login-field heuristics', () => {
+  const props = igHandleInputAutofillProps('manage-accounts-ig-handle');
+  assert.equal(props.type, 'search');
+  assert.equal(props.name, 'ig-handle');
+  assert.equal(props.id, 'manage-accounts-ig-handle');
+  assert.equal(props.autoComplete, 'off');
+  assert.equal(props.autoCorrect, 'off');
+  assert.equal(props.autoCapitalize, 'off');
+  assert.equal(props.spellCheck, false);
+  assert.equal(props.inputMode, 'search');
+  // Must not look like a password-manager username field.
+  assert.doesNotMatch(props.name, /user|email|login|password/i);
+  assert.doesNotMatch(props.id, /user|email|login|password/i);
+});
 
 test('Manage Accounts city sections open collapsed (every index)', () => {
   assert.equal(accountsCitySectionDefaultExpanded(0), false);

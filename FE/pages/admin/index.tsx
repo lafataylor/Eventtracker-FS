@@ -38,6 +38,7 @@ import {
   filterAccountsByCity,
   filterAccountsByKind,
   filterAccountsBySearch,
+  igHandleInputAutofillProps,
   parseAccountUsernames,
   readRememberedCity,
   sortManageAccounts,
@@ -295,12 +296,11 @@ const Index = () => {
             <div className="flex items-stretch gap-2">
               <input
                 ref={addInputRef}
-                type="text"
+                {...igHandleInputAutofillProps('manage-accounts-ig-handle')}
                 value={addInput}
                 disabled={adding}
-                placeholder="@username"
-                autoComplete="off"
-                spellCheck={false}
+                placeholder="@handle"
+                aria-label="Instagram handle"
                 className="flex-1 min-w-0 rounded-xl bg-slate-black border border-stone-gray/40 px-3.5 py-2.5 text-off-white placeholder:text-stone-gray text-base md:text-sm outline-none focus:border-beaming-orange"
                 onChange={(e) => {
                   addInputValueRef.current = e.target.value;
