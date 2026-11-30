@@ -1,16 +1,22 @@
 import { useRouter } from 'next/router';
 import React, { useEffect, useState } from 'react';
-import { FiClock, FiExternalLink, FiLink, FiUser, FiX } from 'react-icons/fi';
+import {
+  FiClock,
+  FiExternalLink,
+  FiLink,
+  FiMapPin,
+  FiUser,
+  FiX,
+} from 'react-icons/fi';
 import {
   FaHeart,
-  FaInstagram,
   FaMusic,
   FaRegCalendar,
   FaRegHeart,
 } from 'react-icons/fa';
-import { FaLocationDot, FaTicket } from 'react-icons/fa6';
+import { FaTicket } from 'react-icons/fa6';
 import { HiSparkles } from 'react-icons/hi2';
-import { RiEdit2Line } from 'react-icons/ri';
+import { RiEdit2Line, RiInstagramLine } from 'react-icons/ri';
 import { Event } from '../../interface/objects/simpleObject';
 import { updateEvent, uploadImage } from '../../services/lib/admin';
 import { hideEvent } from '../../store/actions/eventDetailsDialog';
@@ -852,7 +858,7 @@ function EventDetails({
 
                   {(isEdit || hasLocation) && (
                     <div className="flex items-start gap-3">
-                      <FaLocationDot className="w-4 h-4 mt-1 shrink-0 text-beaming-orange" />
+                      <FiMapPin className="w-4 h-4 mt-1 shrink-0 text-beaming-orange" />
                       <div className="flex flex-col min-w-0 gap-0.5">
                         <span
                           className={
@@ -1106,7 +1112,9 @@ function EventDetails({
                     className={EVENT_DETAILS_COPY_CTA_CLASS}
                   >
                     <FiLink className="w-5 h-5 text-slate-black" />
-                    <span>{copyEventLinkLabel(lang)}</span>
+                    <span className="font-semibold">
+                      {copyEventLinkLabel(lang)}
+                    </span>
                   </button>
 
                   {eventDetailsDialog.event.orig_link ? (
@@ -1116,7 +1124,7 @@ function EventDetails({
                       rel="noopener noreferrer"
                       className={EVENT_DETAILS_OUTLINE_CTA_CLASS}
                     >
-                      <FiExternalLink className="w-5 h-5" />
+                      <FiExternalLink className="w-4 h-4" />
                       <span>{viewOriginalPostLabel(lang)}</span>
                     </a>
                   ) : null}
@@ -1136,7 +1144,7 @@ function EventDetails({
                           rel="noopener noreferrer"
                           className="inline text-beaming-orange underline"
                         >
-                          <FaInstagram className="inline w-3.5 h-3.5 mr-1 align-text-bottom" />
+                          <RiInstagramLine className="inline w-3.5 h-3.5 mr-1 align-text-bottom text-light-beige" />
                           {posterHandle}
                         </a>
                       ) : (
@@ -1145,7 +1153,7 @@ function EventDetails({
                     </p>
                   ) : null}
 
-                  <p className={EVENT_DETAILS_FOOTER_CLASS + ' opacity-80'}>
+                  <p className={EVENT_DETAILS_FOOTER_CLASS}>
                     {eventDetailDisclaimer(lang)}
                   </p>
 
