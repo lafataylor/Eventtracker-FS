@@ -11,15 +11,26 @@ running the real parse -> to_api_payload -> source_key upsert flow:
 Run: python manage.py test c_admin.test_extraction
 """
 
+from datetime import datetime, timezone as dt_timezone
+from unittest import mock
 from unittest.mock import MagicMock
 
 from django.test import TestCase
+from django.utils import timezone
 
 from c_admin.extraction import (ExtractedEvent, PostExtraction, extract_events,
                                 to_api_payload)
 from event.ingest import (build_source_key, coerce_int, content_source_key,
                           upsert_event)
 from event.models import Event
+
+
+def _freeze_la(year, month, day, hour=8, minute=45):
+    """Return a UTC-aware instant that is this local LA wall clock."""
+    import zoneinfo
+    la = zoneinfo.ZoneInfo('America/Los_Angeles')
+    return datetime(year, month, day, hour, minute, tzinfo=la).astimezone(
+        dt_timezone.utc)
 
 
 class ContentSourceKeyTests(TestCase):
@@ -229,6 +240,92 @@ class ExtractionParseTests(TestCase):
         self.assertEqual(p["sourceSlideIndex"], 2)
         self.assertEqual(p["shortcode"], "abc")
         self.assertEqual(p["venue"]["city"], "Berlin")
+
+
+class TonightPostDayTests(TestCase):
+    """2026-11-29: event 100644 Late Nite Tip — flyer 11/28, caption
+    "Tonight", Instagram post Nov 28 evening, Sunday-morning scrape stored
+    Nov 29. Relative words must use the post's local calendar day; an
+    explicit printed flyer date still beats relative caption language.
+    """
+
+    def test_prompt_names_tonight_and_flyer_date_precedence(self):
+        from c_admin.extraction import build_messages
+        frozen = _freeze_la(2026, 11, 29, 8, 45)
+        with mock.patch('django.utils.timezone.now', return_value=frozen):
+            text = build_messages(
+                ["http://img/1.jpg"],
+                "Tonight we're going to party Late Nite Tip 9pm",
+                "", "",
+                post_date="2026-11-28T19:56:49.000Z",
+            )[-1]["content"][0]["text"]
+        self.assertIn("published on November 28, 2026", text)
+        self.assertIn("November 29, 2026", text)  # scrape "today" still named
+        self.assertRegex(text, r"tonight", msg="prompt must name tonight")
+        self.assertRegex(
+            text,
+            r"PUBLISH|publish(ed)? (date|day)|post('s)? (local )?day",
+            msg="tonight must resolve against the post/publish day",
+        )
+        self.assertRegex(
+            text,
+            r"flyer|printed",
+            msg="prompt must say an explicit printed flyer date wins",
+        )
+        self.assertRegex(
+            text,
+            r"wins? over|override|beats?|prefer|takes? precedence|ALWAYS",
+            msg="prompt must prefer printed flyer dates over relative words",
+        )
+
+    def test_utc_evening_post_anchors_on_local_calendar_day(self):
+        # Sibling of 100644: publish 2026-11-29T04:55 UTC is still Saturday
+        # evening Nov 28 in America/Los_Angeles. UTC [:10] would wrongly say
+        # November 29 and send "tonight" to the scrape day.
+        from c_admin.extraction import build_messages
+        frozen = _freeze_la(2026, 11, 29, 8, 45)
+        with mock.patch('django.utils.timezone.now', return_value=frozen):
+            text = build_messages(
+                ["http://img/1.jpg"], "champagne tonight", "", "",
+                post_date="2026-11-29T04:55:00.000Z",
+            )[-1]["content"][0]["text"]
+        self.assertIn("published on November 28, 2026", text)
+        self.assertNotIn("published on November 29, 2026", text)
+
+    def test_tonight_scrape_next_morning_lands_on_post_day(self):
+        # Model chased scrape-day "today" for caption "Tonight". Post-process
+        # (and the prompt) must put the event on the Instagram post day.
+        extraction = PostExtraction(
+            post_type="single",
+            events=[mk_event(event_name="Late Nite Tip",
+                             start_date="11-29-2026", end_date="11-29-2026",
+                             start_time="9:00 PM", late=True)])
+        client = mock_openai(extraction)
+        frozen = _freeze_la(2026, 11, 29, 8, 45)
+        with mock.patch('django.utils.timezone.now', return_value=frozen):
+            result = extract_events(
+                client, ["http://flyer.jpg"],
+                caption="Tonight we're going to party Late Nite Tip 9pm",
+                post_date="2026-11-28T19:56:49.000Z")
+        self.assertEqual(result.events[0].start_date, "11-28-2026")
+        self.assertEqual(result.events[0].end_date, "11-28-2026")
+
+    def test_printed_flyer_date_is_not_rewritten_to_post_day(self):
+        # Caption says Tonight on a Nov 28 post, but the model already
+        # preferred an explicit flyer date (11/30). That printed date wins —
+        # do not force the post day over it.
+        extraction = PostExtraction(
+            post_type="single",
+            events=[mk_event(event_name="Future Party",
+                             start_date="11-30-2026", start_time="10:00 PM")])
+        client = mock_openai(extraction)
+        frozen = _freeze_la(2026, 11, 29, 8, 45)
+        with mock.patch('django.utils.timezone.now', return_value=frozen):
+            result = extract_events(
+                client, ["http://flyer.jpg"],
+                caption="Tonight — see flyer",
+                post_date="2026-11-28T19:56:49.000Z")
+        self.assertEqual(result.events[0].start_date, "11-30-2026")
 
 
 class ArtistStyleTagTests(TestCase):

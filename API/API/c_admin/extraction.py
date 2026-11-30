@@ -208,42 +208,128 @@ Instagram bio:
 """
 
 
+def _local_today():
+    """Site-local calendar day (America/Los_Angeles). Not UTC date.today()."""
+    from django.utils import timezone
+    return timezone.localdate()
+
+
+def _publish_local_day(post_date):
+    """Calendar day of the Instagram publish moment in site local time.
+
+    Apify hands us UTC ISO timestamps. Taking the UTC [:10] made a Saturday
+    evening LA post that crossed midnight UTC look like Sunday — and then
+    "tonight" resolved to the scrape morning. Date-only strings stay as that
+    calendar day (no timezone shift).
+    """
+    from datetime import date, datetime, timezone as dt_timezone
+
+    from django.utils import timezone
+
+    if not post_date:
+        return None
+    try:
+        if isinstance(post_date, datetime):
+            dt = post_date
+            if timezone.is_naive(dt):
+                dt = timezone.make_aware(dt, dt_timezone.utc)
+            return timezone.localtime(dt).date()
+        raw = str(post_date).strip()
+        if 'T' in raw or ' ' in raw:
+            normalized = raw.replace('Z', '+00:00') if raw.endswith('Z') else raw
+            dt = datetime.fromisoformat(normalized)
+            if timezone.is_naive(dt):
+                dt = timezone.make_aware(dt, dt_timezone.utc)
+            return timezone.localtime(dt).date()
+        return date.fromisoformat(raw[:10])
+    except (ValueError, TypeError):
+        return None
+
+
 def _date_context(post_date):
     """The prompt's date anchor sentence.
 
     Anchoring on TODAY made weekday-only flyers ("Wed / Thu / Fri") resolve to
     different calendar dates on different runs: the same post extracted twice
-    on 2026-08-27 gave Aug 27-29 and then Aug 26-28. "This week" means the
-    week the post was PUBLISHED, so when the caller knows the publish date
-    (Apify's `timestamp`) it becomes the anchor; today is still supplied so
-    the model can tell past from future. Accepts an ISO string or datetime;
-    only the calendar date is used.
-    """
-    from datetime import date, datetime
+    on 2026-08-27 gave Aug 27-29 and then Aug 26-28. "This week" / "tonight"
+    mean the day the post was PUBLISHED (site-local), so when the caller knows
+    the publish date (Apify's `timestamp`) it becomes the anchor; today is
+    still supplied so the model can tell past from future. Accepts an ISO
+    string or datetime; only the local calendar date is used.
 
-    today = date.today().strftime("%B %d, %Y")
-    if not post_date:
+    2026-11-29: event 100644 Late Nite Tip — flyer 11/28, caption "Tonight",
+    post Nov 28, Sunday-morning scrape stored Nov 29. The old wording already
+    said "relative to the PUBLISH date" but did not name tonight, and UTC
+    [:10] could disagree with the LA post day. Spell both out; a small
+    post-process in apply_relative_date_anchor catches scrape-day drift.
+    """
+    today = _local_today().strftime("%B %d, %Y")
+    published_day = _publish_local_day(post_date)
+    if published_day is None:
         return f"Today's date is {today}. Resolve relative and year-less dates against it."
     # Render the anchor in the SAME long form as "today", never ISO: when the
     # prompt showed "published on 2026-08-26" the model mirrored that format
     # for start_date ("2026-08-26" instead of MM-DD-YYYY), the server's date
     # parse failed and every event of the post was stored undated
     # (caught in the local replay, 2026-08-28).
-    try:
-        if isinstance(post_date, datetime):
-            published_day = post_date.date()
-        else:
-            published_day = date.fromisoformat(str(post_date).strip()[:10])
-        published = published_day.strftime("%B %d, %Y")
-    except ValueError:
-        # Unparseable anchor: fall back to today rather than feeding the
-        # model garbage.
-        return f"Today's date is {today}. Resolve relative and year-less dates against it."
-    return (f"This post was published on {published}; today is {today}. Resolve "
-            f"weekday names, 'this week', 'this weekend' and other relative or "
-            f"year-less dates relative to the PUBLISH date, not today. Output "
-            f"start_date and end_date as MM-DD-YYYY regardless of how dates "
-            f"appear here.")
+    published = published_day.strftime("%B %d, %Y")
+    return (
+        f"This post was published on {published}; today is {today}. Resolve "
+        f"words like 'tonight', 'today', 'this evening', 'tomorrow', weekday "
+        f"names, 'this week', 'this weekend' and other relative or year-less "
+        f"dates relative to the PUBLISH date's local calendar day, not today "
+        f"(the scrape day). An explicit printed date on the flyer "
+        f"(e.g. 11/28, November 28) ALWAYS wins over relative caption language "
+        f"like 'tonight'. Output start_date and end_date as MM-DD-YYYY "
+        f"regardless of how dates appear here."
+    )
+
+
+# Caption relative-day words that should track the Instagram post day when
+# the model drifts to the scrape day. Keep small: the flyer-date precedence
+# rule lives in the prompt; this only undoes the common scrape-morning miss.
+_RELATIVE_TODAY_RE = None
+
+
+def _relative_today_re():
+    global _RELATIVE_TODAY_RE
+    if _RELATIVE_TODAY_RE is None:
+        import re
+        _RELATIVE_TODAY_RE = re.compile(
+            r"\b(tonight|today|this evening|this afternoon)\b", re.IGNORECASE)
+    return _RELATIVE_TODAY_RE
+
+
+def apply_relative_date_anchor(extraction, post_date=None, caption=""):
+    """If caption says tonight/today and start_date is the scrape day, use
+    the post's local day instead.
+
+    Leaves alone any start_date that is not the scrape day — that is how an
+    explicit printed flyer date the model already preferred (e.g. 11/30)
+    wins over relative caption language. 2026-11-29 event 100644.
+    """
+    post_day = _publish_local_day(post_date)
+    if post_day is None or not caption or not _relative_today_re().search(caption):
+        return extraction
+    scrape_day = _local_today()
+    if scrape_day == post_day:
+        return extraction
+    scrape_mmdd = scrape_day.strftime("%m-%d-%Y")
+    post_mmdd = post_day.strftime("%m-%d-%Y")
+    new_events = []
+    changed = False
+    for ev in extraction.events:
+        if ev.start_date != scrape_mmdd:
+            new_events.append(ev)
+            continue
+        updates = {"start_date": post_mmdd}
+        if ev.end_date == scrape_mmdd:
+            updates["end_date"] = post_mmdd
+        new_events.append(ev.model_copy(update=updates))
+        changed = True
+    if not changed:
+        return extraction
+    return extraction.model_copy(update={"events": new_events})
 
 
 def build_messages(image_urls, caption, biography, external_url, post_date=None):
@@ -272,7 +358,9 @@ def extract_events(client, image_urls, caption="", biography="", external_url=""
     `client` is injected so tests can mock it. Raises on API/parse failure so the
     caller decides how to handle it (the old code swallowed everything).
     `post_date` (the post's publish date, ISO string or datetime) anchors
-    relative dates in the prompt; see _date_context.
+    relative dates in the prompt; see _date_context. After parse, a small
+    post-process rewrites scrape-day "tonight"/"today" drift onto the post's
+    local day without overriding a printed flyer date the model already kept.
     """
     completion = client.beta.chat.completions.parse(
         model=model,
@@ -292,7 +380,7 @@ def extract_events(client, image_urls, caption="", biography="", external_url=""
             f"Extraction returned no parsed output "
             f"(finish_reason={getattr(choice, 'finish_reason', None)!r}, "
             f"refusal={refusal!r})")
-    return parsed
+    return apply_relative_date_anchor(parsed, post_date=post_date, caption=caption)
 
 
 RECURRENCE_STEPS = {'weekly': 7, 'biweekly': 14, 'monthly': 30}
