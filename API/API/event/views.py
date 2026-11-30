@@ -149,6 +149,10 @@ def feed_visibility_floor(now=None):
     still asked for it until 5 AM (owner, 2026-11). Floor to the start of
     yesterday before ``OVERNIGHT_CUTOFF_HOUR`` local, otherwise the start of
     today — timed and date-only prior-night events both survive until then.
+
+    Companion: events with a parseable clock ``end_time`` leave one hour after
+    that end (``event_clock_hide_after`` / ``drop_past_clock_ends``). Late /
+    date-only rows keep this calendar floor only (owner, 2026-11 / LAF-88).
     """
     if now is None:
         now = timezone.now()
@@ -160,6 +164,73 @@ def feed_visibility_floor(now=None):
         first_day = today
     start, _ = local_day_bounds(first_day)
     return start
+
+
+_CLOCK_TIME_RE = re.compile(r'(\d+):(\d+)\s*(AM|PM)', re.IGNORECASE)
+
+
+def parse_clock_time(value):
+    """(hour, minute) for a free-text ``H:MM AM/PM``, else None.
+
+    ``Late`` / blank / unparseable are not clocks — those keep the overnight
+    calendar floor instead of an end-plus-one-hour hide.
+    """
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text or re.match(r'^late$', text, re.IGNORECASE):
+        return None
+    match = _CLOCK_TIME_RE.search(text)
+    if not match:
+        return None
+    hour = int(match.group(1))
+    minute = int(match.group(2))
+    period = match.group(3).upper()
+    if period == 'AM' and hour == 12:
+        hour = 0
+    elif period == 'PM' and hour != 12:
+        hour += 12
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        return None
+    return hour, minute
+
+
+def event_clock_hide_after(event):
+    """Aware instant when a parseable clock end leaves public feeds, or None.
+
+    Combines ``end_date`` (else ``start_date``) with parsed ``end_time``, then
+    adds one hour. ``late=True``, ``Late`` / ``late`` strings, and missing
+    clocks return None so ``feed_visibility_floor`` remains the only gate.
+    """
+    if getattr(event, 'late', None) is True:
+        return None
+    parsed = parse_clock_time(getattr(event, 'end_time', None))
+    if parsed is None:
+        return None
+    base = getattr(event, 'end_date', None) or getattr(event, 'start_date', None)
+    if base is None:
+        return None
+    hour, minute = parsed
+    day = timezone.localtime(base).date()
+    end_local = timezone.make_aware(datetime.combine(day, time(hour, minute)))
+    return end_local + timedelta(hours=1)
+
+
+def drop_past_clock_ends(events, now=None):
+    """Drop rows whose parseable clock end was at least one hour ago.
+
+    Late / date-only rows pass through unchanged; the calendar floor already
+    decided them. Accepts a queryset or list; returns a list.
+    """
+    if now is None:
+        now = timezone.now()
+    kept = []
+    for event in events:
+        hide_after = event_clock_hide_after(event)
+        if hide_after is not None and now >= hide_after:
+            continue
+        kept.append(event)
+    return kept
 
 # Events with no extracted start_date are still real events (2,534 of them in
 # production). They are included in search when recently scraped rather than
@@ -950,10 +1021,13 @@ def search_events(request):
         # of the response, so the scan is a bounded multiple of the cap and
         # the cut comes last.
         user_events = collapse_series(
-            Event.objects
-                 .filter(matched & visibility)
-                 .select_related('venue', 'poster')
-                 .order_by('-timestamp')[:SEARCH_RESULT_LIMIT * SERIES_SCAN_FACTOR]
+            drop_past_clock_ends(
+                Event.objects
+                     .filter(matched & visibility)
+                     .select_related('venue', 'poster')
+                     .order_by('-timestamp')[:SEARCH_RESULT_LIMIT * SERIES_SCAN_FACTOR],
+                now=current_time,
+            )
         )[:SEARCH_RESULT_LIMIT]
 
         events_serializer = EventSerializer(user_events, many=True)
@@ -1008,7 +1082,10 @@ def date_events(request):
         ).select_related('venue', 'poster').exclude(is_event=False))
 
         # One card per recurring series (event.series), in every list.
-        events_serializer = EventSerializer(collapse_series(date_events), many=True)
+        # Clock ends leave one hour after end_time; Late/date-only keep the
+        # calendar floor above (LAF-88).
+        events_serializer = EventSerializer(
+            collapse_series(drop_past_clock_ends(date_events)), many=True)
 
         response_data = events_serializer.data
         return Success(response_data, status=True)
@@ -1064,7 +1141,8 @@ def date_range_events(request):
         ).select_related('venue', 'poster').exclude(is_event=False))
 
         # One card per recurring series (event.series), in every list.
-        events_serializer = EventSerializer(collapse_series(date_events), many=True)
+        events_serializer = EventSerializer(
+            collapse_series(drop_past_clock_ends(date_events)), many=True)
 
         response_data = events_serializer.data
         return Success(response_data, status=True)
@@ -1229,8 +1307,10 @@ def filter_events(request):
         # One card per recurring series (event.series); the cap counts cards,
         # not rows - see search_events.
         events = collapse_series(
-            queryset.select_related('venue', 'poster')
-                    .order_by('-timestamp')[:SEARCH_RESULT_LIMIT * SERIES_SCAN_FACTOR]
+            drop_past_clock_ends(
+                queryset.select_related('venue', 'poster')
+                        .order_by('-timestamp')[:SEARCH_RESULT_LIMIT * SERIES_SCAN_FACTOR]
+            )
         )[:SEARCH_RESULT_LIMIT]
         return Success(EventSerializer(events, many=True).data, status=True)
     except Exception as e:

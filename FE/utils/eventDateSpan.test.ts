@@ -11,9 +11,11 @@ import assert from 'node:assert/strict';
 import {
   eventSpanOverlapsWindow,
   effectiveEndCalendarDate,
+  eventStillVisibleAfterEnd,
   formatEventDateSpan,
   getEventCalendarSpanMs,
   isOvernightStyleEnd,
+  parseClockTime,
 } from './eventDateSpan.ts';
 
 const at = (y: number, m: number, d: number, h = 22) => new Date(y, m - 1, d, h, 0, 0).toISOString();
@@ -163,4 +165,38 @@ test('formatEventDateSpan keeps a real next-day daytime span', () => {
   assert.match(label, /–/);
   assert.match(label, /Sat/i);
   assert.match(label, /Sun/i);
+});
+
+// LAF-88 / owner 2026-11-29: parseable clock end → leave Today one hour after;
+// Late / date-only keep the 5 AM Pacific overnight floor (handled elsewhere).
+test('parseClockTime reads AM/PM and rejects Late', () => {
+  assert.deepEqual(parseClockTime('10:00 AM'), { hour: 10, minute: 0 });
+  assert.deepEqual(parseClockTime('12:30 PM'), { hour: 12, minute: 30 });
+  assert.deepEqual(parseClockTime('12:00 AM'), { hour: 0, minute: 0 });
+  assert.equal(parseClockTime('Late'), null);
+  assert.equal(parseClockTime('late'), null);
+  assert.equal(parseClockTime(null), null);
+});
+
+test('clock end still visible before the one-hour grace', () => {
+  const cars = ev(at(2026, 11, 29), at(2026, 11, 29), { end_time: '10:00 AM' });
+  const at1030 = new Date(2026, 10, 29, 10, 30, 0, 0);
+  assert.equal(eventStillVisibleAfterEnd(cars, at1030), true);
+});
+
+test('clock end hidden at end plus one hour', () => {
+  const cars = ev(at(2026, 11, 29), at(2026, 11, 29), { end_time: '10:00 AM' });
+  const at1100 = new Date(2026, 10, 29, 11, 0, 0, 0);
+  assert.equal(eventStillVisibleAfterEnd(cars, at1100), false);
+});
+
+test('Late and date-only stay visible to the Today sift (5 AM floor elsewhere)', () => {
+  const late = ev(at(2026, 11, 28), at(2026, 11, 29), {
+    end_time: 'Late',
+    late: true,
+  });
+  const blank = ev(at(2026, 11, 28), null);
+  const at3am = new Date(2026, 10, 29, 3, 0, 0, 0);
+  assert.equal(eventStillVisibleAfterEnd(late, at3am), true);
+  assert.equal(eventStillVisibleAfterEnd(blank, at3am), true);
 });

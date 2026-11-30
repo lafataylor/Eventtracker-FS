@@ -7,7 +7,10 @@ import { closePopup } from '../../store/actions/popup';
 import { BiSortAlt2 } from 'react-icons/bi';
 import EventService from '../../services/lib/event';
 import { formatDate, isStateCode, cityPath, DEFAULT_CITY_NAME } from '../../utils/utils';
-import { eventSpanOverlapsWindow } from '../../utils/eventDateSpan';
+import {
+  eventSpanOverlapsWindow,
+  eventStillVisibleAfterEnd,
+} from '../../utils/eventDateSpan';
 import { Option } from '../../interface/filterInterface';
 import { Constants } from '../../utils/constants';
 import { Event } from '../../interface/objects/simpleObject';
@@ -481,8 +484,12 @@ const Home: NextPage<{ firstFavoriteEventThumb: string; name: string }> = ({
 
     switch (sectionType) {
       case 'todayEvents':
-        filteredEvents = filteredEvents.filter((event) =>
-          eventSpanOverlapsWindow(event, todayMidnight, endOfToday)
+        // Clock ends leave one hour after end_time; Late/date-only keep the
+        // overnight calendar floor (LAF-88 — matches API drop_past_clock_ends).
+        filteredEvents = filteredEvents.filter(
+          (event) =>
+            eventSpanOverlapsWindow(event, todayMidnight, endOfToday) &&
+            eventStillVisibleAfterEnd(event)
         );
         break;
 
