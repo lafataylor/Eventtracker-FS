@@ -12,6 +12,10 @@ import EventService from '../../services/lib/event';
 import { FaCalendar } from 'react-icons/fa';
 import { Constants } from '../../utils/constants';
 import {
+  buildDesktopListChips,
+  buildMobileListChips,
+} from '../../utils/buildListChips';
+import {
   DESKTOP_LIST_CHIP_MAX_ROWS,
   MOBILE_LIST_CHIP_MAX_ROWS,
   fitOfferingChips,
@@ -372,25 +376,23 @@ function EventCard({
     return candidates.find((c) => c && c.toLowerCase() !== titleLower) || '';
   })();
 
-  const listOfferingChips = (() => {
-    const raw = event.offering || '';
-    const fromOffering = raw
-      .split(Constants.delimiter)
-      .flatMap((part) => part.split(','))
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const chips = [...fromOffering];
-    const age = firstToken(event.age_barrier);
-    if (age && !chips.some((c) => c.toLowerCase() === age.toLowerCase())) {
-      chips.push(age);
-    } else if (event.is_age_restricted && !chips.some((c) => /21/.test(c))) {
-      chips.push('21+');
-    }
-    if (event.ticket_link && !chips.some((c) => c.toLowerCase() === 'tickets')) {
-      chips.push('Tickets');
-    }
-    return chips;
-  })();
+  // Desktop list chips stay offerings-only. Mobile prepends genres when
+  // present (owner 2026-11-29 / LAF-84) so the one-row chip strip leads
+  // with style before what the night includes.
+  const listOfferingChips = buildDesktopListChips({
+    offering: event.offering,
+    genres: event.genres,
+    age_barrier: event.age_barrier,
+    is_age_restricted: event.is_age_restricted,
+    ticket_link: event.ticket_link,
+  });
+  const mobileListChips = buildMobileListChips({
+    offering: event.offering,
+    genres: event.genres,
+    age_barrier: event.age_barrier,
+    is_age_restricted: event.is_age_restricted,
+    ticket_link: event.ticket_link,
+  });
 
   const listDateParts = listDateStack(event.start_date, event.end_date);
 
@@ -405,6 +407,7 @@ function EventCard({
   })();
 
   const offeringChipsKey = listOfferingChips.join('\u0001');
+  const mobileChipsKey = mobileListChips.join('\u0001');
   const listChipContainerRef = useRef<HTMLDivElement>(null);
   const mobileListChipContainerRef = useRef<HTMLDivElement>(null);
   const [listChipFit, setListChipFit] = useState({
@@ -455,7 +458,7 @@ function EventCard({
       const gapX = parseFloat(getComputedStyle(container).columnGap);
       setMobileListChipFit(
         fitOfferingChips({
-          chipWidths: listOfferingChips.map((label) =>
+          chipWidths: mobileListChips.map((label) =>
             measureMobileListChipWidth(label, container)
           ),
           extraWidthFor: (n) => measureMobileListChipWidth(`+${n}`, container),
@@ -470,14 +473,14 @@ function EventCard({
     const observer = new ResizeObserver(compute);
     observer.observe(container);
     return () => observer.disconnect();
-  }, [isInListView, offeringChipsKey]);
+  }, [isInListView, mobileChipsKey]);
 
   const visibleOfferingChips = listChipFit.visibleIndexes.map(
     (index) => listOfferingChips[index]
   );
   const extraOfferingCount = listChipFit.extraCount;
   const mobileVisibleOfferingChips = mobileListChipFit.visibleIndexes.map(
-    (index) => listOfferingChips[index]
+    (index) => mobileListChips[index]
   );
   const mobileExtraOfferingCount = mobileListChipFit.extraCount;
 
@@ -853,7 +856,7 @@ function EventCard({
             </p>
           ) : null}
           {outsideRegion ? <OutsideRegionLabel language={language} /> : null}
-          {listOfferingChips.length > 0 ? (
+          {mobileListChips.length > 0 ? (
             <div
               ref={mobileListChipContainerRef}
               className="min-w-0 overflow-hidden flex flex-wrap items-center gap-x-1 gap-y-1 mt-0.5"
