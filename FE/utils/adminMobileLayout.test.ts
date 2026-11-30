@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ADMIN_MOBILE_TOP_PAD,
+  adminAddAccountPanelClass,
   adminAuthFieldRowClass,
   adminAuthInputClass,
   adminMainPaneClass,
@@ -47,4 +48,16 @@ test('admin main pane clears the fixed orange header bar on mobile', () => {
   // Callers must not pass mobile p-* / pt-* that fight the header pad.
   assert.doesNotMatch(cls, /(?:^|\s)p-4(?:\s|$)/);
   assert.doesNotMatch(cls, /(?:^|\s)pt-4(?:\s|$)/);
+});
+
+test('add-account panel centers on all breakpoints (no lg-only left)', () => {
+  const cls = adminAddAccountPanelClass();
+  // left-1/2 must apply below lg; lg:left-1/2 alone left-clipped the sheet.
+  assert.match(cls, /(?:^|\s)left-1\/2(?:\s|$)/);
+  assert.doesNotMatch(cls, /\blg:left-1\/2\b/);
+  assert.match(cls, /-translate-x-1\/2/);
+  assert.match(cls, /-translate-y-1\/2/);
+  assert.match(cls, /(?:^|\s)w-full(?:\s|$)/);
+  // No trailing \b: ] is non-word, so \b after [40vw] never matches.
+  assert.match(cls, /\blg:w-\[40vw\]/);
 });
