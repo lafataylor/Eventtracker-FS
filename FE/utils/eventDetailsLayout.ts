@@ -21,9 +21,11 @@ export const EVENT_DETAILS_ADDRESS_CLASS =
 
 // 2026-11-29: people labels are a shared 32% column, 13px semibold,
 // text centered in the badge (owner people-card-compact screenshot).
+// 2026-11-29: slightly less round than before (lg → md) so people
+// labels feel less button-like; cards/buttons keep existing radii.
 export const EVENT_DETAILS_LABEL_PILL_CLASS =
   'inline-flex items-center justify-center text-center shrink-0 ' +
-  'rounded-lg bg-[#3E2D1F] w-[32%] px-2 py-1.5 ' +
+  'rounded-md bg-[#3E2D1F] w-[32%] px-2 py-1.5 ' +
   'text-[13px] font-semibold text-beaming-orange';
 
 export const EVENT_DETAILS_LABEL_VALUE_CLASS =
@@ -34,14 +36,15 @@ export const EVENT_DETAILS_LABEL_VALUE_CLASS =
 // People card: tighter rows + subtle dividers (not the shared gap-3 card).
 // items-center keeps multi-line Host values growing from the pill middle
 // (same intent as the earlier LABEL_ROW items-center fix).
+// 2026-11-29: slightly tighter vertical pad than the first compact pass.
 export const EVENT_DETAILS_PEOPLE_CARD_CLASS =
-  'w-full rounded-2xl bg-midnight px-4 py-2 flex flex-col ' +
+  'w-full rounded-2xl bg-midnight px-4 py-1.5 flex flex-col ' +
   'divide-y divide-white/10';
 
 // items-center on the row + value that stretches and flex-centers its
 // text so single-line values sit mid-badge (owner: values looked top-heavy).
 export const EVENT_DETAILS_PEOPLE_ROW_CLASS =
-  'flex items-center gap-3 py-2.5';
+  'flex items-center gap-3 py-2';
 
 export const EVENT_DETAILS_PEOPLE_VALUE_CLASS =
   EVENT_DETAILS_LABEL_VALUE_CLASS +
@@ -49,8 +52,9 @@ export const EVENT_DETAILS_PEOPLE_VALUE_CLASS =
 
 // Section titles (Genres / Includes) stay left; people-card label
 // pills handle their own horizontal centering via the pill class.
+// 2026-11-29: medium weight for Genres / Includes (not semibold).
 export const EVENT_DETAILS_SECTION_HEADING_CLASS =
-  'flex items-center gap-2 text-[15px] font-semibold text-off-white';
+  'flex items-center gap-2 text-[15px] font-medium text-off-white';
 
 export const EVENT_DETAILS_PILL_CLASS =
   'inline-flex items-center rounded-full bg-[#333231] ' +
@@ -59,20 +63,20 @@ export const EVENT_DETAILS_PILL_CLASS =
 export const EVENT_DETAILS_FOOTER_CLASS =
   'text-[13px] font-normal text-light-beige';
 
+// 2026-11-29: no border on Copy (owner spacing polish).
 export const EVENT_DETAILS_COPY_CTA_CLASS =
   'w-full flex justify-center items-center gap-3 rounded-xl ' +
-  'bg-beaming-orange text-slate-black border-2 border-beaming-orange-dark ' +
+  'bg-beaming-orange text-slate-black border-0 ' +
   'px-4 py-3.5 font-semibold hover:cursor-pointer ' +
   'hover:bg-gradient-to-r from-beaming-orange-dark to-beaming-orange-light ' +
   'self-center';
 
-// 2026-11-29: charcoal fill, no border, smaller than Copy (polish2).
-// Still content-width + centered — not full-bleed like Copy Event Link.
+// 2026-11-29: darker midnight fill (was charcoal); still content-width.
 export const EVENT_DETAILS_OUTLINE_CTA_CLASS =
   'w-fit max-w-full flex justify-center items-center gap-2 rounded-xl ' +
-  'bg-charcoal-gray text-beaming-orange border-0 ' +
+  'bg-midnight text-beaming-orange border-0 ' +
   'px-4 py-2.5 text-sm font-semibold hover:cursor-pointer ' +
-  'hover:bg-gunmetal-gray self-center';
+  'hover:bg-midnight-dark self-center';
 
 /** Non-empty trimmed string after stripping the alternate-value delimiter. */
 export function hasDetailText(value: string | null | undefined): boolean {

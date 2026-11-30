@@ -15,6 +15,8 @@ import {
   EVENT_DETAILS_PEOPLE_CARD_CLASS,
   EVENT_DETAILS_PEOPLE_ROW_CLASS,
   EVENT_DETAILS_PEOPLE_VALUE_CLASS,
+  EVENT_DETAILS_PILL_CLASS,
+  EVENT_DETAILS_SECTION_HEADING_CLASS,
   formatDetailAgeDisplay,
   formatDetailPriceDisplay,
   formatDetailRegionLine,
@@ -202,12 +204,20 @@ test('layout class tokens match mock typography sizes', () => {
   assert.match(EVENT_DETAILS_CARD_CLASS, /bg-midnight/);
   assert.match(EVENT_DETAILS_COPY_CTA_CLASS, /bg-beaming-orange/);
   assert.match(EVENT_DETAILS_COPY_CTA_CLASS, /font-semibold/);
-  assert.match(EVENT_DETAILS_OUTLINE_CTA_CLASS, /bg-charcoal-gray/);
+  // Darker than charcoal: midnight from the existing palette.
+  assert.match(EVENT_DETAILS_OUTLINE_CTA_CLASS, /bg-midnight/);
+  assert.doesNotMatch(EVENT_DETAILS_OUTLINE_CTA_CLASS, /charcoal-gray/);
   assert.match(EVENT_DETAILS_OUTLINE_CTA_CLASS, /border-0/);
   assert.doesNotMatch(EVENT_DETAILS_OUTLINE_CTA_CLASS, /border-beaming-orange/);
 });
 
-test('Copy CTA is full width; Original Post is narrower (w-fit) charcoal', () => {
+test('Copy CTA has no border', () => {
+  assert.match(EVENT_DETAILS_COPY_CTA_CLASS, /border-0/);
+  assert.doesNotMatch(EVENT_DETAILS_COPY_CTA_CLASS, /border-2/);
+  assert.doesNotMatch(EVENT_DETAILS_COPY_CTA_CLASS, /border-beaming-orange/);
+});
+
+test('Copy CTA is full width; Original Post is narrower (w-fit) midnight', () => {
   assert.match(EVENT_DETAILS_COPY_CTA_CLASS, /(^|\s)w-full(\s|$)/);
   assert.match(EVENT_DETAILS_OUTLINE_CTA_CLASS, /(^|\s)w-fit(\s|$)/);
   // max-w-full is fine; bare w-full would make it as wide as Copy.
@@ -215,6 +225,22 @@ test('Copy CTA is full width; Original Post is narrower (w-fit) charcoal', () =>
   // Smaller than Copy: tighter padding + text-sm.
   assert.match(EVENT_DETAILS_OUTLINE_CTA_CLASS, /py-2\.5/);
   assert.match(EVENT_DETAILS_OUTLINE_CTA_CLASS, /(^|\s)text-sm(\s|$)/);
+});
+
+test('Genres / Includes headings use medium weight', () => {
+  assert.match(EVENT_DETAILS_SECTION_HEADING_CLASS, /font-medium/);
+  assert.doesNotMatch(EVENT_DETAILS_SECTION_HEADING_CLASS, /font-semibold|font-bold/);
+});
+
+test('cards and buttons keep existing radii; people labels slightly less round', () => {
+  assert.match(EVENT_DETAILS_CARD_CLASS, /rounded-2xl/);
+  assert.match(EVENT_DETAILS_PEOPLE_CARD_CLASS, /rounded-2xl/);
+  assert.match(EVENT_DETAILS_COPY_CTA_CLASS, /rounded-xl/);
+  assert.match(EVENT_DETAILS_OUTLINE_CTA_CLASS, /rounded-xl/);
+  // Contributor labels only: lg → md so they feel less button-like.
+  assert.match(EVENT_DETAILS_LABEL_PILL_CLASS, /rounded-md/);
+  assert.doesNotMatch(EVENT_DETAILS_LABEL_PILL_CLASS, /rounded-lg/);
+  assert.match(EVENT_DETAILS_PILL_CLASS, /rounded-full/);
 });
 
 test('muted location + footer use lightened light-beige (not stone-gray)', () => {
@@ -258,7 +284,10 @@ test('people-card values stay 15px regular', () => {
 test('people card is compact with subtle row dividers', () => {
   assert.match(EVENT_DETAILS_PEOPLE_CARD_CLASS, /divide-y/);
   assert.match(EVENT_DETAILS_PEOPLE_CARD_CLASS, /divide-white\/10/);
-  assert.match(EVENT_DETAILS_PEOPLE_ROW_CLASS, /py-2\.5/);
+  // Spacing polish: slightly tighter than the first compact pass.
+  assert.match(EVENT_DETAILS_PEOPLE_CARD_CLASS, /py-1\.5/);
+  assert.match(EVENT_DETAILS_PEOPLE_ROW_CLASS, /(^|\s)py-2(\s|$)/);
+  assert.doesNotMatch(EVENT_DETAILS_PEOPLE_ROW_CLASS, /py-2\.5/);
   assert.match(EVENT_DETAILS_PEOPLE_ROW_CLASS, /items-center/);
   assert.match(eventDetailsSrc, /EVENT_DETAILS_PEOPLE_CARD_CLASS/);
   assert.match(eventDetailsSrc, /EVENT_DETAILS_PEOPLE_ROW_CLASS/);
