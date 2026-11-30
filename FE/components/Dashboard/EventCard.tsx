@@ -20,6 +20,10 @@ import {
   MOBILE_LIST_CHIP_MAX_ROWS,
   fitOfferingChips,
 } from '../../utils/fitOfferingChips';
+import {
+  effectiveEndDateInput,
+  formatEventDateSpan,
+} from '../../utils/eventDateSpan';
 import { listDateStack } from '../../utils/listDateStack';
 import { favoriteEvent } from '../../store/actions/event';
 import { useRouter } from 'next/router';
@@ -189,42 +193,14 @@ function EventCard({
     return '...';
   };
 
-  const formattedDate = () => {
-    if (event.start_date) {
-      const date = new Date(event.start_date);
-
-      const formattingOptions: Intl.DateTimeFormatOptions = {
-        weekday: 'short',
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-      };
-
-      // A run that ends on a later day shows both ends ("Fri, Aug 21 – Sun,
-      // Aug 23, 2026"), so a multi-day listing is never mistaken for a
-      // wrong date (owner 2026-09-18: an event under Today that "says it
-      // starts on the 21st").
-      if (event.end_date) {
-        const end = new Date(event.end_date);
-        const sameDay =
-          end.getFullYear() === date.getFullYear() &&
-          end.getMonth() === date.getMonth() &&
-          end.getDate() === date.getDate();
-        if (!sameDay && end > date) {
-          const startPart = date.toLocaleDateString('en-US', {
-            weekday: 'short',
-            month: 'short',
-            day: 'numeric',
-          });
-          return `${startPart} – ${end.toLocaleDateString('en-US', formattingOptions)}`;
-        }
-      }
-
-      return date.toLocaleDateString('en-US', formattingOptions);
-    }
-
-    return '';
-  };
+  // Multi-day runs show both ends; after-hours +1 day Late collapses to
+  // one night (LAF-83). Same helper as detail + listDateStack.
+  const formattedDate = () =>
+    formatEventDateSpan(event.start_date, event.end_date, {
+      endTime: event.end_time,
+      late: event.late,
+      includeStartWeekday: true,
+    });
 
   const eventStartDayStartMs = (() => {
     const d = new Date(event.start_date);
@@ -394,7 +370,13 @@ function EventCard({
     ticket_link: event.ticket_link,
   });
 
-  const listDateParts = listDateStack(event.start_date, event.end_date);
+  const listDateParts = listDateStack(
+    event.start_date,
+    effectiveEndDateInput(event.start_date, event.end_date, {
+      endTime: event.end_time,
+      late: event.late,
+    })
+  );
 
   const listCityLine = (() => {
     const city = venue.city && venue.city.trim() !== '' ? venue.city.trim() : '';

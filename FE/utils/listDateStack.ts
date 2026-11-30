@@ -4,6 +4,10 @@
 // When start and end fall on different calendar days, the same three slots
 // carry an en-dash span (SAT–SUN / 28–29 / NOV) so multi-day cards keep a
 // date under Today instead of blanking. Owner mock 2026-11-29 / LAF-80.
+//
+// Callers that know about after-hours nights should pass the effective end
+// from effectiveEndDateInput (eventDateSpan) so Late/+1 day collapses to a
+// single-day stack (LAF-83). This helper stays a pure calendar compare.
 
 const EN_DASH = '\u2013';
 
