@@ -17,15 +17,20 @@ export const EVENT_DETAILS_PRIMARY_CLASS =
 export const EVENT_DETAILS_ADDRESS_CLASS =
   'text-[13px] font-normal text-stone-gray';
 
+// 2026-11-29: equal min-width + centered label text so short pills
+// (Artists / Host) match the mock's shared people-label column.
 export const EVENT_DETAILS_LABEL_PILL_CLASS =
-  'inline-flex items-center shrink-0 rounded-lg bg-[#3E2D1F] ' +
-  'px-3 py-1.5 text-[15px] font-bold text-beaming-orange';
+  'inline-flex items-center justify-center text-center shrink-0 ' +
+  'rounded-lg bg-[#3E2D1F] min-w-[9.5rem] px-3 py-1.5 ' +
+  'text-[15px] font-bold text-beaming-orange';
 
 export const EVENT_DETAILS_LABEL_VALUE_CLASS =
   'text-[15px] font-normal text-ash-beige outline-none ' +
   'focus:bg-white focus:border-2 focus:border-solid focus:border-ocean-blue ' +
   'focus:px-2 focus:py-1 focus:rounded-md';
 
+// Section titles (Genres / Includes) stay left; people-card label
+// pills handle their own horizontal centering via the pill class.
 export const EVENT_DETAILS_SECTION_HEADING_CLASS =
   'flex items-center gap-2 text-[15px] font-semibold text-off-white';
 
@@ -43,10 +48,12 @@ export const EVENT_DETAILS_COPY_CTA_CLASS =
   'hover:bg-gradient-to-r from-beaming-orange-dark to-beaming-orange-light ' +
   'self-center';
 
+// 2026-11-29: outline CTA is content-width + centered, not full-bleed
+// like Copy Event Link (owner: Original must not be as wide as Copy).
 export const EVENT_DETAILS_OUTLINE_CTA_CLASS =
-  'w-full flex justify-center items-center gap-3 rounded-xl ' +
+  'w-fit max-w-full flex justify-center items-center gap-3 rounded-xl ' +
   'border-2 border-beaming-orange bg-transparent text-beaming-orange ' +
-  'px-4 py-3.5 font-semibold hover:cursor-pointer hover:bg-beaming-orange/10 ' +
+  'px-5 py-3.5 font-semibold hover:cursor-pointer hover:bg-beaming-orange/10 ' +
   'self-center';
 
 /** Non-empty trimmed string after stripping the alternate-value delimiter. */
