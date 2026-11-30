@@ -820,7 +820,7 @@ const Index = () => {
           ) : (
             <></>
           )}
-          <EventDetails isEdit={true} />
+          <EventDetails isEdit={true} denseAdminChrome />
         </div>
       </div>
 
@@ -839,7 +839,20 @@ const Index = () => {
           onClose={() => dispatch({ type: HIDE_INFO_OVERLAY })}
         />
       )}
-      {createEvent ? <EventCreate isEdit={true} account={linkedAccounts.includes('all') || linkedAccounts.length === 0 ? null : linkedAccounts[0]} onClose={() => setCreateEvent(false)}/> : <></>}
+      {createEvent ? (
+        <EventCreate
+          isEdit={true}
+          denseAdminChrome
+          account={
+            linkedAccounts.includes('all') || linkedAccounts.length === 0
+              ? null
+              : linkedAccounts[0]
+          }
+          onClose={() => setCreateEvent(false)}
+        />
+      ) : (
+        <></>
+      )}
     </div>
   );
 };

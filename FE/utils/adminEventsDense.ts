@@ -85,6 +85,41 @@ export function adminEventsDenseScrollSpacerClass(): string {
   return 'md:hidden shrink-0 w-full h-[120px] pointer-events-none';
 }
 
+/**
+ * Fixed EventDetails / EventCreate overlay under dense Events chrome.
+ * Header (z-40) + search toolbar (z-[35]) sit above the sheet (z-20), so
+ * a top-0 overlay puts the mobile title under ~120px of chrome (owner
+ * 2026-11-29: "Girls Night, burnt edition" clipped under Search). Offset
+ * the overlay below the stack on phone; desktop stays full-viewport.
+ * Separate from the list scroll spacer (LAF-81) — do not reuse that for
+ * this overlay, and do not toggle list padding here.
+ */
+export function adminEventsDenseEditOverlayClass(
+  denseAdminChrome: boolean
+): string {
+  const base =
+    'fixed left-0 z-20 overflow-y-auto w-full backdrop-blur-sm ';
+  if (!denseAdminChrome) {
+    return base + 'top-0 h-full';
+  }
+  return (
+    base +
+    'top-[120px] h-[calc(100%-120px)] md:top-0 md:h-full'
+  );
+}
+
+/**
+ * Sheet margin inside the edit overlay.
+ * When the overlay already clears header+toolbar, keep only a small
+ * mobile gap (my-10 would add another 40px empty band). Desktop unchanged.
+ */
+export function adminEventsDenseEditSheetClass(
+  denseAdminChrome: boolean
+): string {
+  if (!denseAdminChrome) return 'my-10';
+  return 'mt-3 mb-10 md:my-10';
+}
+
 /** One-row mobile toolbar under the header. Fixed h-16; transform-only hide. */
 export function adminEventsDenseToolbarClass(chromeHidden: boolean): string {
   const hide = chromeHidden
