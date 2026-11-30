@@ -10,8 +10,10 @@ import {
   EVENT_DETAILS_COPY_CTA_CLASS,
   EVENT_DETAILS_FOOTER_CLASS,
   EVENT_DETAILS_LABEL_PILL_CLASS,
-  EVENT_DETAILS_LABEL_ROW_CLASS,
+  EVENT_DETAILS_LABEL_VALUE_CLASS,
   EVENT_DETAILS_OUTLINE_CTA_CLASS,
+  EVENT_DETAILS_PEOPLE_CARD_CLASS,
+  EVENT_DETAILS_PEOPLE_ROW_CLASS,
   formatDetailAgeDisplay,
   formatDetailPriceDisplay,
   formatDetailRegionLine,
@@ -182,14 +184,15 @@ test('EventDetails uses three cards, new CTAs, and hide-empty helpers', () => {
   assert.match(eventDetailsSrc, /showPeopleCard/);
   assert.match(eventDetailsSrc, /showTagsCard/);
   assert.match(eventDetailsSrc, /EVENT_DETAILS_CARD_CLASS/);
+  assert.match(eventDetailsSrc, /EVENT_DETAILS_PEOPLE_CARD_CLASS/);
   assert.match(eventDetailsSrc, /viewOriginalPostLabel/);
   assert.match(eventDetailsSrc, /postedByLabel/);
   assert.match(eventDetailsSrc, /suggestEditLabel/);
   assert.match(eventDetailsSrc, /EVENT_DETAILS_COPY_CTA_CLASS/);
   assert.match(eventDetailsSrc, /EVENT_DETAILS_OUTLINE_CTA_CLASS/);
-  // Three card shells in the public tree.
+  // Specs + tags share CARD; people has its own compact shell.
   const cardUses = eventDetailsSrc.match(/EVENT_DETAILS_CARD_CLASS/g) || [];
-  assert.ok(cardUses.length >= 3, 'expected at least 3 card class uses');
+  assert.ok(cardUses.length >= 3, 'expected import + specs + tags card uses');
   // No purple AI-default classes.
   assert.doesNotMatch(eventDetailsSrc, /purple|indigo|violet/i);
 });
@@ -236,18 +239,40 @@ test('EventDetails uses outline-style pin + Instagram icons', () => {
   );
 });
 
-test('people-card label pills center text in a shared min-width', () => {
+test('people-card labels are 32% wide, 13px semibold, centered', () => {
   assert.match(EVENT_DETAILS_LABEL_PILL_CLASS, /justify-center/);
   assert.match(EVENT_DETAILS_LABEL_PILL_CLASS, /text-center/);
-  assert.match(EVENT_DETAILS_LABEL_PILL_CLASS, /min-w-\[9\.5rem\]/);
+  assert.match(EVENT_DETAILS_LABEL_PILL_CLASS, /w-\[32%\]/);
+  assert.match(EVENT_DETAILS_LABEL_PILL_CLASS, /text-\[13px\]/);
+  assert.match(EVENT_DETAILS_LABEL_PILL_CLASS, /font-semibold/);
+  assert.doesNotMatch(EVENT_DETAILS_LABEL_PILL_CLASS, /min-w-\[9\.5rem\]/);
+  assert.doesNotMatch(EVENT_DETAILS_LABEL_PILL_CLASS, /font-bold/);
+});
+
+test('people-card values stay 15px regular', () => {
+  assert.match(EVENT_DETAILS_LABEL_VALUE_CLASS, /text-\[15px\]/);
+  assert.match(EVENT_DETAILS_LABEL_VALUE_CLASS, /font-normal/);
+});
+
+test('people card is compact with subtle row dividers', () => {
+  assert.match(EVENT_DETAILS_PEOPLE_CARD_CLASS, /divide-y/);
+  assert.match(EVENT_DETAILS_PEOPLE_CARD_CLASS, /divide-white\/10/);
+  assert.match(EVENT_DETAILS_PEOPLE_ROW_CLASS, /py-2\.5/);
+  assert.match(EVENT_DETAILS_PEOPLE_ROW_CLASS, /items-center/);
+  assert.match(eventDetailsSrc, /EVENT_DETAILS_PEOPLE_CARD_CLASS/);
+  assert.match(eventDetailsSrc, /EVENT_DETAILS_PEOPLE_ROW_CLASS/);
+  // Specs/tags still use the shared card; people does not.
+  const peopleCardUses =
+    eventDetailsSrc.match(/EVENT_DETAILS_PEOPLE_CARD_CLASS/g) || [];
+  assert.ok(peopleCardUses.length >= 2, 'import + people shell');
 });
 
 test('people-card rows vertically center the pill with multi-line values', () => {
   // items-center (not items-start): wrapped Host text grows up and down
   // from the pill's middle instead of hanging below a top-stuck pill.
-  assert.match(EVENT_DETAILS_LABEL_ROW_CLASS, /items-center/);
-  assert.doesNotMatch(EVENT_DETAILS_LABEL_ROW_CLASS, /items-start/);
-  assert.match(eventDetailsSrc, /EVENT_DETAILS_LABEL_ROW_CLASS/);
+  assert.match(EVENT_DETAILS_PEOPLE_ROW_CLASS, /items-center/);
+  assert.doesNotMatch(EVENT_DETAILS_PEOPLE_ROW_CLASS, /items-start/);
+  assert.match(eventDetailsSrc, /EVENT_DETAILS_PEOPLE_ROW_CLASS/);
 });
 
 test('EventDetails flyer has no permanent midnight card under the image', () => {
