@@ -8,9 +8,13 @@
 // span in the same three-line chrome: SAT–SUN / 28–29 / NOV. Owner mock
 // 2026-11-29 (LAF-80) — replaces blanking when the card sits under a
 // later section day than the event's start.
+//
+// After-hours collapse happens in effectiveEndDateInput before this
+// helper runs (LAF-83); callers pass the effective end.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { listDateStack } from './listDateStack.ts';
+import { effectiveEndDateInput } from './eventDateSpan.ts';
 
 test('stacked date is weekday, two-digit day, and short month', () => {
   const parts = listDateStack('2026-10-04T12:00:00');
@@ -71,4 +75,29 @@ test('cross-month span ranges month and monthDay', () => {
   assert.equal(parts.day, '30–01');
   assert.equal(parts.month, 'NOV–DEC');
   assert.equal(parts.monthDay, 'NOV 30–DEC 1');
+});
+
+// LAF-83: EventCard passes effectiveEndDateInput so Late/+1 day is one night.
+test('after-hours Late (+1 day) via effective end stays a single-day stack', () => {
+  const effective = effectiveEndDateInput(
+    '2026-11-28T00:00:00',
+    '2026-11-29T00:00:00',
+    { endTime: 'Late', late: true }
+  );
+  const parts = listDateStack('2026-11-28T00:00:00', effective);
+  assert.equal(parts.weekday, 'SAT');
+  assert.equal(parts.day, '28');
+  assert.equal(parts.month, 'NOV');
+  assert.equal(parts.monthDay, 'NOV 28');
+});
+
+test('next-day daytime end via effective end still spans', () => {
+  const effective = effectiveEndDateInput(
+    '2026-11-28T10:00:00',
+    '2026-11-29T18:00:00',
+    { endTime: '6:00 PM' }
+  );
+  const parts = listDateStack('2026-11-28T10:00:00', effective);
+  assert.equal(parts.weekday, 'SAT–SUN');
+  assert.equal(parts.day, '28–29');
 });

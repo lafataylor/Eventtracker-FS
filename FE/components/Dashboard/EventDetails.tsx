@@ -26,6 +26,7 @@ import {
 import { SHOW_IMAGE, SHOW_SPINNER } from '../../store/actions/type';
 import { useStore } from '../../store/store';
 import { Constants } from '../../utils/constants';
+import { formatEventDateSpan } from '../../utils/eventDateSpan';
 import {
   formatLongDate,
   formatTime,
@@ -182,23 +183,13 @@ function EventDetails({ isEdit, locationName }: EventDetailsProps) {
     return '...';
   };
 
-  // "Aug 21 – Sep 18, 2026" for a run that ends on a later day, so a
-  // multi-day listing is never mistaken for a wrong date (owner 2026-09-18).
-  const formattedSpan = (start_date: string, end_date: string | null) => {
-    if (start_date && end_date) {
-      const start = new Date(start_date);
-      const end = new Date(end_date);
-      const sameDay =
-        end.getFullYear() === start.getFullYear() &&
-        end.getMonth() === start.getMonth() &&
-        end.getDate() === start.getDate();
-      if (!sameDay && end > start) {
-        const startPart = start.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-        return `${startPart} – ${formattedDate(end_date)}`;
-      }
-    }
-    return formattedDate(start_date);
-  };
+  // "Aug 21 – Sep 18, 2026" for a multi-day run. After-hours +1 day Late
+  // collapses to one night (LAF-83 / same helper as list + card).
+  const formattedSpan = (start_date: string, end_date: string | null) =>
+    formatEventDateSpan(start_date, end_date, {
+      endTime: eventDetailsDialog.event?.end_time,
+      late: eventDetailsDialog.event?.late,
+    }) || formattedDate(start_date);
 
   const formattedTime = (time: string | null): string => {
     if (!time) return '';
