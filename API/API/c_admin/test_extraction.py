@@ -165,6 +165,31 @@ class ExtractionParseTests(TestCase):
         self.assertNotIn("published on", text)
         self.assertIn("Today's date is", text)
 
+    def test_prompt_requires_explicit_cadence_for_recurring(self):
+        # 2026-11-29: homagebrewing "Doors are open…" (DdM1dSfS21s) was labeled
+        # recurring/weekly with no cadence on the flyer or caption, then
+        # expand_recurring planted 12 Sundays through Nov 29. Soft guard: the
+        # prompt must demand an explicit cadence and reject open-hours vibes.
+        from c_admin.extraction import build_messages
+        text = build_messages(
+            ["http://img/1.jpg"],
+            "Doors are open come have a COLD BEER!",
+            "Brewery · Open daily",
+            "https://example.com/rsvp",
+        )[-1]["content"][0]["text"]
+        self.assertIn("recurring", text)
+        self.assertRegex(text, r"explicit (cadence|recurrence)|cadence language")
+        self.assertRegex(
+            text,
+            r"doors are open|open[- ]hours|business hours|we're (here|open)",
+            msg="prompt should give a negative example for venue open-hours posts",
+        )
+        self.assertRegex(
+            text,
+            r"every (Thursday|Sunday|week)|weekly|cada |todos los",
+            msg="prompt should keep positive cadence examples",
+        )
+
     def test_extract_events_passes_post_date_through(self):
         extraction = PostExtraction(post_type="single", events=[mk_event(event_name="X")])
         client = mock_openai(extraction)
