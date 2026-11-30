@@ -3,11 +3,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ADMIN_EVENTS_ICON_BTN_PX,
+  ADMIN_EVENTS_MOBILE_CHROME_PX,
   ADMIN_EVENTS_MOBILE_HEADER_PX,
   ADMIN_EVENTS_MOBILE_TOOLBAR_PX,
   adminEventsDenseContentPadClass,
   adminEventsDenseIconBtnClass,
   adminEventsDenseMainPaneClass,
+  adminEventsDenseScrollSpacerClass,
   adminEventsDenseSelectBtnClass,
   adminEventsDenseToolbarClass,
   adminEventsListWrapClass,
@@ -22,29 +24,46 @@ test('dense Events header/toolbar sizes match owner range', () => {
   );
   // Toolbar clears SearchBar h-12 + py-2 (= 64), not the 56px header.
   assert.equal(ADMIN_EVENTS_MOBILE_TOOLBAR_PX, 64);
+  assert.equal(
+    ADMIN_EVENTS_MOBILE_CHROME_PX,
+    ADMIN_EVENTS_MOBILE_HEADER_PX + ADMIN_EVENTS_MOBILE_TOOLBAR_PX
+  );
+  assert.equal(ADMIN_EVENTS_MOBILE_CHROME_PX, 120);
   assert.ok(
     ADMIN_EVENTS_ICON_BTN_PX >= 40 && ADMIN_EVENTS_ICON_BTN_PX <= 44
   );
 });
 
 test('main pane uses 12px horizontal padding on mobile', () => {
-  const cls = adminEventsDenseMainPaneClass(false);
+  const cls = adminEventsDenseMainPaneClass();
   assert.match(cls, /\bpx-3\b/);
   assert.match(cls, /\bmd:px-8\b/);
-  assert.match(cls, /pt-\[56px\]/);
+  assert.match(cls, /\bpt-0\b/);
+  assert.match(cls, /\bmd:pt-8\b/);
 });
 
-test('main pane drops the 56px header spacer when chrome is hidden', () => {
-  // Owner 2026-11-27: after hide-on-scroll a solid black bar remained —
-  // that was leftover pt-[56px] while the fixed header was off-screen.
-  const shown = adminEventsDenseMainPaneClass(false);
-  assert.match(shown, /pt-\[56px\]/);
-  assert.doesNotMatch(shown, /\bpt-0\b/);
+test('main pane top pad does not toggle with chrome hide (LAF-81)', () => {
+  // Was: shown pt-[56px] / hidden pt-0. That layout flip jumped the list
+  // and could collapse maxScroll so the owner could not scroll down.
+  const cls = adminEventsDenseMainPaneClass();
+  assert.doesNotMatch(cls, /pt-\[56px\]/);
+  assert.match(cls, /\bpt-0\b/);
+  assert.match(cls, /\bmd:pt-8\b/);
+});
 
-  const hidden = adminEventsDenseMainPaneClass(true);
-  assert.match(hidden, /\bpt-0\b/);
-  assert.doesNotMatch(hidden, /pt-\[56px\]/);
-  assert.match(hidden, /\bmd:pt-8\b/);
+test('scroll body has no collapsing sticky top pad (LAF-81)', () => {
+  const cls = adminEventsDenseContentPadClass();
+  assert.match(cls, /\bpt-0\b/);
+  assert.doesNotMatch(cls, /\bpt-16\b/);
+  assert.doesNotMatch(cls, /\bpt-2\b/);
+});
+
+test('in-flow spacer clears header+toolbar and is mobile-only', () => {
+  const cls = adminEventsDenseScrollSpacerClass();
+  assert.match(cls, /\bmd:hidden\b/);
+  assert.match(cls, /h-\[120px\]/);
+  assert.match(cls, /\bshrink-0\b/);
+  assert.match(cls, /\bpointer-events-none\b/);
 });
 
 test('toolbar is one fixed h-16 row under the header and slides away when hidden', () => {
@@ -56,9 +75,12 @@ test('toolbar is one fixed h-16 row under the header and slides away when hidden
   assert.match(shown, /\bpx-3\b/);
   assert.match(shown, /\btranslate-y-0\b/);
   assert.doesNotMatch(shown, /-translate-y-\[calc/);
+  assert.doesNotMatch(shown, /\bpointer-events-none\b/);
 
   const hidden = adminEventsDenseToolbarClass(true);
   assert.match(hidden, /-translate-y-\[calc\(100%\+56px\)\]/);
+  // Off-screen chrome must not steal touches (stuck-scroll follow-up).
+  assert.match(hidden, /\bpointer-events-none\b/);
 });
 
 test('icon buttons are 44px touch targets', () => {
@@ -80,13 +102,6 @@ test('Select sits beside the label and is mobile-only', () => {
   const cls = adminEventsDenseSelectBtnClass();
   assert.match(cls, /\bmd:hidden\b/);
   assert.match(cls, /min-h-\[40px\]/);
-});
-
-test('content pad matches 64px toolbar; shrinks when chrome is hidden', () => {
-  // Was pt-[56px] which clipped the All Events orange tab under the taller toolbar.
-  assert.match(adminEventsDenseContentPadClass(false), /\bpt-16\b/);
-  assert.doesNotMatch(adminEventsDenseContentPadClass(false), /pt-\[56px\]/);
-  assert.match(adminEventsDenseContentPadClass(true), /\bpt-2\b/);
 });
 
 test('accordion before: orange connector is desktop-only', () => {
