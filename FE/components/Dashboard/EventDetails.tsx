@@ -56,13 +56,23 @@ import {
   eventDetailDisclaimer,
   instagramProfileUrl,
 } from '../../utils/eventDetailCopy';
+import {
+  adminEventsDenseEditOverlayClass,
+  adminEventsDenseEditSheetClass,
+} from '../../utils/adminEventsDense';
 
 interface EventDetailsProps {
   isEdit: boolean;
   locationName?: string;
+  /** Clear fixed Manage Events header+search toolbar on mobile. */
+  denseAdminChrome?: boolean;
 }
 
-function EventDetails({ isEdit, locationName }: EventDetailsProps) {
+function EventDetails({
+  isEdit,
+  locationName,
+  denseAdminChrome = false,
+}: EventDetailsProps) {
   const router = useRouter();
   const [state, dispatch] = useStore();
   const { eventDetailsDialog } = state;
@@ -541,13 +551,16 @@ function EventDetails({ isEdit, locationName }: EventDetailsProps) {
   return (
     <>
       <div
-        className="fixed top-0 left-0   z-20 overflow-y-auto  w-full h-full  backdrop-blur-sm"
+        className={adminEventsDenseEditOverlayClass(denseAdminChrome)}
         onClick={() => {
           closeDetails();
         }}
       >
         <div
-          className="bg-slate-black  z-20  max-w-6xl mx-auto my-10  w-full flex flex-col p-5 pb-8 lg:rounded-lg rounded-lg shadow-[8px_8px_32px_rgba(0,0,0,0.25)] shadow-transparent-black overflow-auto "
+          className={
+            'bg-slate-black z-20 max-w-6xl mx-auto w-full flex flex-col p-5 pb-8 lg:rounded-lg rounded-lg shadow-[8px_8px_32px_rgba(0,0,0,0.25)] shadow-transparent-black overflow-auto ' +
+            adminEventsDenseEditSheetClass(denseAdminChrome)
+          }
           onClick={(e) => {
             e.stopPropagation();
             setIsEditOfferings(false);

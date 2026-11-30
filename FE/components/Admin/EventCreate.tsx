@@ -38,14 +38,25 @@ import EventService from '../../services/lib/event';
 import { favoriteEvent } from '../../store/actions/event';
 import ImageDialog from '../Dashboard/ImageDialog';
 import MapDialog from '../Dashboard/MapDialog';
+import {
+  adminEventsDenseEditOverlayClass,
+  adminEventsDenseEditSheetClass,
+} from '../../utils/adminEventsDense';
 
 interface EventCreateProps {
   isEdit: boolean;
   onClose: () => void;
   account?: string | null;
+  /** Clear fixed Manage Events header+search toolbar on mobile. */
+  denseAdminChrome?: boolean;
 }
 
-function EventCreate({ isEdit, onClose, account }: EventCreateProps) {
+function EventCreate({
+  isEdit,
+  onClose,
+  account,
+  denseAdminChrome = false,
+}: EventCreateProps) {
   const router = useRouter();
   const [state, dispatch] = useStore();
   const { eventDetailsDialog } = state;
@@ -351,7 +362,7 @@ function EventCreate({ isEdit, onClose, account }: EventCreateProps) {
     return (
         <>
           <div
-            className="fixed top-0 left-0 z-20 overflow-y-auto  w-full h-full  backdrop-blur-sm"
+            className={adminEventsDenseEditOverlayClass(denseAdminChrome)}
             onClick={(e) => {
               if (e.target === e.currentTarget) {
                 makePageScrollable();
@@ -625,14 +636,17 @@ function EventCreate({ isEdit, onClose, account }: EventCreateProps) {
   return (
     <>
       <div
-        className="fixed top-0 left-0 z-20 overflow-y-auto  w-full h-full  backdrop-blur-sm"
+        className={adminEventsDenseEditOverlayClass(denseAdminChrome)}
         onClick={() => {
           makePageScrollable();
           hideEvent()(dispatch);
         }}
       >
         <div
-          className="bg-slate-black z-20 max-w-6xl mx-auto my-10  w-full flex flex-col p-5 pb-8 lg:rounded-lg rounded-3xl shadow-[8px_8px_32px_rgba(0,0,0,0.25)] shadow-transparent-black overflow-auto "
+          className={
+            'bg-slate-black z-20 max-w-6xl mx-auto w-full flex flex-col p-5 pb-8 lg:rounded-lg rounded-3xl shadow-[8px_8px_32px_rgba(0,0,0,0.25)] shadow-transparent-black overflow-auto ' +
+            adminEventsDenseEditSheetClass(denseAdminChrome)
+          }
           onClick={(e) => {
             e.stopPropagation();
             setIsEditOfferings(false);

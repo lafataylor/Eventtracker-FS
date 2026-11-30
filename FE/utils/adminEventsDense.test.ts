@@ -7,6 +7,8 @@ import {
   ADMIN_EVENTS_MOBILE_HEADER_PX,
   ADMIN_EVENTS_MOBILE_TOOLBAR_PX,
   adminEventsDenseContentPadClass,
+  adminEventsDenseEditOverlayClass,
+  adminEventsDenseEditSheetClass,
   adminEventsDenseIconBtnClass,
   adminEventsDenseMainPaneClass,
   adminEventsDenseScrollSpacerClass,
@@ -64,6 +66,35 @@ test('in-flow spacer clears header+toolbar and is mobile-only', () => {
   assert.match(cls, /h-\[120px\]/);
   assert.match(cls, /\bshrink-0\b/);
   assert.match(cls, /\bpointer-events-none\b/);
+});
+
+test('edit overlay clears dense chrome without changing list spacer (LAF-91)', () => {
+  // Default (public / non-dense admin): full-viewport overlay.
+  const plain = adminEventsDenseEditOverlayClass(false);
+  assert.match(plain, /\bfixed\b/);
+  assert.match(plain, /\btop-0\b/);
+  assert.match(plain, /\bh-full\b/);
+  assert.doesNotMatch(plain, /top-\[120px\]/);
+
+  // Manage Events mobile: sit below header(56)+toolbar(64).
+  const dense = adminEventsDenseEditOverlayClass(true);
+  assert.match(dense, /top-\[120px\]/);
+  assert.match(dense, /h-\[calc\(100%-120px\)\]/);
+  assert.match(dense, /\bmd:top-0\b/);
+  assert.match(dense, /\bmd:h-full\b/);
+  // Must not reuse / alter the list in-flow spacer contract (LAF-81 / #66).
+  const spacer = adminEventsDenseScrollSpacerClass();
+  assert.match(spacer, /h-\[120px\]/);
+  assert.match(spacer, /\bmd:hidden\b/);
+});
+
+test('edit sheet keeps small mobile gap under dense overlay offset', () => {
+  assert.equal(adminEventsDenseEditSheetClass(false), 'my-10');
+  const dense = adminEventsDenseEditSheetClass(true);
+  assert.match(dense, /\bmt-3\b/);
+  assert.match(dense, /\bmb-10\b/);
+  assert.match(dense, /\bmd:my-10\b/);
+  assert.doesNotMatch(dense, /(?:^|\s)my-10(?:\s|$)/);
 });
 
 test('toolbar is one fixed h-16 row under the header and slides away when hidden', () => {
