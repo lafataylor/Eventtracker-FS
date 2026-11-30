@@ -24,6 +24,7 @@ import { Event } from '../../../interface/objects/simpleObject';
 import { pageChunks } from '../../../utils/pageChunks';
 import {
   arrowPicks,
+  groupHeaderLabels,
   idsToKeep,
   initialKeepId,
   reviewKeyAction,
@@ -40,11 +41,10 @@ type FlaggedEvent = Event & {
                    orig_link: string | null } | null;
 };
 
-// The review page as GROUPS (owner 2026-09-18: "they should all be grouped
-// together if they have any similarity especially image, or similar title,
-// or similar date and location"). A group is every pending pair on one day
-// connected through shared events, plus events on that day with the
-// identical flyer. One decision per group instead of one per pair.
+// The review page as GROUPS (owner 2026-09-18). Strong pending edges
+// (same Instagram post / ~90+ score) still transitive-group; weak
+// review flags (80–85) stay their own pair so they cannot glue a busy
+// night into one "one event" blob (owner 2026-11-29).
 interface GroupPair {
   match_id: number;
   event_a_id: number;
@@ -54,6 +54,7 @@ interface GroupPair {
 }
 interface Group {
   key: number;
+  strong?: boolean;
   soonest: string | null;
   later_dates?: number;
   suggested_keep_id?: number;
@@ -657,8 +658,11 @@ const Index = () => {
 
               {groups.map((g) => {
                 const busy = busyIds.has(g.key) || bulkBusy;
-                const best = g.pairs.reduce((m, p) => Math.max(m, p.score), 0);
-                const samePost = g.pairs.some((p) => p.match_type === 'exact_link');
+                const labels = groupHeaderLabels({
+                  eventCount: g.events.length,
+                  pairs: g.pairs,
+                  strong: g.strong,
+                });
                 const isActive = g.key === activeGroupKey;
                 return (
                   <div
@@ -678,10 +682,10 @@ const Index = () => {
                         onChange={() => toggleGroup(g.key)}
                       />
                       <span className="text-beaming-orange font-bold uppercase text-sm tracking-wide">
-                        {g.events.length} listings, one event
+                        {labels.title}
                       </span>
                       <span className="text-stone-gray text-sm">
-                        {samePost ? 'same Instagram post' : `up to ${Math.round(best)}% match`}
+                        {labels.match}
                         {g.soonest ? ` · ${new Date(g.soonest + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}` : ''}
                         {g.later_dates ? ` · ${g.later_dates} later date${g.later_dates === 1 ? '' : 's'} covered` : ''}
                       </span>

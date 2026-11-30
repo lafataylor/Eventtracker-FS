@@ -81,3 +81,38 @@ export function idsToKeep(picks: number[], focus: number | null): number[] {
   }
   return ids;
 }
+
+// Mirrors API/API/event/dedupe.py STRONG_GROUP_SCORE (venue-anchor / ~90+).
+const STRONG_GROUP_SCORE = 90;
+
+function pairLooksStrong(p: { score: number; match_type: string }): boolean {
+  return p.match_type === 'exact_link' || (p.score || 0) >= STRONG_GROUP_SCORE;
+}
+
+/** Header chips for one review group (owner 2026-11-29).
+
+Strong clusters (same Instagram post, or fused score ~90+) may say
+"N listings, one event" and "up to X%". Weak review pairs must not imply
+every card is the max match — pair-level score, no "one event".
+*/
+export function groupHeaderLabels(input: {
+  eventCount: number;
+  pairs: { score: number; match_type: string }[];
+  strong?: boolean;
+}): { title: string; match: string } {
+  const best = input.pairs.reduce((m, p) => Math.max(m, p.score), 0);
+  const samePost = input.pairs.some((p) => p.match_type === 'exact_link');
+  const strong =
+    input.strong === true ||
+    (input.strong == null && input.pairs.length > 0 && input.pairs.every(pairLooksStrong));
+  if (strong) {
+    return {
+      title: `${input.eventCount} listings, one event`,
+      match: samePost ? 'same Instagram post' : `up to ${Math.round(best)}% match`,
+    };
+  }
+  return {
+    title: `${input.eventCount} listings`,
+    match: `${Math.round(best)}% match`,
+  };
+}

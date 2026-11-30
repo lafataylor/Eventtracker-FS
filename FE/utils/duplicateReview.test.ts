@@ -7,6 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   arrowPicks,
+  groupHeaderLabels,
   idsToKeep,
   initialKeepId,
   moveFocus,
@@ -56,4 +57,34 @@ test('space pins a second listing and never leaves the set empty', () => {
   assert.deepEqual(togglePinned([10], 20), [10, 20]);
   assert.deepEqual(togglePinned([10, 20], 20), [10]);
   assert.deepEqual(togglePinned([10], 10), [10]);
+});
+
+test('strong clusters may say one event and up to percent', () => {
+  assert.deepEqual(
+    groupHeaderLabels({
+      eventCount: 3,
+      strong: true,
+      pairs: [{ score: 91, match_type: 'fuzzy' }, { score: 90, match_type: 'fuzzy' }],
+    }),
+    { title: '3 listings, one event', match: 'up to 91% match' },
+  );
+  assert.deepEqual(
+    groupHeaderLabels({
+      eventCount: 2,
+      strong: true,
+      pairs: [{ score: 0, match_type: 'exact_link' }],
+    }),
+    { title: '2 listings, one event', match: 'same Instagram post' },
+  );
+});
+
+test('weak pairs do not claim one event or up to the max percent', () => {
+  assert.deepEqual(
+    groupHeaderLabels({
+      eventCount: 2,
+      strong: false,
+      pairs: [{ score: 80, match_type: 'fuzzy' }],
+    }),
+    { title: '2 listings', match: '80% match' },
+  );
 });
