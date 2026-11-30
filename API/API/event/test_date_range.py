@@ -191,9 +191,38 @@ class RangeFeedEndDateBranchTests(DateFeedFixtureMixin, TestCase):
         self.assertNotIn('finished run', names)
 
 
+class DayFeedShortRunTests(DateFeedFixtureMixin, TestCase):
+    """The single-day feed must include short multi-day runs by end_date.
+
+    City pages call ``event/date/`` for Today first and the year range only
+    later. If the day feed omits a festival that started earlier, the card
+    is missing on first paint and appears seconds later once yearEvents land
+    (and start_date_asc puts it at the top).
+    """
+
+    def test_day_feed_includes_a_short_run_on_its_end_day(self):
+        self._ev('spanning festival',
+                 self._local(self.prev_day - timedelta(days=2), 18, 0),
+                 end=self._local(self.day, 22, 0))
+        self.assertIn('spanning festival', self._day_feed(self.day))
+
+    def test_day_feed_excludes_a_run_longer_than_a_few_days_mid_span(self):
+        opening = self.day - timedelta(days=10)
+        self._ev('month long span', self._local(opening, 18, 0),
+                 end=self._local(opening + timedelta(days=35), 22, 0))
+        self.assertNotIn('month long span', self._day_feed(self.day))
+
+
 class DayAndRangeAgreeTests(DateFeedFixtureMixin, TestCase):
     def test_one_day_range_equals_the_day_feed(self):
         """The two feeds render the same city page; they must not disagree."""
         for day in (self.prev_day, self.day, self.next_day):
             self.assertEqual(self._day_feed(day), self._range_feed(day, day),
                              f'feeds disagree for {day}')
+
+    def test_day_and_range_agree_for_a_short_spanning_run(self):
+        self._ev('spanning festival',
+                 self._local(self.prev_day - timedelta(days=2), 18, 0),
+                 end=self._local(self.day, 22, 0))
+        self.assertEqual(self._day_feed(self.day),
+                         self._range_feed(self.day, self.day))
