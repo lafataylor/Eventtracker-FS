@@ -2,10 +2,12 @@ import { SHOW_MAP, HIDE_MAP } from '../actions/type';
 
 export interface StateProps {
   location: string;
-  coordinates: any;
+  // null until a real geocode result exists. Never invent Fresno/CA-center
+  // coords — that made the preview pin look "stuck" while Open in Maps worked.
+  coordinates: { lat: number; lng: number } | null;
 }
 
-export const initialState = { location: '', coordinates: { lat: 36.7783, lng: -119.4179 } };
+export const initialState: StateProps = { location: '', coordinates: null };
 
 function reducer(state = initialState, action: any) {
   const { type, payload } = action;
@@ -15,13 +17,13 @@ function reducer(state = initialState, action: any) {
       return {
         ...state,
         location: payload.location,
-        coordinates: payload.coordinates,
+        coordinates: payload.coordinates ?? null,
       };
     case HIDE_MAP:
       return {
         ...state,
         location: '',
-        coordinates: { lat: 36.7783, lng: -119.4179 },
+        coordinates: null,
       };
     default:
       return state;
