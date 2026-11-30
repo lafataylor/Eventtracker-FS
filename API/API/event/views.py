@@ -993,9 +993,16 @@ def date_events(request):
         # calendar floor is later (asking for yesterday after 5 AM).
         lower = max(day_start, cutoff)
 
+        # Same SHORT_RUN end_date branch as date_range_events. The city page
+        # loads Today from this single-day feed first, then the year range
+        # later; without the branch a festival that started yesterday was
+        # missing from the first paint and popped in at the top of Today a
+        # few seconds later once yearEvents arrived (owner, 2026-11-29).
+        # DayAndRangeAgreeTests requires the two feeds to match.
         date_events = hide_pending_duplicate_extras(Event.objects.filter(
-            start_date__gte=lower,
-            start_date__lt=day_end,
+            Q(start_date__gte=lower, start_date__lt=day_end)
+            | Q(end_date__gte=lower, end_date__lt=day_end,
+                start_date__gte=day_start - SHORT_RUN),
             is_duplicate=False,
             suppressed=False,
         ).select_related('venue', 'poster').exclude(is_event=False))
