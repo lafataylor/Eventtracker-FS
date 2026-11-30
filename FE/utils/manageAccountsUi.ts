@@ -37,6 +37,35 @@ type StorageLike = {
   removeItem?(key: string): void;
 };
 
+/**
+ * Props for the Add-accounts IG handle field so browsers (especially Mobile
+ * Safari / iCloud Keychain) do not treat it as a site login username field.
+ * Still a normal text entry for Instagram handles — only the autofill
+ * heuristics change. Prefer type=search + a non-login name; autocomplete=off
+ * alone is often ignored on iOS.
+ */
+export function igHandleInputAutofillProps(id: string = 'ig-handle'): {
+  type: 'search';
+  name: string;
+  id: string;
+  autoComplete: 'off';
+  autoCorrect: 'off';
+  autoCapitalize: 'off';
+  spellCheck: false;
+  inputMode: 'search';
+} {
+  return {
+    type: 'search',
+    name: 'ig-handle',
+    id,
+    autoComplete: 'off',
+    autoCorrect: 'off',
+    autoCapitalize: 'off',
+    spellCheck: false,
+    inputMode: 'search',
+  };
+}
+
 /** Strip leading @ and lowercase; empty string when nothing left. */
 export function normalizeUsername(raw: string): string {
   return raw.trim().replace(/^@+/g, '').toLowerCase();
