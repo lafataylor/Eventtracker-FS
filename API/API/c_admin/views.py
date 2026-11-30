@@ -2,7 +2,7 @@ import pyrebase
 from rest_framework.decorators import api_view
 from rest_framework.views import APIView
 
-from .models import Account, Logs, Keywords, UserFeedback, GeocodingCache, AccountDetail, DETAIL_FIELD_CHOICES
+from .models import Account, LastRun, Logs, Keywords, UserFeedback, GeocodingCache, AccountDetail, DETAIL_FIELD_CHOICES
 from event.models import Execution, Feedback
 from .serializers import AccountSerializer, LogsSerializer, KeywordsSerializer, UserFeedbackSerializer, GeocodingCacheSerializer, AccountDetailSerializer
 from event.serializers import EventSerializer, ExecutionSerializer, FeedbackSerializer
@@ -128,12 +128,22 @@ class AdminAccounts(APIView):
         logger.debug("\n\n\n\nGetting the users!")
 
         try:
-            user_accounts = Account.objects.filter(
+            user_accounts = list(Account.objects.filter(
                 created_by=uid,
-            ).exclude(id=uid).all()
+            ).exclude(id=uid).all())
+
+            # Prefetch LastRun by username once for the list (LAF-104).
+            usernames = [a.user for a in user_accounts if a.user]
+            last_runs = {}
+            if usernames:
+                for row in LastRun.objects.filter(account__in=usernames):
+                    last_runs[row.account] = row.last_run
 
             user_accounts_serializer = AccountSerializer(
-                user_accounts, many=True)
+                user_accounts,
+                many=True,
+                context={'last_runs': last_runs},
+            )
 
             response_data = user_accounts_serializer.data
             return Success(response_data)

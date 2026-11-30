@@ -6,7 +6,7 @@ Accounts; both off means the account is not scraped for either path.
 """
 from django.test import TestCase
 
-from .models import Account
+from .models import Account, LastRun
 from .views import accounts_to_scrape
 from .scraper import scrape_flags_for_accounts
 
@@ -215,3 +215,33 @@ class AdminAccountUpdateTrackFlagsTests(TestCase):
         self.assertIn('track_stories', match)
         self.assertTrue(match['track_feed'])
         self.assertFalse(match['track_stories'])
+
+    def test_get_includes_last_run_by_username(self):
+        # LastRun is keyed by username string; Manage Accounts shows it.
+        LastRun.objects.create(account='toggle_me', last_run='1730000000')
+        response = self.client.get(
+            '/v1/admin/accounts/',
+            HTTP_AUTHORIZATION='Token ' + self.tok,
+        )
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        rows = body if isinstance(body, list) else body.get('data', body)
+        match = next(r for r in rows if r.get('user') == 'toggle_me')
+        self.assertEqual(match.get('last_run'), '1730000000')
+        # Accounts with no LastRun row still expose last_run: null (not omitted).
+        self.assertIn('last_run', match)
+        # Create a second listed account (padding is excluded by id==uid guard).
+        other = Account.objects.create(
+            user='never_run', forLocation='Bali', status='Tracking',
+            created_by=self.uid,
+        )
+        response2 = self.client.get(
+            '/v1/admin/accounts/',
+            HTTP_AUTHORIZATION='Token ' + self.tok,
+        )
+        rows2 = response2.json()
+        if not isinstance(rows2, list):
+            rows2 = rows2.get('data', rows2)
+        never = next(r for r in rows2 if r.get('user') == 'never_run')
+        self.assertIsNone(never.get('last_run'))
+        self.assertEqual(other.user, 'never_run')
