@@ -1,0 +1,74 @@
+// List-view chip labels for EventCard. Desktop stays offerings-only;
+// mobile prepends genres when present (owner LAF-84, 2026-11-29).
+// Delimiter matches Constants.delimiter ('|==|'); inlined so node:test
+// can load this module without resolving the Constants class file.
+
+const FIELD_DELIMITER = '|==|';
+
+export type BuildListChipsInput = {
+  offering?: string | null;
+  genres?: string | null;
+  age_barrier?: string | null;
+  is_age_restricted?: boolean;
+  ticket_link?: string | null;
+};
+
+function splitChipField(value: string | null | undefined): string[] {
+  const raw = value || '';
+  return raw
+    .split(FIELD_DELIMITER)
+    .flatMap((part) => part.split(','))
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function firstToken(value: string | null | undefined): string {
+  if (!value || value.trim() === '') return '';
+  return value.split(FIELD_DELIMITER)[0].trim();
+}
+
+function hasChip(chips: string[], label: string) {
+  const lower = label.toLowerCase();
+  return chips.some((c) => c.toLowerCase() === lower);
+}
+
+function appendAgeAndTickets(
+  chips: string[],
+  {
+    age_barrier,
+    is_age_restricted,
+    ticket_link,
+  }: BuildListChipsInput
+): string[] {
+  const out = [...chips];
+  const age = firstToken(age_barrier);
+  if (age && !hasChip(out, age)) {
+    out.push(age);
+  } else if (is_age_restricted && !out.some((c) => /21/.test(c))) {
+    out.push('21+');
+  }
+  if (ticket_link && !hasChip(out, 'Tickets')) {
+    out.push('Tickets');
+  }
+  return out;
+}
+
+/** Desktop list: offerings → age → Tickets. Genres stay out (subtitle only). */
+export function buildDesktopListChips(input: BuildListChipsInput): string[] {
+  return appendAgeAndTickets(splitChipField(input.offering), input);
+}
+
+/**
+ * Mobile list: genres (when any) → offerings → age → Tickets.
+ * Offerings that already appeared as a genre are skipped so the row
+ * does not show the same label twice.
+ */
+export function buildMobileListChips(input: BuildListChipsInput): string[] {
+  const genres = splitChipField(input.genres);
+  const offerings = splitChipField(input.offering);
+  const chips = [...genres];
+  for (const offering of offerings) {
+    if (!hasChip(chips, offering)) chips.push(offering);
+  }
+  return appendAgeAndTickets(chips, input);
+}
