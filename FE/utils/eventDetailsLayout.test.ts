@@ -5,8 +5,10 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  EVENT_DETAILS_ADDRESS_CLASS,
   EVENT_DETAILS_CARD_CLASS,
   EVENT_DETAILS_COPY_CTA_CLASS,
+  EVENT_DETAILS_FOOTER_CLASS,
   EVENT_DETAILS_LABEL_PILL_CLASS,
   EVENT_DETAILS_LABEL_ROW_CLASS,
   EVENT_DETAILS_OUTLINE_CTA_CLASS,
@@ -195,14 +197,43 @@ test('EventDetails uses three cards, new CTAs, and hide-empty helpers', () => {
 test('layout class tokens match mock typography sizes', () => {
   assert.match(EVENT_DETAILS_CARD_CLASS, /bg-midnight/);
   assert.match(EVENT_DETAILS_COPY_CTA_CLASS, /bg-beaming-orange/);
-  assert.match(EVENT_DETAILS_OUTLINE_CTA_CLASS, /border-beaming-orange/);
+  assert.match(EVENT_DETAILS_COPY_CTA_CLASS, /font-semibold/);
+  assert.match(EVENT_DETAILS_OUTLINE_CTA_CLASS, /bg-charcoal-gray/);
+  assert.match(EVENT_DETAILS_OUTLINE_CTA_CLASS, /border-0/);
+  assert.doesNotMatch(EVENT_DETAILS_OUTLINE_CTA_CLASS, /border-beaming-orange/);
 });
 
-test('Copy CTA is full width; Original Post outline is narrower (w-fit)', () => {
+test('Copy CTA is full width; Original Post is narrower (w-fit) charcoal', () => {
   assert.match(EVENT_DETAILS_COPY_CTA_CLASS, /(^|\s)w-full(\s|$)/);
   assert.match(EVENT_DETAILS_OUTLINE_CTA_CLASS, /(^|\s)w-fit(\s|$)/);
   // max-w-full is fine; bare w-full would make it as wide as Copy.
   assert.doesNotMatch(EVENT_DETAILS_OUTLINE_CTA_CLASS, /(^|\s)w-full(\s|$)/);
+  // Smaller than Copy: tighter padding + text-sm.
+  assert.match(EVENT_DETAILS_OUTLINE_CTA_CLASS, /py-2\.5/);
+  assert.match(EVENT_DETAILS_OUTLINE_CTA_CLASS, /(^|\s)text-sm(\s|$)/);
+});
+
+test('muted location + footer use lightened light-beige (not stone-gray)', () => {
+  assert.match(EVENT_DETAILS_ADDRESS_CLASS, /text-light-beige/);
+  assert.match(EVENT_DETAILS_FOOTER_CLASS, /text-light-beige/);
+  assert.doesNotMatch(EVENT_DETAILS_ADDRESS_CLASS, /stone-gray/);
+  assert.doesNotMatch(EVENT_DETAILS_FOOTER_CLASS, /stone-gray/);
+});
+
+test('EventDetails uses outline-style pin + Instagram icons', () => {
+  assert.match(eventDetailsSrc, /FiMapPin/);
+  assert.match(eventDetailsSrc, /RiInstagramLine/);
+  assert.match(eventDetailsSrc, /FaRegCalendar/);
+  assert.match(eventDetailsSrc, /FiLink/);
+  assert.match(eventDetailsSrc, /FiExternalLink/);
+  assert.match(eventDetailsSrc, /RiEdit2Line/);
+  assert.doesNotMatch(eventDetailsSrc, /FaLocationDot/);
+  assert.doesNotMatch(eventDetailsSrc, /FaInstagram/);
+  assert.match(eventDetailsSrc, /text-light-beige/);
+  assert.match(
+    eventDetailsSrc,
+    /<span className="font-semibold">\s*\{copyEventLinkLabel/
+  );
 });
 
 test('people-card label pills center text in a shared min-width', () => {

@@ -14,8 +14,10 @@ export const EVENT_DETAILS_TITLE_CLASS =
 export const EVENT_DETAILS_PRIMARY_CLASS =
   'text-[16px] font-normal text-off-white';
 
+// 2026-11-29: light-beige reads clearer than stone-gray for location
+// subtext / footer muted copy (owner polish2 screenshot).
 export const EVENT_DETAILS_ADDRESS_CLASS =
-  'text-[13px] font-normal text-stone-gray';
+  'text-[13px] font-normal text-light-beige';
 
 // 2026-11-29: equal min-width + centered label text so short pills
 // (Artists / Host) match the mock's shared people-label column.
@@ -45,7 +47,7 @@ export const EVENT_DETAILS_PILL_CLASS =
   'px-3 py-1 text-[13px] font-normal text-ash-beige';
 
 export const EVENT_DETAILS_FOOTER_CLASS =
-  'text-[13px] font-normal text-stone-gray';
+  'text-[13px] font-normal text-light-beige';
 
 export const EVENT_DETAILS_COPY_CTA_CLASS =
   'w-full flex justify-center items-center gap-3 rounded-xl ' +
@@ -54,13 +56,13 @@ export const EVENT_DETAILS_COPY_CTA_CLASS =
   'hover:bg-gradient-to-r from-beaming-orange-dark to-beaming-orange-light ' +
   'self-center';
 
-// 2026-11-29: outline CTA is content-width + centered, not full-bleed
-// like Copy Event Link (owner: Original must not be as wide as Copy).
+// 2026-11-29: charcoal fill, no border, smaller than Copy (polish2).
+// Still content-width + centered — not full-bleed like Copy Event Link.
 export const EVENT_DETAILS_OUTLINE_CTA_CLASS =
-  'w-fit max-w-full flex justify-center items-center gap-3 rounded-xl ' +
-  'border-2 border-beaming-orange bg-transparent text-beaming-orange ' +
-  'px-5 py-3.5 font-semibold hover:cursor-pointer hover:bg-beaming-orange/10 ' +
-  'self-center';
+  'w-fit max-w-full flex justify-center items-center gap-2 rounded-xl ' +
+  'bg-charcoal-gray text-beaming-orange border-0 ' +
+  'px-4 py-2.5 text-sm font-semibold hover:cursor-pointer ' +
+  'hover:bg-gunmetal-gray self-center';
 
 /** Non-empty trimmed string after stripping the alternate-value delimiter. */
 export function hasDetailText(value: string | null | undefined): boolean {
