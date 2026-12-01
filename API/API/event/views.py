@@ -500,20 +500,45 @@ class AdminEvent(APIView):
             # Listed: starts today (project timezone) or later, or a SHORT run
             # that started within the last few days and has not ended.
             # Undated rows fail both branches on purpose.
-            today_start, _ = local_day_bounds(timezone.localdate())
-            listed = (Q(start_date__gte=today_start)
-                      | Q(end_date__gte=today_start,
-                          start_date__gte=today_start - SHORT_RUN))
-            _events = (Event.objects
-                       .filter(listed, is_duplicate=False, suppressed=False)
-                       .exclude(is_event=False)
-                       .select_related('venue', 'poster')
-                       .order_by('start_date', 'id'))
+            #
+            # 2026-12-01 (LAF-124): Manage Events city dropdown needs a cheap
+            # city-count summary first, then pages of 25 for the selected
+            # city with server-side search/filter/sort. Legacy callers with
+            # no page/summary params still get the full serialized list.
+            from .admin_inbox import (
+                city_summary_rows,
+                collapsed_admin_inbox,
+                page_admin_events,
+                parse_page_params,
+            )
+
+            collapsed = collapsed_admin_inbox(Event)
+
+            if request.GET.get('summary') == 'cities':
+                return Success({'cities': city_summary_rows(collapsed)}, status=True)
+
+            limit, offset = parse_page_params(request)
+            if limit is not None:
+                page = page_admin_events(
+                    collapsed,
+                    city=request.GET.get('city') or 'all',
+                    limit=limit,
+                    offset=offset,
+                    sort=request.GET.get('sort') or '',
+                    q=request.GET.get('q'),
+                    account=request.GET.get('account'),
+                    run=request.GET.get('run'),
+                    date=request.GET.get('date'),
+                    date_from=request.GET.get('date_from'),
+                    date_to=request.GET.get('date_to'),
+                )
+                page['events'] = EventSerializer(page['events'], many=True).data
+                return Success(page, status=True)
 
             # One row per recurring series, carrying every occurrence's id
             # (event.series): a night's scrape used to list its expansions
             # twelve rows in a row here.
-            event_serializer = EventSerializer(collapse_series(_events), many=True)
+            event_serializer = EventSerializer(collapsed, many=True)
 
             response_data = event_serializer.data
             return Success(response_data, status=True)

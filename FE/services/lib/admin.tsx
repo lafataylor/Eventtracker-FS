@@ -102,6 +102,22 @@ export function readAdminEvents() {
   });
 }
 
+/** City names + collapsed event counts only (Manage Events dropdown). */
+export function readAdminEventsSummary() {
+  return axiosClient.get('admin/event/', {
+    params: { summary: 'cities' },
+    headers: getHeader(),
+  });
+}
+
+/** Paginated inbox for one city (or all), with optional search/filter/sort. */
+export function readAdminEventsPage(params: Record<string, string | number>) {
+  return axiosClient.get('admin/event/', {
+    params,
+    headers: getHeader(),
+  });
+}
+
 export function readLogs() {
   return axiosClient.get('admin/system/logs', {
     headers: getHeader(),

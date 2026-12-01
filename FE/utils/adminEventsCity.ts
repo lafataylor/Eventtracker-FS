@@ -1,13 +1,16 @@
 /**
- * Admin Manage Events city accordion (LAF-121, 2026-11-30).
- * City selector lives here — not in the Filters sheet — so there is one
- * place to pick a metro. Sections: All cities, then the four served cities.
- * Remembers the last expanded section; only that section mounts its list.
+ * Admin Manage Events city dropdown (LAF-124, 2026-12-01).
+ * Replaces the LAF-121 accordion: one sticky city picker (All + four metros),
+ * remembered across sessions. Event lists load from the API in pages of 25
+ * for the selected city — matching / filter / sort stay server-side.
  */
 
 export const ADMIN_EVENTS_ALL_CITIES = 'all';
 
+/** localStorage key — keep the LAF-121 key so remembered cities survive. */
 export const ADMIN_EVENTS_CITY_KEY = 'adminEventsExpandedCity';
+
+export const ADMIN_EVENTS_PAGE_SIZE = 25;
 
 /** Owner order under All cities. Values match event.forLocation tags. */
 export const ADMIN_EVENTS_CITIES = [
@@ -22,6 +25,10 @@ export type AdminEventsCity = (typeof ADMIN_EVENTS_CITIES)[number];
 export type AdminEventsCitySection = {
   value: string;
   label: string;
+};
+
+export type AdminEventsCityOption = AdminEventsCitySection & {
+  count: number;
 };
 
 export const ADMIN_EVENTS_CITY_SECTIONS: AdminEventsCitySection[] = [
@@ -119,12 +126,120 @@ export function filterAdminEventsByCity<T extends CityEvent>(
   return events.filter((event) => eventMatchesAdminEventsCity(event, city));
 }
 
-/** Events to mount in the expanded accordion body (lazy list bind). */
+/** @deprecated Accordion lazy bind — kept for tests / transitional callers. */
 export function adminEventsForExpandedCity<T extends CityEvent>(
   events: T[] | undefined,
   expandedCity: string
 ): T[] {
-  // No expanded section → mount nothing (collapsed accordion).
   if (!expandedCity) return [];
   return filterAdminEventsByCity(events, expandedCity);
+}
+
+/** Merge API city counts into the fixed All + four-city option list. */
+export function buildAdminEventsCityOptions(
+  cities?: Array<{ city?: string; label?: string; count?: number }> | null
+): AdminEventsCityOption[] {
+  const byCity = new Map<string, number>();
+  for (const row of cities || []) {
+    const key = (row.city || '').trim();
+    if (!key) continue;
+    byCity.set(
+      key === ADMIN_EVENTS_ALL_CITIES ? ADMIN_EVENTS_ALL_CITIES : key,
+      Number(row.count) || 0
+    );
+  }
+  return ADMIN_EVENTS_CITY_SECTIONS.map((section) => ({
+    ...section,
+    count: byCity.get(section.value) ?? 0,
+  }));
+}
+
+/** Case-insensitive filter of city options by typed query (dropdown search). */
+export function filterAdminEventsCityOptions(
+  options: AdminEventsCityOption[],
+  query: string
+): AdminEventsCityOption[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return options;
+  return options.filter(
+    (opt) =>
+      opt.label.toLowerCase().includes(q) ||
+      opt.value.toLowerCase().includes(q)
+  );
+}
+
+export type AdminEventsListQuery = {
+  city: string;
+  offset?: number;
+  limit?: number;
+  sort?: string;
+  q?: string;
+  account?: string;
+  run?: string;
+  date?: string;
+  date_from?: string;
+  date_to?: string;
+};
+
+/** Query params for paginated admin/event/ (omit empty). */
+export function buildAdminEventsListParams(
+  query: AdminEventsListQuery
+): Record<string, string | number> {
+  const params: Record<string, string | number> = {
+    city: query.city || ADMIN_EVENTS_ALL_CITIES,
+    limit: query.limit ?? ADMIN_EVENTS_PAGE_SIZE,
+    offset: query.offset ?? 0,
+  };
+  if (query.sort) params.sort = query.sort;
+  if (query.q && query.q.trim()) params.q = query.q.trim();
+  if (query.account && query.account.trim()) {
+    params.account = query.account.trim();
+  }
+  if (query.run) params.run = query.run;
+  if (query.date) params.date = query.date;
+  if (query.date_from) params.date_from = query.date_from;
+  if (query.date_to) params.date_to = query.date_to;
+  return params;
+}
+
+type AdminFilterRule = {
+  type?: string;
+  condition?: string;
+  values?: any[];
+};
+
+/**
+ * Map admin Filter sheet rules onto admin/event/ query params.
+ * Date values may be MM/DD/YYYY (Filter.formatDate) — the API accepts both.
+ */
+export function adminFilterRulesToQuery(
+  rules: AdminFilterRule[] | undefined | null
+): Pick<AdminEventsListQuery, 'account' | 'run' | 'date' | 'date_from' | 'date_to'> {
+  const out: Pick<
+    AdminEventsListQuery,
+    'account' | 'run' | 'date' | 'date_from' | 'date_to'
+  > = {};
+  if (!rules?.length) return out;
+  for (const rule of rules) {
+    const type = rule.type || '';
+    if (type === 'account') {
+      const raw = rule.values?.[0];
+      const account = typeof raw === 'string' ? raw : raw?.value ?? raw?.label;
+      if (account) out.account = String(account);
+    } else if (type === 'run') {
+      const raw = rule.values?.[0];
+      const run =
+        typeof raw === 'string' ? raw : raw?.value ?? raw?.label ?? '';
+      if (run) out.run = String(run);
+    } else if (type === 'date') {
+      const dateValues = rule.values ?? [];
+      if (rule.condition === 'between' && dateValues.length >= 2) {
+        out.date_from = String(dateValues[0]);
+        out.date_to = String(dateValues[1]);
+      } else if (dateValues[0] != null) {
+        out.date = String(dateValues[0]);
+      }
+    }
+  }
+  return out;
 }

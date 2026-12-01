@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AdminSideBar from '../../../components/Admin/AdminSideBar';
 import { adminPageTitleClass } from '../../../utils/adminMobileLayout';
 import {
@@ -16,6 +16,7 @@ import Filter from '../../../components/Filter/Filter';
 import DeleteRowsOverlay from '../../../components/Admin/DeleteRowsOverlay';
 import EventColumnsHideOverlay from '../../../components/Admin/EventColumnsHideOverlay';
 import EventsSection from '../../../components/Admin/EventsSection';
+import AdminEventsCitySelect from '../../../components/Admin/AdminEventsCitySelect';
 import EventDetails from '../../../components/Dashboard/EventDetails';
 import LoadingDialog from '../../../components/overlay/LoadingDialog';
 import {
@@ -26,7 +27,8 @@ import {
 } from '../../../store/actions/loadingState';
 import {
   deleteEvents,
-  readAdminEvents,
+  readAdminEventsPage,
+  readAdminEventsSummary,
   requestMiddleware,
   getAllUsers,
 } from '../../../services/lib/admin';
@@ -47,20 +49,53 @@ import {
   SHOW_INFO_OVERLAY,
 } from '../../../store/actions/type';
 import Spinner from '../../../components/Spinner';
-import { Option } from '../../../interface/filterInterface';
+import { FilterItemProps, Option } from '../../../interface/filterInterface';
 import { Event } from '../../../interface/objects/simpleObject';
-import { columnNameToValue, convertTo24Hr } from '../../../utils/utils';
+import { columnNameToValue } from '../../../utils/utils';
 import { FaTimes } from 'react-icons/fa';
 import { updateSearchResults } from '../../../store/actions/search';
 import EventCreate from '../../../components/Admin/EventCreate';
 import {
   ADMIN_EVENTS_ALL_CITIES,
-  ADMIN_EVENTS_CITY_SECTIONS,
-  adminEventsForExpandedCity,
-  filterAdminEventsByCity,
+  ADMIN_EVENTS_PAGE_SIZE,
+  AdminEventsCityOption,
+  adminFilterRulesToQuery,
+  buildAdminEventsCityOptions,
+  buildAdminEventsListParams,
   readRememberedAdminEventsCity,
   writeRememberedAdminEventsCity,
 } from '../../../utils/adminEventsCity';
+
+const formatFilterDate = (dateToFormat: Date) => {
+  const month = (dateToFormat.getMonth() + 1).toString().padStart(2, '0');
+  const day = dateToFormat.getDate().toString().padStart(2, '0');
+  const year = dateToFormat.getFullYear();
+  return `${month}/${day}/${year}`;
+};
+
+/** Flatten store filter rows into the shape adminFilterRulesToQuery expects. */
+const filtersToRules = (filters: FilterItemProps[]) => {
+  const rules = [];
+  for (let i = 0; i < filters.length; i++) {
+    const type = filters[i].type?.value;
+    const condition = filters[i].condition?.value;
+    if (!type || type === '') continue;
+    if (!condition || condition === '') continue;
+    let values: any[] = filters[i].values || [];
+    if (type === 'date') {
+      if (condition === 'between' && values.length >= 2) {
+        values = [formatFilterDate(values[0]), formatFilterDate(values[1])];
+      } else if (values[0]) {
+        values = [formatFilterDate(values[0])];
+      } else {
+        continue;
+      }
+    }
+    if (!values.length) continue;
+    rules.push({ type, condition, values });
+  }
+  return rules;
+};
 
 const Index = () => {
   const [state, dispatch] = useStore();
@@ -78,15 +113,20 @@ const Index = () => {
   const [showFilter, setShowFilter] = useState(false);
   const [showHideDialog, setShowHideDialog] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
-  const [lastClickedSection, setLastClickedSection] = useState('');
 
-  const [thisMonthEvents, setThisMonthEvents] = useState([] as Event[]);
-  const [prevEvents, setPrevEvents] = useState([] as Event[]);
+  const [inboxEvents, setInboxEvents] = useState([] as Event[]);
+  const [listTotal, setListTotal] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [cityOptions, setCityOptions] = useState<AdminEventsCityOption[]>(
+    () => buildAdminEventsCityOptions([])
+  );
 
-  // City accordion is the only city selector (LAF-121). Remember last open
-  // section; only that body mounts its event list.
-  const [expandedCity, setExpandedCity] = useState(ADMIN_EVENTS_ALL_CITIES);
+  // Sticky city dropdown remembers last selection (same localStorage key as
+  // the old accordion so owners keep their place).
+  const [selectedCity, setSelectedCity] = useState(ADMIN_EVENTS_ALL_CITIES);
   const [cityMemoryReady, setCityMemoryReady] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
 
   // 2026-11-30: inbox default is soonest start first (not "None"/ingest order).
   const [sortBy, setSortBy] = useState(Constants.defaultAdminEventsSort);
@@ -116,107 +156,123 @@ const Index = () => {
   const [chromeHidden, setChromeHidden] = useState(false);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
   const lastScrollTopRef = useRef(0);
+  const fetchSeqRef = useRef(0);
+  const hasMoreRef = useRef(false);
+  const loadingMoreRef = useRef(false);
+  const inboxLenRef = useRef(0);
+
+  hasMoreRef.current = hasMore;
+  loadingMoreRef.current = loadingMore;
+  inboxLenRef.current = inboxEvents.length;
+
+  const filterQuery = useMemo(() => {
+    if (!filter.show) return {};
+    return adminFilterRulesToQuery(filtersToRules(filter.filters));
+  }, [filter.filters, filter.show]);
 
   const filterEventsByLinkedAccounts = (events: Event[]): Event[] => {
-    // If linkedAccounts includes "all" or is empty, show all events
-    // (the empty case previously fell through to the filter below, which
-    // filtered out EVERYTHING for an admin with no linked accounts).
     if (linkedAccounts.length === 0 || linkedAccounts.includes('all')) {
       return events;
     }
-    
-    // Otherwise filter events to only show those from linked accounts
-    return events.filter(event => {
+    return events.filter((event) => {
       const posterUser = event.poster?.user?.toLowerCase();
-      return posterUser && linkedAccounts.some(account => 
-        account.toLowerCase() === posterUser
+      return (
+        posterUser &&
+        linkedAccounts.some(
+          (account) => account.toLowerCase() === posterUser
+        )
       );
     });
   };
 
-  const fetchEvents = async () => {
-    if (await requestMiddleware(dispatch)) {
-      showLoadingDialog()(dispatch);
-      readAdminEvents()
-        .then((res) => {
-          if (res.status == 200) {
-            const events: Event[] = res.data.data;
-
-            events
-              .sort((a, b) => {
-                const dateA = new Date(a.created_at);
-                const dateB = new Date(b.created_at);
-                return dateA < dateB ? -1 : dateA === dateB ? 0 : 1;
-              })
-              .reverse();
-
-            const currentMonth = new Date().getMonth();
-            const currentYear = new Date().getFullYear();
-
-            const thisMonthEventsAll = events.filter((event) => {
-              const eventDate = new Date(event.created_at);
-              return (
-                eventDate.getMonth() === currentMonth &&
-                eventDate.getFullYear() === currentYear
-              );
-            });
-
-            const prevEventsAll = events.filter((event) => {
-              const eventDate = new Date(event.created_at);
-              return (
-                eventDate.getMonth() !== currentMonth ||
-                eventDate.getFullYear() !== currentYear
-              );
-            });
-
-            // Apply linked accounts filtering
-            setThisMonthEvents(filterEventsByLinkedAccounts(thisMonthEventsAll));
-            setPrevEvents(filterEventsByLinkedAccounts(prevEventsAll));
-          }
-          hideLoadingDialog()(dispatch);
-        })
-        .catch((error) => {
-          const message = error || 'Error fetching events';
-          dispatch({
-            type: SHOW_INFO_OVERLAY,
-            payload: { message, isError: true },
-          });
-          hideLoadingDialog()(dispatch);
-        });
+  const refreshCitySummary = useCallback(async () => {
+    if (!(await requestMiddleware(dispatch))) return;
+    try {
+      const res = await readAdminEventsSummary();
+      if (res.status === 200) {
+        const cities = res.data?.data?.cities || [];
+        setCityOptions(buildAdminEventsCityOptions(cities));
+      }
+    } catch (error) {
+      console.error('Error fetching admin city summary:', error);
     }
-  };
+  }, [dispatch]);
+
+  const fetchEventsPage = useCallback(
+    async (opts: { offset: number; append: boolean; showLoader?: boolean }) => {
+      if (!(await requestMiddleware(dispatch))) return;
+      const seq = ++fetchSeqRef.current;
+      if (opts.showLoader !== false && !opts.append) {
+        showLoadingDialog()(dispatch);
+      }
+      if (opts.append) {
+        setLoadingMore(true);
+      }
+      const params = buildAdminEventsListParams({
+        city: selectedCity,
+        offset: opts.offset,
+        limit: ADMIN_EVENTS_PAGE_SIZE,
+        sort: sortBy?.value || 'start_date_asc',
+        q: searchQuery,
+        ...filterQuery,
+      });
+      try {
+        const res = await readAdminEventsPage(params);
+        if (seq !== fetchSeqRef.current) return;
+        if (res.status === 200) {
+          const body = res.data?.data || {};
+          const rows: Event[] = filterEventsByLinkedAccounts(
+            body.events || []
+          );
+          setListTotal(Number(body.total) || rows.length);
+          setHasMore(Boolean(body.has_more));
+          setInboxEvents((prev) => (opts.append ? [...prev, ...rows] : rows));
+        }
+      } catch (error) {
+        if (seq !== fetchSeqRef.current) return;
+        const message = error || 'Error fetching events';
+        dispatch({
+          type: SHOW_INFO_OVERLAY,
+          payload: { message, isError: true },
+        });
+      } finally {
+        if (seq === fetchSeqRef.current) {
+          hideLoadingDialog()(dispatch);
+          setLoadingMore(false);
+        }
+      }
+    },
+    // linkedAccounts is read inside filter helper via closure state
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [dispatch, selectedCity, sortBy, searchQuery, filterQuery, linkedAccounts]
+  );
+
+  const reloadInbox = useCallback(async () => {
+    await refreshCitySummary();
+    await fetchEventsPage({ offset: 0, append: false });
+  }, [refreshCitySummary, fetchEventsPage]);
 
   const fetchLinkedAccounts = async () => {
     if (await requestMiddleware(dispatch)) {
       try {
         const adminEmail = localStorage.getItem('adminEmail');
         if (!adminEmail) {
-          console.log('No admin email found in localStorage');
           return;
         }
-        
-        // Get all users
         const response = await getAllUsers();
         const users = response?.data?.users || [];
-        
-        // Find the current admin in the users list
         const currentUser = users.find((user: any) => user.email === adminEmail);
-        
         if (currentUser && currentUser.linkedAccounts) {
           let parsedAccounts: string[] = [];
-          
           try {
-            // Try parsing as JSON first
             parsedAccounts = JSON.parse(currentUser.linkedAccounts);
           } catch (e) {
-            // If not valid JSON, treat as comma-separated string
-            parsedAccounts = currentUser.linkedAccounts.split(',').map((acc: string) => acc.trim());
+            parsedAccounts = currentUser.linkedAccounts
+              .split(',')
+              .map((acc: string) => acc.trim());
           }
-          
-          console.log('Linked accounts for admin:', parsedAccounts);
           setLinkedAccounts(parsedAccounts);
         } else {
-          console.log('No linked accounts found for admin:', adminEmail);
           setLinkedAccounts([]);
         }
       } catch (error) {
@@ -226,39 +282,33 @@ const Index = () => {
   };
 
   useEffect(() => {
-    fetchEvents();
-    //fetchLinkedAccounts();
-  }, [linkedAccounts]);
-
-  useEffect(() => {
     fetchLinkedAccounts();
   }, []);
 
   useEffect(() => {
-    // localStorage only exists in the browser; hydrate after mount so SSR
-    // and the first paint share the All-cities default, then open the
-    // remembered city (owner: remember last; open that one expanded).
     const remembered = readRememberedAdminEventsCity(
       typeof window !== 'undefined' ? window.localStorage : null
     );
-    setExpandedCity(remembered);
+    setSelectedCity(remembered);
     setCityMemoryReady(true);
   }, []);
 
-  const onCityExpandedChange = (city: string, open: boolean) => {
-    if (open) {
-      setExpandedCity(city);
-      writeRememberedAdminEventsCity(
-        city,
-        typeof window !== 'undefined' ? window.localStorage : null
-      );
-      setLastClickedSection(city);
-      return;
-    }
-    // Exclusive accordion: collapsing the open city leaves none expanded.
-    if (expandedCity === city) {
-      setExpandedCity('');
-    }
+  // Load summary + first page once city memory is ready; reload when city /
+  // sort / search / filters change. Linked accounts only re-filter client-side
+  // on the next fetch (avoid the old double full-inbox GET).
+  useEffect(() => {
+    if (!cityMemoryReady) return;
+    fetchEventsPage({ offset: 0, append: false });
+    refreshCitySummary();
+  }, [cityMemoryReady, selectedCity, sortBy, searchQuery, filterQuery]);
+
+  const onCityChange = (city: string) => {
+    setSelectedCity(city);
+    writeRememberedAdminEventsCity(
+      city,
+      typeof window !== 'undefined' ? window.localStorage : null
+    );
+    resetSelections()(dispatch);
   };
 
   useEffect(() => {
@@ -274,143 +324,23 @@ const Index = () => {
         })
       );
       lastScrollTopRef.current = scrollTop;
+
+      // Infinite scroll: load the next batch near the bottom.
+      if (
+        hasMoreRef.current &&
+        !loadingMoreRef.current &&
+        el.scrollHeight - scrollTop - el.clientHeight < 400
+      ) {
+        fetchEventsPage({
+          offset: inboxLenRef.current,
+          append: true,
+          showLoader: false,
+        });
+      }
     };
     el.addEventListener('scroll', onScroll, { passive: true });
     return () => el.removeEventListener('scroll', onScroll);
-  }, []);
-
-  const getNestedProperty = <T,>(object: T, path: string): any => {
-    return path
-      .split('.')
-      .reduce((obj: any, key: string) => obj && obj[key], object as any);
-  };
-
-  const sortEvents = (events: Event[], sortOption: Option): Event[] => {
-    if (!sortOption || sortOption.value === '') {
-      return events;
-    }
-
-    const lastUnderscoreIndex = sortOption.value.lastIndexOf('_');
-    const field = sortOption.value.substring(0, lastUnderscoreIndex);
-    const order = sortOption.value.substring(lastUnderscoreIndex + 1);
-
-    const parsePrice = (price: string): number => {
-      if (price === 'NO COVER' || price === 'Free') {
-        return 0;
-      }
-      if (price === 'SOLD OUT' || price === 'NaN') {
-        return Number.POSITIVE_INFINITY;
-      }
-      const parsedPrice = parseFloat(price.replace(/[^0-9.-]+/g, ''));
-      return isNaN(parsedPrice) ? 0 : parsedPrice;
-    };
-
-    return [...events].sort((a, b) => {
-      let valA: any = getNestedProperty(a, field);
-      let valB: any = getNestedProperty(b, field);
-
-      switch (field) {
-        case 'name':
-        case 'artist':
-        case 'host':
-        case 'promoter':
-        case 'ticket_link':
-        case 'late':
-        case 'link_in_bio':
-        case 'rsvp_required':
-        case 'num_events':
-          valA = valA?.toString().toLowerCase() ?? '';
-          valB = valB?.toString().toLowerCase() ?? '';
-          break;
-        case 'city':
-          valA = getNestedProperty(a, 'venue.city')?.toLowerCase() ?? '';
-          valB = getNestedProperty(b, 'venue.city')?.toLowerCase() ?? '';
-          break;
-        case 'state':
-          valA = getNestedProperty(a, 'venue.state')?.toLowerCase() ?? '';
-          valB = getNestedProperty(b, 'venue.state')?.toLowerCase() ?? '';
-          break;
-        case 'country':
-          valA = getNestedProperty(a, 'venue.country')?.toLowerCase() ?? '';
-          valB = getNestedProperty(b, 'venue.country')?.toLowerCase() ?? '';
-          break;
-        case 'account':
-          valA = getNestedProperty(a, 'poster.user')?.toLowerCase() ?? '';
-          valB = getNestedProperty(b, 'poster.user')?.toLowerCase() ?? '';
-          break;
-        case 'with_opener':
-          valA = getNestedProperty(a, 'opener')?.toLowerCase() ?? '';
-          valB = getNestedProperty(b, 'opener')?.toLowerCase() ?? '';
-          break;
-        case 'age':
-          valA = getNestedProperty(a, 'age_barrier')?.toLowerCase() ?? '';
-          valB = getNestedProperty(b, 'age_barrier')?.toLowerCase() ?? '';
-          break;
-        case 'offerings':
-          valA = getNestedProperty(a, 'offering')?.toLowerCase() ?? '';
-          valB = getNestedProperty(b, 'offering')?.toLowerCase() ?? '';
-          break;
-        case 'promoter':
-          valA = getNestedProperty(a, 'promoter')?.toLowerCase() ?? '';
-          valB = getNestedProperty(b, 'promoter')?.toLowerCase() ?? '';
-          break;
-        case 'timestamp':
-        case 'created_at':
-        case 'start_date':
-        case 'end_date':
-          valA = new Date(valA);
-          valB = new Date(valB);
-          break;
-        case 'start_time':
-        case 'end_time':
-          valA = valA
-            ? new Date(`1970-01-01T${convertTo24Hr(valA)}`)
-            : new Date(0);
-          valB = valB
-            ? new Date(`1970-01-01T${convertTo24Hr(valB)}`)
-            : new Date(0);
-          break;
-        case 'venue':
-          valA = getNestedProperty(a, 'venue.name')?.toLowerCase() ?? '';
-          valB = getNestedProperty(b, 'venue.name')?.toLowerCase() ?? '';
-          break;
-        case 'price':
-          valA = parsePrice(valA ?? '');
-          valB = parsePrice(valB ?? '');
-          break;
-        default:
-          console.error(`Unrecognized sorting field: ${field}`);
-          return 0; // No sorting applied if field is unrecognized
-      }
-
-      if (order === 'asc') {
-        return valA < valB ? -1 : valA > valB ? 1 : 0;
-      } else {
-        return valA > valB ? -1 : valA < valB ? 1 : 0;
-      }
-    });
-  };
-
-  const sortedThisMonthEvents = useMemo(
-    () => sortEvents(thisMonthEvents, sortBy),
-    [thisMonthEvents, sortBy]
-  );
-  const sortedPrevEvents = useMemo(
-    () => sortEvents(prevEvents, sortBy),
-    [prevEvents, sortBy]
-  );
-  const sortedInboxEvents = useMemo(
-    () => sortedThisMonthEvents.concat(sortedPrevEvents),
-    [sortedThisMonthEvents, sortedPrevEvents]
-  );
-  const sortedFilteredEvents = useMemo(
-    () => (filter.results ? sortEvents(filter.results, sortBy) : []),
-    [filter.results, sortBy]
-  );
-  const sortedSearchEvents = useMemo(
-    () => (search.eventResults ? sortEvents(search.eventResults, sortBy) : []),
-    [search.eventResults, sortBy]
-  );
+  }, [fetchEventsPage]);
 
   const deleteItemsInStack = async () => {
     if (selections.events) {
@@ -420,8 +350,7 @@ const Index = () => {
       // row must delete the series, or the next occurrence simply takes its
       // place in the list tomorrow.
       const loaded: Event[] = [
-        ...thisMonthEvents,
-        ...prevEvents,
+        ...inboxEvents,
         ...(search.eventResults ?? []),
         ...(filter.results ?? []),
       ];
@@ -449,17 +378,13 @@ const Index = () => {
               error: null,
             });
 
-            // Filter out the deleted events from the events list
-            setThisMonthEvents((prev) =>
+            setInboxEvents((prev) =>
               prev.filter(
                 (event) => !eventsToDelete.includes(event.id.toString())
               )
             );
-            setPrevEvents((prev) =>
-              prev.filter(
-                (event) => !eventsToDelete.includes(event.id.toString())
-              )
-            );
+            setListTotal((n) => Math.max(0, n - eventsToDelete.length));
+            refreshCitySummary();
 
             const updatedSearchResults =
               search.eventResults?.filter(
@@ -472,7 +397,6 @@ const Index = () => {
           })
           .catch((error) => {
             hideSpinner()(dispatch);
-            //console.log('Deletion error: ', error);
           });
       }
     }
@@ -505,10 +429,23 @@ const Index = () => {
 
   const toggleSelectionMode = () => setSelectionMode((mode) => !mode);
 
-  const eventsSectionSelectionProps = {
-    selectionMode,
-    onSelectionModeToggle: toggleSelectionMode,
-  };
+  const selectControl = (
+    <button
+      type="button"
+      className={
+        'shrink-0 text-beaming-orange font-semibold text-sm ' +
+        'px-2 py-1 min-h-[40px] flex items-center'
+      }
+      onClick={(e) => {
+        e.stopPropagation();
+        toggleSelectionMode();
+      }}
+    >
+      {selectionMode ? 'Done' : 'Select'}
+    </button>
+  );
+
+  const listSubtitle = `Showing ${inboxEvents.length} of ${listTotal} event(s)`;
 
   return (
     <div className="w-full flex h-full font-montserrat overflow-hidden">
@@ -557,12 +494,9 @@ const Index = () => {
             <Spinner colorClass={'text-beaming-orange '} size={24} />
           )}
           <SearchBar
-            allEvents={filterEventsByLinkedAccounts([
-              ...thisMonthEvents,
-              ...prevEvents,
-            ])}
             placeholder="Search events"
             grow
+            onServerQuery={setSearchQuery}
           />
           <button
             type="button"
@@ -635,20 +569,21 @@ const Index = () => {
                 setShowHideDialog(false);
               }}
               isAdmin={true}
-              existingEvents={[...thisMonthEvents, ...prevEvents]}
+              serverSideAdmin
+              existingEvents={inboxEvents}
             />
           ) : null}
           {showHideDialog ? <EventColumnsHideOverlay /> : null}
         </div>
 
         {/* Desktop toolbar — unchanged controls */}
-        <div className="hidden md:flex justify-between mt-5 mb-8 relative">
+        <div className="hidden md:flex justify-between mt-5 mb-4 relative">
           <div></div>
           <div className="flex flex-wrap justify-evenly items-center gap-4 relative z-[3] min-w-0">
             {loader.isSpinnerVisible && (
               <Spinner colorClass={'text-beaming-orange mr-2 '} size={32} />
             )}
-            <SearchBar allEvents={filterEventsByLinkedAccounts([...thisMonthEvents, ...prevEvents])} />
+            <SearchBar onServerQuery={setSearchQuery} />
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -773,7 +708,8 @@ const Index = () => {
                 setShowHideDialog(false);
               }}
               isAdmin={true}
-              existingEvents={[...thisMonthEvents, ...prevEvents]}
+              serverSideAdmin
+              existingEvents={inboxEvents}
             />
           ) : (
             <></>
@@ -796,93 +732,44 @@ const Index = () => {
             aria-hidden
           />
           <div className={adminEventsListWrapClass()}>
-            {search.show ? (
-              <EventsSection
-                key="search"
-                title="Search Results"
-                subTitle={`Showing ${
-                  search.eventResults?.length ?? 0
-                } event(s)`}
-                events={sortedSearchEvents}
-                defaultIsExpanded={true}
-                setSelectedColumn={setSelectedColumn}
-                setSortBy={setSortBy}
-                sortBy={sortBy}
-                selectedColumn={selectedColumn}
-                sortOrder={sortOrder}
-                setSortOrder={setSortOrder}
-                isAlt={false}
-                onClick={() => {}}
-                onEventUpdate={fetchEvents}
-                {...eventsSectionSelectionProps}
+            {cityMemoryReady ? (
+              <AdminEventsCitySelect
+                options={cityOptions}
+                value={selectedCity}
+                onChange={onCityChange}
+                selectControl={selectControl}
               />
-            ) : filter.show ? (
-              <EventsSection
-                key="filterEvents"
-                title="Filtered Results"
-                subTitle={`Showing ${filter.results?.length ?? 0} event(s)`}
-                events={sortedFilteredEvents}
-                defaultIsExpanded={true}
-                setSelectedColumn={setSelectedColumn}
-                setSortBy={setSortBy}
-                selectedColumn={selectedColumn}
-                sortOrder={sortOrder}
-                setSortOrder={setSortOrder}
-                sortBy={sortBy}
-                isAlt={false}
-                onClick={() => {}}
-                onEventUpdate={fetchEvents}
-                {...eventsSectionSelectionProps}
-              />
-            ) : (
-              <>
-                {/* City accordion = city selector (All + LA/CDMX/Berlin/Bali).
-                    Remember last; only the expanded section mounts its list. */}
-                <div className="flex-1 z-[1] flex flex-col gap-2 md:gap-4">
-                  {cityMemoryReady
-                    ? ADMIN_EVENTS_CITY_SECTIONS.map((section) => {
-                        const count = filterAdminEventsByCity(
-                          sortedInboxEvents,
-                          section.value
-                        ).length;
-                        const isOpen = expandedCity === section.value;
-                        const sectionEvents = isOpen
-                          ? adminEventsForExpandedCity(
-                              sortedInboxEvents,
-                              section.value
-                            )
-                          : [];
-                        return (
-                          <EventsSection
-                            key={section.value}
-                            title={`${section.label} (${count})`}
-                            subTitle={
-                              isOpen
-                                ? `Showing ${sectionEvents.length} event(s)`
-                                : undefined
-                            }
-                            events={sectionEvents}
-                            expanded={isOpen}
-                            onExpandedChange={(open) =>
-                              onCityExpandedChange(section.value, open)
-                            }
-                            isAlt={lastClickedSection !== section.value}
-                            setSelectedColumn={setSelectedColumn}
-                            setSortBy={setSortBy}
-                            sortBy={sortBy}
-                            sortOrder={sortOrder}
-                            setSortOrder={setSortOrder}
-                            selectedColumn={selectedColumn}
-                            onClick={() => setLastClickedSection(section.value)}
-                            onEventUpdate={fetchEvents}
-                            {...eventsSectionSelectionProps}
-                          />
-                        );
-                      })
-                    : null}
-                </div>
-              </>
-            )}
+            ) : null}
+            <div className="text-sm text-stone-gray px-1 mb-2">
+              {listSubtitle}
+            </div>
+            <EventsSection
+              key={`city_${selectedCity}_${sortBy?.value || ''}_${searchQuery}`}
+              title=""
+              events={inboxEvents}
+              flatList
+              defaultIsExpanded={true}
+              setSelectedColumn={setSelectedColumn}
+              setSortBy={setSortBy}
+              sortBy={sortBy}
+              selectedColumn={selectedColumn}
+              sortOrder={sortOrder}
+              setSortOrder={setSortOrder}
+              isAlt={false}
+              onClick={() => {}}
+              onEventUpdate={reloadInbox}
+              selectionMode={selectionMode}
+            />
+            {loadingMore ? (
+              <div className="flex justify-center py-4">
+                <Spinner colorClass="text-beaming-orange" size={28} />
+              </div>
+            ) : null}
+            {!loadingMore && !hasMore && inboxEvents.length > 0 ? (
+              <div className="text-center text-stone-gray text-sm py-3">
+                {listTotal} event{listTotal === 1 ? '' : 's'} in this view
+              </div>
+            ) : null}
           </div>
 
           {Object.keys(selections.events).length > 0 ? (
