@@ -53,6 +53,14 @@ import { columnNameToValue, convertTo24Hr } from '../../../utils/utils';
 import { FaTimes } from 'react-icons/fa';
 import { updateSearchResults } from '../../../store/actions/search';
 import EventCreate from '../../../components/Admin/EventCreate';
+import {
+  ADMIN_EVENTS_ALL_CITIES,
+  ADMIN_EVENTS_CITY_SECTIONS,
+  adminEventsForExpandedCity,
+  filterAdminEventsByCity,
+  readRememberedAdminEventsCity,
+  writeRememberedAdminEventsCity,
+} from '../../../utils/adminEventsCity';
 
 const Index = () => {
   const [state, dispatch] = useStore();
@@ -74,6 +82,11 @@ const Index = () => {
 
   const [thisMonthEvents, setThisMonthEvents] = useState([] as Event[]);
   const [prevEvents, setPrevEvents] = useState([] as Event[]);
+
+  // City accordion is the only city selector (LAF-121). Remember last open
+  // section; only that body mounts its event list.
+  const [expandedCity, setExpandedCity] = useState(ADMIN_EVENTS_ALL_CITIES);
+  const [cityMemoryReady, setCityMemoryReady] = useState(false);
 
   // 2026-11-30: inbox default is soonest start first (not "None"/ingest order).
   const [sortBy, setSortBy] = useState(Constants.defaultAdminEventsSort);
@@ -222,6 +235,33 @@ const Index = () => {
   }, []);
 
   useEffect(() => {
+    // localStorage only exists in the browser; hydrate after mount so SSR
+    // and the first paint share the All-cities default, then open the
+    // remembered city (owner: remember last; open that one expanded).
+    const remembered = readRememberedAdminEventsCity(
+      typeof window !== 'undefined' ? window.localStorage : null
+    );
+    setExpandedCity(remembered);
+    setCityMemoryReady(true);
+  }, []);
+
+  const onCityExpandedChange = (city: string, open: boolean) => {
+    if (open) {
+      setExpandedCity(city);
+      writeRememberedAdminEventsCity(
+        city,
+        typeof window !== 'undefined' ? window.localStorage : null
+      );
+      setLastClickedSection(city);
+      return;
+    }
+    // Exclusive accordion: collapsing the open city leaves none expanded.
+    if (expandedCity === city) {
+      setExpandedCity('');
+    }
+  };
+
+  useEffect(() => {
     const el = scrollBodyRef.current;
     if (!el) return;
     const onScroll = () => {
@@ -358,6 +398,10 @@ const Index = () => {
   const sortedPrevEvents = useMemo(
     () => sortEvents(prevEvents, sortBy),
     [prevEvents, sortBy]
+  );
+  const sortedInboxEvents = useMemo(
+    () => sortedThisMonthEvents.concat(sortedPrevEvents),
+    [sortedThisMonthEvents, sortedPrevEvents]
   );
   const sortedFilteredEvents = useMemo(
     () => (filter.results ? sortEvents(filter.results, sortBy) : []),
@@ -792,22 +836,50 @@ const Index = () => {
               />
             ) : (
               <>
-                <div className="flex-1 z-[1]">
-                  <EventsSection
-                    title={`All Events (${sortedThisMonthEvents.length + sortedPrevEvents.length})`}
-                    events={sortedThisMonthEvents.concat(sortedPrevEvents)}
-                    defaultIsExpanded={true}
-                    isAlt={lastClickedSection !== 'month'}
-                    setSelectedColumn={setSelectedColumn}
-                    setSortBy={setSortBy}
-                    sortBy={sortBy}
-                    sortOrder={sortOrder}
-                    setSortOrder={setSortOrder}
-                    selectedColumn={selectedColumn}
-                    onClick={() => setLastClickedSection('month')}
-                    onEventUpdate={fetchEvents}
-                    {...eventsSectionSelectionProps}
-                  />
+                {/* City accordion = city selector (All + LA/CDMX/Berlin/Bali).
+                    Remember last; only the expanded section mounts its list. */}
+                <div className="flex-1 z-[1] flex flex-col gap-2 md:gap-4">
+                  {cityMemoryReady
+                    ? ADMIN_EVENTS_CITY_SECTIONS.map((section) => {
+                        const count = filterAdminEventsByCity(
+                          sortedInboxEvents,
+                          section.value
+                        ).length;
+                        const isOpen = expandedCity === section.value;
+                        const sectionEvents = isOpen
+                          ? adminEventsForExpandedCity(
+                              sortedInboxEvents,
+                              section.value
+                            )
+                          : [];
+                        return (
+                          <EventsSection
+                            key={section.value}
+                            title={`${section.label} (${count})`}
+                            subTitle={
+                              isOpen
+                                ? `Showing ${sectionEvents.length} event(s)`
+                                : undefined
+                            }
+                            events={sectionEvents}
+                            expanded={isOpen}
+                            onExpandedChange={(open) =>
+                              onCityExpandedChange(section.value, open)
+                            }
+                            isAlt={lastClickedSection !== section.value}
+                            setSelectedColumn={setSelectedColumn}
+                            setSortBy={setSortBy}
+                            sortBy={sortBy}
+                            sortOrder={sortOrder}
+                            setSortOrder={setSortOrder}
+                            selectedColumn={selectedColumn}
+                            onClick={() => setLastClickedSection(section.value)}
+                            onEventUpdate={fetchEvents}
+                            {...eventsSectionSelectionProps}
+                          />
+                        );
+                      })
+                    : null}
                 </div>
               </>
             )}

@@ -1,11 +1,11 @@
 /**
- * Admin events Filter "Event Location" — client-side, same fields as
- * public filter_events location (2026-11-30): venue address/name/city
- * and forLocation. Null-safe: missing venue or empty fields just miss.
+ * Public Filter "Event Location" free-text suggestions (venue name/city/
+ * address + forLocation). Admin Manage Events uses the city accordion
+ * instead (adminEventsCity.ts) — no Event Location row in admin Filters.
  *
- * Structural typing only (no Event import) so node --test can load this
- * without resolving interface/*.tsx.
+ * Structural typing only so node --test can load this without Event imports.
  */
+
 type LocationFilterEvent = {
   forLocation?: string | null;
   venue?: {
@@ -15,31 +15,9 @@ type LocationFilterEvent = {
   } | null;
 };
 
-export function eventMatchesLocationFilter(
-  event: LocationFilterEvent,
-  raw: string
-): boolean {
-  const needle = (raw ?? '').trim().toLowerCase();
-  if (!needle) return true;
-
-  const venue = event.venue ?? {};
-  const haystacks = [
-    venue.address,
-    venue.name,
-    venue.city,
-    event.forLocation,
-  ];
-
-  return haystacks.some((field) =>
-    String(field ?? '')
-      .toLowerCase()
-      .includes(needle)
-  );
-}
-
 /**
- * Autocomplete seeds for the location value box. Prefer name and city
- * (what the owner types) over address alone — address is null on ~60% of
+ * Autocomplete seeds for the public Filter location value box.
+ * Prefer name and city over address alone — address is null on ~60% of
  * venue rows, so name/city suggestions make venue search usable.
  */
 export function locationFilterSuggestions(

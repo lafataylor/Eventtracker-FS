@@ -36,6 +36,12 @@ interface EventsSectionProps {
   subTitle?: string;
   events: Event[];
   defaultIsExpanded?: boolean;
+  /**
+   * Controlled expand for the Manage Events city accordion (LAF-121):
+   * parent keeps exactly one city open and only passes that city's events.
+   */
+  expanded?: boolean;
+  onExpandedChange?: (expanded: boolean) => void;
   isAlt: boolean;
   onClick: Function;
   setSelectedColumn: Function;
@@ -59,6 +65,8 @@ const EventsSection = ({
   subTitle,
   events,
   defaultIsExpanded,
+  expanded,
+  onExpandedChange,
   isAlt,
   onClick,
   setSelectedColumn,
@@ -71,19 +79,30 @@ const EventsSection = ({
   selectionMode = false,
   onSelectionModeToggle,
 }: EventsSectionProps) => {
-  const [isExpanded, setIsExpanded] = useState(false);
+  const [uncontrolledExpanded, setUncontrolledExpanded] = useState(false);
+  const isControlled = expanded !== undefined;
+  const isExpanded = isControlled ? Boolean(expanded) : uncontrolledExpanded;
   const [state, dispatch] = useStore();
   const { selections, hiddenColumns } = state;
 
   const expandedContainerRef = useRef(null);
 
   useEffect(() => {
+    if (isControlled) return;
     if (defaultIsExpanded) {
       setTimeout(() => {
-        setIsExpanded(defaultIsExpanded);
+        setUncontrolledExpanded(defaultIsExpanded);
       }, 0);
     }
   }, []);
+
+  const setExpanded = (next: boolean) => {
+    if (isControlled) {
+      onExpandedChange?.(next);
+    } else {
+      setUncontrolledExpanded(next);
+    }
+  };
 
   const onSelectOrDeselectAllClickedHandler = (isChecked: boolean) => {
     let updatedSelected: Object = { ...selections.events };
@@ -227,7 +246,7 @@ const EventsSection = ({
       <div
         onClick={() => {
           deleteItemsInStack();
-          setIsExpanded(!isExpanded);
+          setExpanded(!isExpanded);
           onClick();
         }}
         className={adminEventsSectionHeaderClass()}
