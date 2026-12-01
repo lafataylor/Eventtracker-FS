@@ -32,6 +32,7 @@ import {
   ALL_CITIES,
   AccountFilterKind,
   AccountSortKey,
+  DEFAULT_ACCOUNT_SORT_KEY,
   accountExistsInCity,
   buildCityOptions,
   canAddWithSelectedCity,
@@ -72,7 +73,7 @@ const Index = () => {
   const [cityReady, setCityReady] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterKind, setFilterKind] = useState<AccountFilterKind>('all');
-  const [sortKey, setSortKey] = useState<AccountSortKey>('name_asc');
+  const [sortKey, setSortKey] = useState<AccountSortKey>(DEFAULT_ACCOUNT_SORT_KEY);
   const [showSort, setShowSort] = useState(false);
   const [showFilter, setShowFilter] = useState(false);
   const [addInput, setAddInput] = useState('');

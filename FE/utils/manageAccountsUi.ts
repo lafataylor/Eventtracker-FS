@@ -245,6 +245,9 @@ export type AccountSortKey =
   | 'lastrun_desc'
   | 'lastrun_asc';
 
+/** Manage Accounts list default: newest added first (LAF-110, 2026-11-30). */
+export const DEFAULT_ACCOUNT_SORT_KEY: AccountSortKey = 'creation_desc';
+
 export function sortManageAccounts<T extends ManageAccountLike>(
   accounts: T[],
   sortKey: AccountSortKey
