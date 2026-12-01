@@ -27,6 +27,7 @@ import {
   showSpecsCard,
   showTagsCard,
   splitDetailTags,
+  splitOfferingDetailTags,
   suggestEditLabel,
   viewOriginalPostLabel,
 } from './eventDetailsLayout.ts';
@@ -55,6 +56,15 @@ test('splitDetailTags splits commas and drops empties', () => {
   ]);
   assert.deepEqual(splitDetailTags(null), []);
   assert.deepEqual(splitDetailTags('Food|==|Other'), ['Food']);
+});
+
+test('splitOfferingDetailTags drops ticket/tickets from offering pills', () => {
+  assert.deepEqual(
+    splitOfferingDetailTags('DJ Set, Tickets, Open Bar, ticket'),
+    ['DJ Set', 'Open Bar']
+  );
+  assert.deepEqual(splitOfferingDetailTags('Tickets'), []);
+  assert.deepEqual(splitOfferingDetailTags(null), []);
 });
 
 test('cards hide when every field is empty (view mode)', () => {
