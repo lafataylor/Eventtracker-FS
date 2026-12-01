@@ -17,9 +17,8 @@ export class Constants {
     { value: 'run', label: 'Run' },
     { value: 'date', label: 'Event Date' },
     { value: 'account', label: 'Account' },
-    // 2026-11-30: city / venue name (and address / forLocation), same
-    // fields as public filter_events location — client-side on the inbox.
-    { value: 'location', label: 'Event Location' },
+    // City selection is the Manage Events accordion (adminEventsCity),
+    // not a Filters row — owner 2026-11-30, no duplicate city UI.
   ];
 
   static conditionOptions: {

@@ -25,10 +25,7 @@ import {
   adminLocationSuggestionItemClass,
   adminLocationSuggestionsClass,
 } from '../../utils/adminEventsSortFilter';
-import {
-  eventMatchesLocationFilter,
-  locationFilterSuggestions,
-} from '../../utils/adminEventLocationFilter';
+import { locationFilterSuggestions } from '../../utils/adminEventLocationFilter';
 
 const tailwindConfig = require('../../tailwind.config.js');
 const colors = tailwindConfig.theme.colors;
@@ -470,15 +467,9 @@ const Filter = ({
                 return eventDate < lastRunInitTime;
               });
             }
-          } else if (filter.type === 'location') {
-            // Same fields as public filter_events location (venue
-            // address/name/city + forLocation). Client-side: admin never
-            // posts to event/filter/ (run would 400 there).
-            const locationValue = String(filter.values[0] ?? '');
-            filteredEvents = filteredEvents.filter((event) =>
-              eventMatchesLocationFilter(event, locationValue)
-            );
           }
+          // Admin city selection is the Manage Events accordion
+          // (adminEventsCity) — no location filter type in admin Filters.
         });
         setEventsLoadedByFilter(filteredEvents)(dispatch);
       }
