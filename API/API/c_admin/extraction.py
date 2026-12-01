@@ -86,6 +86,23 @@ class ExtractedEvent(BaseModel):
     recurrence: Optional[str] = Field(
         description="For a repeating series, how often it repeats: 'weekly', "
                     "'biweekly', or 'monthly'. Null for a one-off event.")
+    # 2026-12-01 (vibew.losangeles / event 87173): bio "Last Sundays" must not
+    # expand via calendar-month day hops (Aug 30 → Nov 30 Monday). When the
+    # post states an nth-weekday monthly cadence, set these so expand_recurring
+    # keeps the weekday. Null for plain monthly (same calendar day each month)
+    # and for weekly/biweekly.
+    recurrence_ordinal: Optional[Literal[
+        "first", "second", "third", "fourth", "last"]] = Field(
+        default=None,
+        description="For monthly weekday cadences only: which week of the "
+                    "month ('first'..'fourth' or 'last'). Null otherwise. "
+                    "Example: bio 'Last Sundays' → last.")
+    recurrence_weekday: Optional[Literal[
+        "monday", "tuesday", "wednesday", "thursday",
+        "friday", "saturday", "sunday"]] = Field(
+        default=None,
+        description="For monthly weekday cadences only: the weekday name. "
+                    "Null otherwise. Example: bio 'Last Sundays' → sunday.")
     # Owner rule (2026-09-01): a tour announcement creates one event per stop,
     # and stops outside the served cities must be dropped rather than shown in
     # the posting account's feed. The CITY STRING cannot decide that — a
@@ -138,11 +155,23 @@ recurrence set to weekly/biweekly/monthly (the server expands it into one event 
 per date). Set recurrence_until only if the post states an end date.
    Recurring requires EXPLICIT cadence language in the flyer, caption, or bio \
 (e.g. "every Thursday", "every Sunday", "weekly", "biweekly", "monthly", \
-"Thursdays", "cada jueves", "todos los viernes", "semanal"). Present-tense \
-open-hours vibes are NOT recurring: "doors are open", "we're open", "we're \
-here", "come by", business hours, or a venue that is generally open do not \
-count — use "single" (or is_event=false if it is not a dated event at all). \
-Bio hours alone never make a post recurring.
+"Last Sundays", "first Friday of the month", "Thursdays", "cada jueves", \
+"todos los viernes", "semanal"). Present-tense open-hours vibes are NOT \
+recurring: "doors are open", "we're open", "we're here", "come by", business \
+hours, or a venue that is generally open do not count — use "single" (or \
+is_event=false if it is not a dated event at all). Bio hours alone never make \
+a post recurring.
+   Monthly weekday cadence (2026-12-01, vibew "Last Sundays" bio): when the \
+flyer, caption, or bio says an nth weekday of each month — "Last Sundays", \
+"last Sunday of the month", "first Friday", "second Saturday" — set \
+recurrence="monthly", recurrence_ordinal to first/second/third/fourth/last, \
+and recurrence_weekday to the weekday name (sunday, monday, …). Set \
+start_date to the next real occurrence of that pattern on or after the \
+publish/anchor date (a true last Sunday, first Friday, etc.). Do NOT invent \
+a mid-month date or a wrong weekday; the server expands later months from \
+the ordinal+weekday, not by hopping the same calendar day.
+   Plain monthly (same date each month, no weekday rule) leaves \
+recurrence_ordinal and recurrence_weekday null.
    Do NOT split a single event into multiple events just because it spans slides.
 
 2) For each event set source_slide_index to the 0-based slide it came from \
@@ -529,6 +558,63 @@ MAX_OCCURRENCES = 12  # ~3 months of a weekly series
 # upcoming rows, twelve months of each class). Every cadence also stops here.
 MAX_HORIZON_MONTHS = 3
 
+_WEEKDAY_NAME_TO_INDEX = {
+    'monday': 0, 'tuesday': 1, 'wednesday': 2, 'thursday': 3,
+    'friday': 4, 'saturday': 5, 'sunday': 6,
+}
+_ORDINAL_TO_NTH = {
+    'first': 1, 'second': 2, 'third': 3, 'fourth': 4, 'last': -1,
+}
+
+
+def _nth_weekday_of_month(year, month, weekday_index, nth):
+    """Return a naive datetime for the nth weekday in year/month.
+
+    weekday_index is Monday=0 … Sunday=6. nth is 1..4 or -1 for last.
+    """
+    from datetime import datetime
+
+    from dateutil.relativedelta import relativedelta, weekday as wd
+
+    base = datetime(year, month, 1)
+    target = wd(weekday_index)(nth)
+    if nth == -1:
+        # day=31 + last weekday clamps to the final matching day of the month.
+        return base + relativedelta(day=31, weekday=target)
+    return base + relativedelta(weekday=target)
+
+
+def _monthly_weekday_occurrences(start, ordinal, weekday_name, horizon,
+                                 until, max_occurrences):
+    """Yield real nth-weekday dates on/after start, within horizon/until.
+
+    2026-12-01: vibew bio "Last Sundays" — a weekday-wrong seed (e.g. Aug 31
+    Monday) must snap forward to the next last Sunday, not mint Sep 30 clones.
+    """
+    from dateutil.relativedelta import relativedelta
+
+    weekday_index = _WEEKDAY_NAME_TO_INDEX.get((weekday_name or '').lower())
+    nth = _ORDINAL_TO_NTH.get((ordinal or '').lower())
+    if weekday_index is None or nth is None:
+        return None
+
+    dates = []
+    cursor = start.replace(day=1)
+    # One extra month past horizon so a seed late in its month can still pick
+    # the following month's occurrence before we stop.
+    stop_month = (horizon + relativedelta(months=1)).replace(day=1)
+    while cursor <= stop_month and len(dates) < max_occurrences:
+        occurrence = _nth_weekday_of_month(
+            cursor.year, cursor.month, weekday_index, nth)
+        if occurrence >= start:
+            if occurrence > horizon:
+                break
+            if until and occurrence > until:
+                break
+            dates.append(occurrence)
+        cursor = cursor + relativedelta(months=1)
+    return dates
+
 
 def expand_recurring(events, max_occurrences=MAX_OCCURRENCES):
     """Expand a recurring series into one event per date.
@@ -582,6 +668,25 @@ def expand_recurring(events, max_occurrences=MAX_OCCURRENCES):
             continue
 
         horizon = start + relativedelta(months=MAX_HORIZON_MONTHS)
+
+        occurrences = None
+        if recurrence == 'monthly':
+            occurrences = _monthly_weekday_occurrences(
+                start,
+                getattr(event, 'recurrence_ordinal', None),
+                getattr(event, 'recurrence_weekday', None),
+                horizon, until, max_occurrences,
+            )
+
+        if occurrences is not None:
+            for occurrence in occurrences:
+                expanded.append(event.model_copy(update={
+                    'start_date': occurrence.strftime('%m-%d-%Y'),
+                    'end_date': ((occurrence + end_delta).strftime('%m-%d-%Y')
+                                 if end_delta is not None else None),
+                }))
+            continue
+
         for n in range(max_occurrences):
             if recurrence == 'monthly':
                 # Calendar months, not 30-day hops: a Jan 31 series must not
