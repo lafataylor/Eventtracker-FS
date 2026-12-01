@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ALL_CITIES,
+  DEFAULT_ACCOUNT_SORT_KEY,
   MANAGE_ACCOUNTS_CITY_KEY,
   accountExistsInCity,
   accountsCitySectionDefaultExpanded,
@@ -189,7 +190,11 @@ test('formatLastRunLabel relative times and never', () => {
   assert.ok(parseLastRunMs('1730000000')! > 0);
 });
 
-test('sortManageAccounts by name and last run', () => {
+test('DEFAULT_ACCOUNT_SORT_KEY is date added newest first', () => {
+  assert.equal(DEFAULT_ACCOUNT_SORT_KEY, 'creation_desc');
+});
+
+test('sortManageAccounts by name, creation, and last run', () => {
   const rows = [
     { user: 'zeta', created_at: '2026-01-01', last_run: '100' },
     { user: 'alpha', created_at: '2026-06-01', last_run: '300' },
@@ -198,6 +203,18 @@ test('sortManageAccounts by name and last run', () => {
   assert.deepEqual(
     sortManageAccounts(rows, 'name_asc').map((r) => r.user),
     ['alpha', 'mid', 'zeta']
+  );
+  assert.deepEqual(
+    sortManageAccounts(rows, DEFAULT_ACCOUNT_SORT_KEY).map((r) => r.user),
+    ['alpha', 'mid', 'zeta']
+  );
+  assert.deepEqual(
+    sortManageAccounts(rows, 'creation_desc').map((r) => r.user),
+    ['alpha', 'mid', 'zeta']
+  );
+  assert.deepEqual(
+    sortManageAccounts(rows, 'creation_asc').map((r) => r.user),
+    ['zeta', 'mid', 'alpha']
   );
   assert.deepEqual(
     sortManageAccounts(rows, 'lastrun_desc').map((r) => r.user),
