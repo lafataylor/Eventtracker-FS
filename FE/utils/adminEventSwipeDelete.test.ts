@@ -9,7 +9,9 @@ import {
   adminDeleteConfirmCopy,
   adminEventDetailsDeleteCtaClass,
   adminEventIdsToDelete,
+  adminSwipeActionVisible,
   adminSwipeDeleteActionClass,
+  adminSwipeForegroundClass,
   adminSwipeForegroundStyle,
   adminSwipeMovedEnough,
   adminSwipeRevealFromDelta,
@@ -75,6 +77,13 @@ test('foreground style translates left by revealed px', () => {
     adminSwipeForegroundStyle(24).transform,
     'translateX(-24px)'
   );
+  // 2026-11-30 LAF-118: closed = no transform property (avoids ghost layer)
+  assert.equal(adminSwipeForegroundStyle(0).transform, undefined);
+  assert.deepEqual(adminSwipeForegroundStyle(0), {});
+  assert.equal(adminSwipeActionVisible(0), false);
+  assert.equal(adminSwipeActionVisible(1), true);
+  assert.doesNotMatch(adminSwipeForegroundClass(0), /will-change-transform/);
+  assert.match(adminSwipeForegroundClass(24), /will-change-transform/);
 });
 
 test('tap vs swipe: horizontal motion past threshold counts', () => {
@@ -101,9 +110,26 @@ test('AdminSwipeDeleteRow deletes on red Delete with no ActionDialog', () => {
   assert.match(swipeRowSrc, /runDelete/);
 });
 
+test('AdminSwipeDeleteRow resets reveal on delete, recycle, and unmount', () => {
+  // 2026-11-30 LAF-118: no leftover red Delete after swipe-delete + scroll.
+  assert.match(swipeRowSrc, /resetReveal/);
+  assert.match(swipeRowSrc, /adminSwipeActionVisible/);
+  assert.match(swipeRowSrc, /\[event\.id\]/);
+  assert.match(swipeRowSrc, /return \(\) => \{\s*revealedRef\.current = 0;/);
+  // Delete action only mounts while revealed (no absolute red layer when closed)
+  assert.match(swipeRowSrc, /showAction \? \(/);
+  // Close before awaiting delete so scroll never paints an open row
+  const runDeleteIdx = swipeRowSrc.indexOf('const runDelete');
+  const resetInRun = swipeRowSrc.indexOf('resetReveal()', runDeleteIdx);
+  const awaitDelete = swipeRowSrc.indexOf('await deleteEvents', runDeleteIdx);
+  assert.ok(runDeleteIdx >= 0 && resetInRun >= 0 && awaitDelete >= 0);
+  assert.ok(resetInRun < awaitDelete);
+});
+
 test('mobile EventsSection wraps rows in AdminSwipeDeleteRow', () => {
   assert.match(eventsSectionSrc, /AdminSwipeDeleteRow/);
   assert.match(eventsSectionSrc, /md:hidden/);
+  assert.match(eventsSectionSrc, /key=\{`swipe_\$\{event\.id\}`\}/);
 });
 
 test('admin EventDetails wires Delete CTA with confirm', () => {

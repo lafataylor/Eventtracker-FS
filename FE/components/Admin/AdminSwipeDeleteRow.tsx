@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { RiDeleteBin6Line } from 'react-icons/ri';
 import { Event } from '../../interface/objects/simpleObject';
 import {
@@ -14,6 +14,7 @@ import { useStore } from '../../store/store';
 import {
   ADMIN_SWIPE_ACTION_WIDTH,
   adminEventIdsToDelete,
+  adminSwipeActionVisible,
   adminSwipeDeleteActionClass,
   adminSwipeForegroundClass,
   adminSwipeForegroundStyle,
@@ -36,6 +37,8 @@ interface AdminSwipeDeleteRowProps {
  * Reveals a red Delete and holds; tap Delete deletes immediately
  * (no ActionDialog — swipe + Delete is the confirm). Series expanded.
  * 2026-11-30 LAF-117: drop second confirm after the red Delete press.
+ * 2026-11-30 LAF-118: reset translateX on delete / unmount / event recycle
+ * so the red Delete never ghosts while scrolling.
  */
 const AdminSwipeDeleteRow = ({
   event,
@@ -57,7 +60,35 @@ const AdminSwipeDeleteRow = ({
     setRevealed(value);
   };
 
+  const resetReveal = () => {
+    swipingRef.current = false;
+    movedRef.current = false;
+    openAtStartRef.current = 0;
+    setReveal(0);
+  };
+
+  // Recycle: new event id in this slot must start closed (no stale translateX).
+  useEffect(() => {
+    resetReveal();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on id change
+  }, [event.id]);
+
+  // Unmount: clear transform state so no compositor layer outlives the row.
+  useEffect(() => {
+    return () => {
+      revealedRef.current = 0;
+    };
+  }, []);
+
+  // Select mode / disable: close any open reveal.
+  useEffect(() => {
+    if (disabled) resetReveal();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [disabled]);
+
   const runDelete = async () => {
+    // Close immediately so the red layer is gone before scroll / refetch.
+    resetReveal();
     const ids = adminEventIdsToDelete(event);
     showSpinner()(dispatch);
     if (!(await requestMiddleware(dispatch))) {
@@ -66,7 +97,6 @@ const AdminSwipeDeleteRow = ({
     }
     try {
       await deleteEvents({ events: ids });
-      setReveal(0);
       onDeleted();
     } catch (error) {
       dispatch({
@@ -138,27 +168,31 @@ const AdminSwipeDeleteRow = ({
     }
   };
 
+  const showAction = adminSwipeActionVisible(revealed);
+
   return (
     <div className={adminSwipeRowShellClass()}>
-      <button
-        type="button"
-        data-admin-swipe-delete
-        className={adminSwipeDeleteActionClass()}
-        style={{ width: ADMIN_SWIPE_ACTION_WIDTH }}
-        aria-label="Delete event"
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          runDelete();
-        }}
-      >
-        <span className="flex flex-col items-center gap-1 px-2">
-          <RiDeleteBin6Line className="w-5 h-5" />
-          Delete
-        </span>
-      </button>
+      {showAction ? (
+        <button
+          type="button"
+          data-admin-swipe-delete
+          className={adminSwipeDeleteActionClass()}
+          style={{ width: ADMIN_SWIPE_ACTION_WIDTH }}
+          aria-label="Delete event"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            runDelete();
+          }}
+        >
+          <span className="flex flex-col items-center gap-1 px-2">
+            <RiDeleteBin6Line className="w-5 h-5" />
+            Delete
+          </span>
+        </button>
+      ) : null}
       <div
-        className={adminSwipeForegroundClass()}
+        className={adminSwipeForegroundClass(revealed)}
         style={adminSwipeForegroundStyle(revealed)}
         onTouchStart={onTouchStart}
         onTouchMove={onTouchMove}

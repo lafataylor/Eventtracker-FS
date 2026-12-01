@@ -75,11 +75,23 @@ export function adminSwipeShouldSnapOpen(
   return revealed >= max * ratio;
 }
 
+/**
+ * Foreground transform for the swipe row.
+ * 2026-11-30 LAF-118: when closed, return no transform (not translateX(0)).
+ * A lingering translateX(0) + will-change keeps a compositor layer that can
+ * ghost the red Delete at the viewport bottom-right while scrolling.
+ */
 export function adminSwipeForegroundStyle(revealed: number): {
-  transform: string;
+  transform?: string;
 } {
   const x = clampAdminSwipeOffset(revealed);
+  if (x <= 0) return {};
   return { transform: `translateX(${-x}px)` };
+}
+
+/** Red Delete stays out of the DOM when closed — avoids leftover paint. */
+export function adminSwipeActionVisible(revealed: number): boolean {
+  return clampAdminSwipeOffset(revealed) > 0;
 }
 
 /** Track horizontal movement enough to treat the gesture as a swipe, not a tap. */
@@ -106,8 +118,12 @@ export function adminSwipeDeleteActionClass(): string {
   );
 }
 
-export function adminSwipeForegroundClass(): string {
-  return 'relative z-[1] bg-transparent will-change-transform touch-pan-y';
+export function adminSwipeForegroundClass(revealed: number = 0): string {
+  // 2026-11-30 LAF-118: only promote a transform layer while open/swiping.
+  const base = 'relative z-[1] bg-transparent touch-pan-y';
+  return adminSwipeActionVisible(revealed)
+    ? `${base} will-change-transform`
+    : base;
 }
 
 /** Details-page Delete CTA: solid red, full width, matches Save shape. */
