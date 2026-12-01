@@ -181,11 +181,50 @@ class BuildPayloadTests(SimpleTestCase):
         self.assertEqual(payloads[0]["shortcode"], "abc")
         self.assertEqual(payloads[0]["forLocation"], "Mexico City")
 
-    def test_out_of_range_slide_falls_back_to_first_image(self):
+    def test_out_of_range_slide_is_dropped(self):
+        # 2026-12-01 LAF-119: falling back to slide_urls[0] put the wrong
+        # flyer on the event. Out-of-range indices are rejected instead.
         extraction = PostExtraction(post_type="single", events=[
             mk_event(event_name="A", source_slide_index=9)])
         payloads = build_payloads(extraction, shortcode="abc", post_link="L",
                                   slide_urls=["only.jpg"])
+        self.assertEqual(payloads, [])
+
+    def test_negative_slide_is_dropped(self):
+        extraction = PostExtraction(post_type="single", events=[
+            mk_event(event_name="A", source_slide_index=-1)])
+        payloads = build_payloads(extraction, shortcode="abc", post_link="L",
+                                  slide_urls=["i0", "i1"])
+        self.assertEqual(payloads, [])
+
+    def test_oor_sibling_does_not_steal_valid_event(self):
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Good", source_slide_index=1),
+            mk_event(event_name="Bad", source_slide_index=99)])
+        payloads = build_payloads(extraction, shortcode="abc", post_link="L",
+                                  slide_urls=["i0", "i1"])
+        self.assertEqual(len(payloads), 1)
+        self.assertEqual(payloads[0]["name"], "Good")
+        self.assertEqual(payloads[0]["orig_thumb"], "i1")
+        self.assertEqual(payloads[0]["sourceSlideIndex"], 1)
+
+    def test_duplicate_slide_indices_are_allowed(self):
+        # Multi-event on one slide (and recurring expansion) legitimately
+        # share a source_slide_index; both keep that slide's thumb.
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="A", source_slide_index=0),
+            mk_event(event_name="B", source_slide_index=0)])
+        payloads = build_payloads(extraction, shortcode="abc", post_link="L",
+                                  slide_urls=["i0", "i1"])
+        self.assertEqual(len(payloads), 2)
+        self.assertEqual([p["orig_thumb"] for p in payloads], ["i0", "i0"])
+
+    def test_null_slide_still_uses_first_image(self):
+        extraction = PostExtraction(post_type="single", events=[
+            mk_event(event_name="Solo", source_slide_index=None)])
+        payloads = build_payloads(extraction, shortcode="abc", post_link="L",
+                                  slide_urls=["only.jpg"])
+        self.assertEqual(len(payloads), 1)
         self.assertEqual(payloads[0]["orig_thumb"], "only.jpg")
 
     def test_no_images_does_not_crash(self):

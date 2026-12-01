@@ -245,12 +245,28 @@ def build_payloads(extraction, *, shortcode, post_link, slide_urls,
     # N duplicate rows. Hence the decision is made on the EXTRACTED events,
     # not the expanded list.
     multi_event = len(extraction.events) > 1
+    # Keep payloads aligned with the events that survived slide-index checks —
+    # metro / nodate filters zip the two lists and a length mismatch would
+    # pair thumbs with the wrong rows.
+    kept_expanded = []
     for event in expanded:
         slide = event.source_slide_index
+        # 2026-12-01: never fall back to slide_urls[0] for a bad index — that
+        # silently wired the wrong flyer onto an otherwise-good event (LAF-119,
+        # la_freebies DgWEe8mI4Ez). Out-of-range / negative → drop. Null index
+        # (single-image post, or caption-only roundup row) still uses the first
+        # image when one exists. Duplicate indices stay allowed (multi-event
+        # on one slide; recurring expansion copies the seed index).
+        if slide is not None and not (0 <= int(slide) < len(slide_urls)):
+            logger.info(
+                "[SLIDE] %s: dropping %r with out-of-range "
+                "source_slide_index=%r (n_slides=%d)",
+                shortcode, event.event_name, slide, len(slide_urls))
+            continue
         slide_key = 0 if slide is None else int(slide)
         ordinal = per_slide_counter.get(slide_key, 0)
         per_slide_counter[slide_key] = ordinal + 1
-        if slide is not None and 0 <= slide < len(slide_urls):
+        if slide is not None:
             image_url = slide_urls[slide]
         else:
             image_url = slide_urls[0] if slide_urls else None
@@ -276,14 +292,15 @@ def build_payloads(extraction, *, shortcode, post_link, slide_urls,
                                            ordinal=ordinal)
                         if multi_event and not event.recurrence else None),
         ))
+        kept_expanded.append(event)
     # Metro first: it drops rows and needs isEvent intact to know which are
     # listings. The no-date rule then hides among the survivors.
-    kept = _drop_other_metro_events(payloads, expanded, shortcode)
+    kept = _drop_other_metro_events(payloads, kept_expanded, shortcode)
     # Identity, not equality: two payloads can be equal dicts, and `in`
     # would then keep the event of a DROPPED payload and shift every
     # later payload onto the wrong event.
     kept_ids = {id(pl) for pl in kept}
-    kept_events = [ev for pl, ev in zip(payloads, expanded) if id(pl) in kept_ids]
+    kept_events = [ev for pl, ev in zip(payloads, kept_expanded) if id(pl) in kept_ids]
     return _hide_undated_events(kept, kept_events, shortcode)
 
 
