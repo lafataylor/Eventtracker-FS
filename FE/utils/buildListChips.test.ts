@@ -55,6 +55,16 @@ test('mobile without genres matches desktop offering order', () => {
   );
 });
 
+test('mobile with genres and empty offerings shows genres only', () => {
+  assert.deepEqual(
+    buildMobileListChips({
+      offering: '',
+      genres: 'Techno, House',
+    }),
+    ['Techno', 'House']
+  );
+});
+
 test('mobile skips blank genres and still appends age and Tickets', () => {
   assert.deepEqual(
     buildMobileListChips({

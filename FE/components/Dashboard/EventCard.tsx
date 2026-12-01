@@ -353,8 +353,9 @@ function EventCard({
   })();
 
   // Desktop list chips stay offerings-only. Mobile prepends genres when
-  // present (owner 2026-11-29 / LAF-84) so the one-row chip strip leads
-  // with style before what the night includes.
+  // present (owner 2026-11-29 / LAF-84) so the chip strip leads with
+  // style before what the night includes. Mobile packs up to two wrap
+  // rows before +N (LAF-107 / 2026-11-30); desktop stays three.
   const listOfferingChips = buildDesktopListChips({
     offering: event.offering,
     genres: event.genres,
