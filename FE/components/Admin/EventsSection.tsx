@@ -7,6 +7,7 @@ import {
 import { useStore } from '../../store/store';
 import { Constants } from '../../utils/constants';
 import EventsListItem from './EventsListItem';
+import AdminSwipeDeleteRow from './AdminSwipeDeleteRow';
 import EventCard from '../Dashboard/EventCard';
 import {
   columnNameToProperty,
@@ -332,18 +333,26 @@ const EventsSection = ({
                     </label>
                   ) : null}
                   <div className="min-w-0 flex-1 relative">
-                    <EventCard
+                    {/* 2026-11-30 LAF-114: Gmail-style swipe-left Delete on
+                        phone rows; Select mode disables swipe. */}
+                    <AdminSwipeDeleteRow
                       event={event}
-                      isInListView={true}
-                      hideFavorite={true}
-                      isFavorite={false}
-                      disabled={false}
-                    />
-                    {event.series_ids && event.series_ids.length > 1 ? (
-                      <span className="absolute left-3 bottom-2 z-[2] text-[10px] px-1.5 py-[1px] rounded bg-midnight/80 text-mist-white pointer-events-none">
-                        {event.series_ids.length} dates
-                      </span>
-                    ) : null}
+                      disabled={selectionMode}
+                      onDeleted={() => onEventUpdate()}
+                    >
+                      <EventCard
+                        event={event}
+                        isInListView={true}
+                        hideFavorite={true}
+                        isFavorite={false}
+                        disabled={false}
+                      />
+                      {event.series_ids && event.series_ids.length > 1 ? (
+                        <span className="absolute left-3 bottom-2 z-[2] text-[10px] px-1.5 py-[1px] rounded bg-midnight/80 text-mist-white pointer-events-none">
+                          {event.series_ids.length} dates
+                        </span>
+                      ) : null}
+                    </AdminSwipeDeleteRow>
                   </div>
                 </div>
               ))
