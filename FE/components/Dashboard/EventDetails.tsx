@@ -16,17 +16,33 @@ import {
 } from 'react-icons/fa';
 import { FaTicket } from 'react-icons/fa6';
 import { HiSparkles } from 'react-icons/hi2';
-import { RiEdit2Line, RiInstagramLine } from 'react-icons/ri';
+import { RiDeleteBin6Line, RiEdit2Line, RiInstagramLine } from 'react-icons/ri';
 import { Event } from '../../interface/objects/simpleObject';
-import { updateEvent, uploadImage } from '../../services/lib/admin';
+import {
+  deleteEvents,
+  requestMiddleware,
+  updateEvent,
+  uploadImage,
+} from '../../services/lib/admin';
+import {
+  hideActionDialog,
+  showActionDialog,
+} from '../../store/actions/actionDialog';
 import { hideEvent } from '../../store/actions/eventDetailsDialog';
 import { hideImage, showImage } from '../../store/actions/imageDialog';
 import {
   hideLoadingDialog,
+  hideSpinner,
   showLoadingDialog,
+  showSpinner,
 } from '../../store/actions/loadingState';
-import { SHOW_SPINNER } from '../../store/actions/type';
+import { SHOW_INFO_OVERLAY, SHOW_SPINNER } from '../../store/actions/type';
 import { useStore } from '../../store/store';
+import {
+  adminDeleteConfirmCopy,
+  adminEventDetailsDeleteCtaClass,
+  adminEventIdsToDelete,
+} from '../../utils/adminEventSwipeDelete';
 import { Constants } from '../../utils/constants';
 import { formatEventDateSpan } from '../../utils/eventDateSpan';
 import {
@@ -233,6 +249,54 @@ function EventDetails({
         alert(error);
         hideLoadingDialog()(dispatch);
       });
+  };
+
+  // 2026-11-30 LAF-114: Delete from admin details (same API + series
+  // expansion as the selection bar / swipe row). Confirm first.
+  const onDeleteEventHandler = () => {
+    const event = (updatedEvent || eventDetailsDialog.event) as Event;
+    const ids = adminEventIdsToDelete(event);
+    const copy = adminDeleteConfirmCopy({ seriesCount: ids.length });
+    showActionDialog({
+      title: copy.title,
+      body: copy.body,
+      buttons: [
+        {
+          type: 'cancel',
+          label: 'Cancel',
+          onClick: () => {
+            hideActionDialog()(dispatch);
+          },
+        },
+        {
+          type: 'delete',
+          label: 'Delete',
+          onClick: async () => {
+            hideActionDialog()(dispatch);
+            showSpinner()(dispatch);
+            if (!(await requestMiddleware(dispatch))) {
+              hideSpinner()(dispatch);
+              return;
+            }
+            try {
+              await deleteEvents({ events: ids });
+              hideSpinner()(dispatch);
+              closeDetails();
+              router.reload();
+            } catch (error) {
+              hideSpinner()(dispatch);
+              dispatch({
+                type: SHOW_INFO_OVERLAY,
+                payload: {
+                  message: 'Could not delete the event. Please try again.',
+                  isError: true,
+                },
+              });
+            }
+          },
+        },
+      ],
+    })(dispatch);
   };
 
   const onValueChangeHandler = (propertyName: string, value: any) => {
@@ -1223,6 +1287,14 @@ function EventDetails({
                     onClick={() => onSaveEventHandler()}
                   >
                     <span className="font-semibold">Save Event</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={adminEventDetailsDeleteCtaClass()}
+                    onClick={() => onDeleteEventHandler()}
+                  >
+                    <RiDeleteBin6Line className="w-5 h-5 shrink-0" />
+                    <span className="font-semibold">Delete Event</span>
                   </button>
                 </div>
               )}
