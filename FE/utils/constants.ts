@@ -17,6 +17,9 @@ export class Constants {
     { value: 'run', label: 'Run' },
     { value: 'date', label: 'Event Date' },
     { value: 'account', label: 'Account' },
+    // 2026-11-30: city / venue name (and address / forLocation), same
+    // fields as public filter_events location — client-side on the inbox.
+    { value: 'location', label: 'Event Location' },
   ];
 
   static conditionOptions: {
@@ -61,6 +64,13 @@ export class Constants {
     { value: 'creation_asc', label: 'Date Added (Soonest First)' },
     { value: 'creation_desc', label: 'Date Added (Furthest First)' }
   ];
+
+  // Admin /admin/events inbox: soonest start first (2026-11-30).
+  // Keep label in sync with eventsSortingOptions start_date_asc.
+  static defaultAdminEventsSort: Option = {
+    value: 'start_date_asc',
+    label: 'Start Date (Soonest First)',
+  };
 
   static eventsSortingOptions: Option[] = [
     { value: '', label: 'None' }, 

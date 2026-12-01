@@ -75,7 +75,8 @@ const Index = () => {
   const [thisMonthEvents, setThisMonthEvents] = useState([] as Event[]);
   const [prevEvents, setPrevEvents] = useState([] as Event[]);
 
-  const [sortBy, setSortBy] = useState({ value: '', label: 'None' });
+  // 2026-11-30: inbox default is soonest start first (not "None"/ingest order).
+  const [sortBy, setSortBy] = useState(Constants.defaultAdminEventsSort);
   const [selectedColumn, setSelectedColumn] = useState('');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
 
@@ -553,7 +554,7 @@ const Index = () => {
                 className="absolute top-0.5 right-0.5 w-2.5 h-2.5"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setSortBy({ value: '', label: 'None' });
+                  setSortBy(Constants.defaultAdminEventsSort);
                   setSelectedColumn('');
                   setShowSortOverlay(false);
                 }}
@@ -666,7 +667,7 @@ const Index = () => {
                   <FaTimes
                     onClick={(e) => {
                       e.stopPropagation();
-                      setSortBy({ value: '', label: 'None' });
+                      setSortBy(Constants.defaultAdminEventsSort);
                       setSelectedColumn('');
                       setShowSortOverlay(false);
                     }}

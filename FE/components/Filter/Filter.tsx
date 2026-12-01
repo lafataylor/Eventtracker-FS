@@ -23,6 +23,10 @@ import {
   adminFilterRowClass,
   adminFilterSheetClass,
 } from '../../utils/adminEventsSortFilter';
+import {
+  eventMatchesLocationFilter,
+  locationFilterSuggestions,
+} from '../../utils/adminEventLocationFilter';
 
 const tailwindConfig = require('../../tailwind.config.js');
 const colors = tailwindConfig.theme.colors;
@@ -92,14 +96,9 @@ const Filter = ({
   const { filter } = state;
 
   const [filteredLocationOptions, setFilteredLocationOptions] = useState(
-    // Same treatment as handleLocationInputChange below: venue.address is
-    // null on ~60% of rows, so this seeded the dropdown with blank options
-    // whose selection handler then called .toString() on null.
-    existingEvents
-      ? existingEvents
-          .map((event) => event.venue?.address)
-          .filter((option): option is string => !!option)
-      : []
+    // Seed with venue name/city/address + forLocation (address alone is
+    // null on ~60% of rows — blank options used to crash on .toString()).
+    locationFilterSuggestions(existingEvents, '')
   );
 
   const [selectedLocation, setSelectedLocation] = useState('');
@@ -265,17 +264,11 @@ const Filter = ({
 
   const handleLocationInputChange = (inputValue: string, index: number) => {
     onChangeFilterValue(index, 'values', inputValue, 0);
-    // venue.address is null on ~60% of venue rows, so the map yields nulls and
-    // the filter used to call .toLowerCase() straight on them — the same
-    // crash-the-whole-app shape as the 2026-09-01 outage. Drop the empties
-    // first; they were only ever rendered as blank options anyway.
-    const filtered = existingEvents
-      ?.map((event) => event.venue?.address)
-      .filter((option): option is string => !!option)
-      .filter((option) =>
-        option.toLowerCase().includes(inputValue.toLowerCase())
-      );
-    setFilteredLocationOptions(filtered ?? []);
+    // Null-safe name/city/address/forLocation suggestions (admin location
+    // filter, 2026-11-30). Address-only seeding used to NPE on null rows.
+    setFilteredLocationOptions(
+      locationFilterSuggestions(existingEvents, inputValue)
+    );
     setSelectedLocation('');
   };
 
@@ -475,6 +468,14 @@ const Filter = ({
                 return eventDate < lastRunInitTime;
               });
             }
+          } else if (filter.type === 'location') {
+            // Same fields as public filter_events location (venue
+            // address/name/city + forLocation). Client-side: admin never
+            // posts to event/filter/ (run would 400 there).
+            const locationValue = String(filter.values[0] ?? '');
+            filteredEvents = filteredEvents.filter((event) =>
+              eventMatchesLocationFilter(event, locationValue)
+            );
           }
         });
         setEventsLoadedByFilter(filteredEvents)(dispatch);
