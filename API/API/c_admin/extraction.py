@@ -492,14 +492,29 @@ def normalize_genres(genres):
     return _clip_tag_string(_join(tags))
 
 
+# LAF-108 (2026-11-30): "ticket"/"tickets" are commerce language, not an
+# offering. Exact whole-tag match only — "tix" skipped (not common in data).
+# FE chip builders filter the same labels so old rows clean up on display.
+_TICKET_OFFERING_TAGS = frozenset({"ticket", "tickets"})
+
+
+def is_ticket_offering_tag(tag):
+    """True when a tag is exactly ticket/tickets (case-insensitive)."""
+    if tag is None:
+        return False
+    return str(tag).strip().lower() in _TICKET_OFFERING_TAGS
+
+
 def normalize_offerings(offerings, genres=None):
-    """Literal tags → Event.offering, dropping case-insensitive genres dupes."""
+    """Literal tags → Event.offering, dropping genres dupes and ticket tags."""
     genre_set = {t.lower() for t in _split_comma_tags(genres)}
     seen = set()
     kept = []
     for raw in offerings or []:
         tag = (raw or "").strip()
         if not tag:
+            continue
+        if is_ticket_offering_tag(tag):
             continue
         key = tag.lower()
         if key in genre_set or key in seen:

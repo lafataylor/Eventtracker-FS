@@ -5,6 +5,15 @@
 
 const FIELD_DELIMITER = '|==|';
 
+// LAF-108: same rule as utils/offeringTags.ts (inlined — node:test cannot
+// resolve extensionless sibling imports; tsc rejects a .ts extension).
+const TICKET_OFFERING_TAGS = new Set(['ticket', 'tickets']);
+function filterOfferingTags(tags: string[]): string[] {
+  return tags.filter(
+    (tag) => !TICKET_OFFERING_TAGS.has(tag.trim().toLowerCase())
+  );
+}
+
 export type BuildListChipsInput = {
   offering?: string | null;
   genres?: string | null;
@@ -55,7 +64,12 @@ function appendAgeAndTickets(
 
 /** Desktop list: offerings → age → Tickets. Genres stay out (subtitle only). */
 export function buildDesktopListChips(input: BuildListChipsInput): string[] {
-  return appendAgeAndTickets(splitChipField(input.offering), input);
+  // LAF-108: never surface ticket/tickets as an offering chip; the intentional
+  // Tickets chip still comes from ticket_link via appendAgeAndTickets.
+  return appendAgeAndTickets(
+    filterOfferingTags(splitChipField(input.offering)),
+    input
+  );
 }
 
 /**
@@ -65,7 +79,7 @@ export function buildDesktopListChips(input: BuildListChipsInput): string[] {
  */
 export function buildMobileListChips(input: BuildListChipsInput): string[] {
   const genres = splitChipField(input.genres);
-  const offerings = splitChipField(input.offering);
+  const offerings = filterOfferingTags(splitChipField(input.offering));
   const chips = [...genres];
   for (const offering of offerings) {
     if (!hasChip(chips, offering)) chips.push(offering);

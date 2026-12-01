@@ -88,6 +88,7 @@ test('mobile does not repeat an offering that already appears as a genre', () =>
 });
 
 test('age and Tickets are not duplicated when already in offerings', () => {
+  // Offering "Tickets" is dropped (LAF-108); ticket_link still appends Tickets.
   assert.deepEqual(
     buildDesktopListChips({
       offering: '18+, Tickets',
@@ -95,6 +96,22 @@ test('age and Tickets are not duplicated when already in offerings', () => {
       ticket_link: 'https://tickets.example',
     }),
     ['18+', 'Tickets']
+  );
+});
+
+test('ticket offering tags never show as chips without a ticket_link', () => {
+  assert.deepEqual(
+    buildDesktopListChips({
+      offering: 'DJ Set, Tickets, ticket, Open Bar',
+    }),
+    ['DJ Set', 'Open Bar']
+  );
+  assert.deepEqual(
+    buildMobileListChips({
+      offering: 'Tickets, Live Band',
+      genres: 'Techno',
+    }),
+    ['Techno', 'Live Band']
   );
 });
 

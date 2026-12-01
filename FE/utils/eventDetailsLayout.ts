@@ -3,6 +3,15 @@
 // Hide empty fields; hide a whole card when it has nothing to show
 // (edit mode keeps empty fields so the owner can fill them).
 
+// LAF-108: same rule as utils/offeringTags.ts (inlined — node:test cannot
+// resolve extensionless sibling imports; tsc rejects a .ts extension).
+const TICKET_OFFERING_TAGS = new Set(['ticket', 'tickets']);
+function filterOfferingTags(tags: string[]): string[] {
+  return tags.filter(
+    (tag) => !TICKET_OFFERING_TAGS.has(tag.trim().toLowerCase())
+  );
+}
+
 export const EVENT_DETAILS_CARD_CLASS =
   'w-full rounded-2xl bg-midnight px-4 py-4 flex flex-col gap-3';
 
@@ -95,6 +104,12 @@ export function splitDetailTags(value: string | null | undefined): string[] {
     .filter(Boolean);
 }
 
+/** Offering pills only — drops ticket/tickets so old rows clean up on display (LAF-108). */
+export function splitOfferingDetailTags(
+  value: string | null | undefined
+): string[] {
+  return filterOfferingTags(splitDetailTags(value));
+}
 export function showSpecsCard(opts: {
   isEdit: boolean;
   hasDate: boolean;

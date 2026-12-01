@@ -415,6 +415,22 @@ class ArtistStyleTagTests(TestCase):
         self.assertEqual(p["genres"], "Jazz, House")
         self.assertEqual(p["offering"], "Live Music, Food")
 
+    def test_payload_drops_ticket_tags_from_offerings(self):
+        # LAF-108: ticket/tickets never land in Event.offering (exact tag only).
+        from c_admin.extraction import is_ticket_offering_tag
+
+        self.assertTrue(is_ticket_offering_tag("Tickets"))
+        self.assertTrue(is_ticket_offering_tag(" ticket "))
+        self.assertFalse(is_ticket_offering_tag("tix"))
+        self.assertFalse(is_ticket_offering_tag("Buy Tickets"))
+
+        ev = mk_event(
+            offerings=["DJ Set", "Tickets", "Open Bar", "TICKET", "ticket"],
+        )
+        p = to_api_payload(ev, shortcode="abc", slide_index=0, ordinal=0,
+                           post_link="L", image_url="I")
+        self.assertEqual(p["offering"], "DJ Set, Open Bar")
+
     def test_payload_truncates_genres_and_offering_to_charfield(self):
         # Event.genres / Event.offering are CharField(max_length=255).
         long_genre = "x" * 300

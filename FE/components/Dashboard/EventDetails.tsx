@@ -86,6 +86,7 @@ import {
   showSpecsCard,
   showTagsCard,
   splitDetailTags,
+  splitOfferingDetailTags,
   suggestEditLabel,
   viewOriginalPostLabel,
 } from '../../utils/eventDetailsLayout';
@@ -587,7 +588,9 @@ function EventDetails({
   const hasHost = hasDetailText(eventDetailsDialog.event.host);
   const hasPromoter = hasDetailText(eventDetailsDialog.event.promoter);
   const genreTags = splitDetailTags(eventDetailsDialog.event.genres);
-  const includeTags = splitDetailTags(eventDetailsDialog.event.offering);
+  const includeTags = splitOfferingDetailTags(
+    eventDetailsDialog.event.offering
+  );
   const hasGenres = genreTags.length > 0;
   const hasIncludes = includeTags.length > 0;
 
