@@ -79,6 +79,16 @@ undo the change on `main` too, otherwise the next deploy brings it back.
   `/home/ubuntu/misc/preflight.sh`. It fails while a scrape is running,
   while the pipeline wrote in the last 15 minutes, or under 3 G free.
   Ordinary code may still ship through the first two; low disk always waits.
+  When autodeploy has already decided to ship that ordinary code (those
+  two failures only, and no new migration), it starts `deploy_api.sh` and
+  `deploy_fe.sh` with `PREFLIGHT_SKIP_WINDOW=1`. The preflight those
+  scripts run then skips the scrape-running and pipeline-idle checks and
+  still refuses low disk. A manual run does not set the variable, so a
+  live scrape still aborts it. On 2026-12-01 the two scripts disagreed:
+  autodeploy went ahead and `deploy_api.sh` aborted with "ABORT: preflight
+  failed", and PR #107 (sha 133a221) used all 3 retries in about a minute.
+  Copy `autodeploy.sh` and `preflight.sh` to `/home/ubuntu/misc/` together.
+  The API and site deploy scripts inherit the variable; they do not set it.
 - Safety rail tests: `make test-deploy`. Additive schema: a new migration
   with `AUTO_APPLY = True` (nullable AddField / AddIndex / CreateModel) is
   applied by `manage.py safe_migrate` after a verified SQLite backup, with

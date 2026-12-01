@@ -11,10 +11,28 @@ when nothing has written the database between deploys every
 `db.sqlite3.predeploy-*` copy shares that mtime. `ls -1t` then sorts the
 brand-new file last and `tail -n +3` deletes it. The later `ls -la` of that
 path fails under `set -euo pipefail`, and the deploy aborts before any code
-is synced ("the server part did not start"). PR #107 (sha 133a221) failed
-this way three times on 2026-12-01. `bash scripts/server/test_deploy_api_backup.sh`
+is synced ("the server part did not start"). `bash scripts/server/test_deploy_api_backup.sh`
 checks that three backups of an unchanged database keep the newest two,
 including the one just made.
+
+## Soft preflight on the second check
+
+`autodeploy.sh` treats a running scrape and a pipeline log from the last
+15 minutes as soft: ordinary code still deploys, and low disk or a new
+migration still waits. `deploy_api.sh` (and `deploy_fe.sh` on the server)
+runs `preflight.sh` again. `PREFLIGHT_SKIP_WINDOW=1` is set on those two
+commands only, and only when autodeploy has already decided to ship under
+that soft gate. The variable skips those two checks. Left unset, preflight
+still refuses a live scrape, so a manual run does too. Low disk, a log
+timestamp that cannot be parsed, and any other failure still refuse either
+way.
+
+On 2026-12-01 the second check did not honor the soft gate. PR #107
+(sha 133a221) aborted with "ABORT: preflight failed" on all 3 retries in
+about a minute. Copy `autodeploy.sh` and `preflight.sh` to
+`/home/ubuntu/misc/` together; the deploy scripts inherit the variable and
+do not set it. `bash scripts/server/test_deploy_soft_preflight.sh` covers
+the soft case, the hard cases, and a manual run during a scrape.
 
 ## Database copies before a deploy
 
