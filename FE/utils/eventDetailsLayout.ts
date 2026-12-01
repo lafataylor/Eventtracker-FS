@@ -250,6 +250,33 @@ export function viewOriginalPostLabel(
   return viewingLanguage === 'es' ? 'Ver publicación original' : 'View Original Post';
 }
 
+// Public share page — same host path Copy Event Link uses.
+export function eventPublicShareUrl(eventId: number | string): string {
+  return `https://lafaslist.com/event/share/${eventId}/`;
+}
+
+// Admin "visit original": Instagram post when we have one, else the public
+// share URL so editors always have somewhere to open. 2026-11-30 LAF-112.
+export function eventVisitOriginalUrl(opts: {
+  orig_link?: string | null;
+  id?: number | string | null;
+}): string | null {
+  const orig = (opts.orig_link || '').trim();
+  if (orig) return orig;
+  if (opts.id != null && String(opts.id).trim() !== '') {
+    return eventPublicShareUrl(opts.id);
+  }
+  return null;
+}
+
+export function eventVisitOriginalLabel(
+  viewingLanguage: string | null | undefined,
+  opts: { hasOrigLink: boolean }
+): string {
+  if (opts.hasOrigLink) return viewOriginalPostLabel(viewingLanguage);
+  return viewingLanguage === 'es' ? 'Ver evento público' : 'View Public Event';
+}
+
 export function postedByLabel(
   viewingLanguage: string | null | undefined
 ): string {

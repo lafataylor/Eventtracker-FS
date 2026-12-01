@@ -87,6 +87,8 @@ import {
   showTagsCard,
   splitDetailTags,
   splitOfferingDetailTags,
+  eventVisitOriginalLabel,
+  eventVisitOriginalUrl,
   suggestEditLabel,
   viewOriginalPostLabel,
 } from '../../utils/eventDetailsLayout';
@@ -396,6 +398,18 @@ function EventDetails({
     eventDetailsDialog.event.poster?.user
   );
   const lang = eventDetailsDialog.event.viewing_language;
+  const adminOrigLink = (
+    eventDetailsDialog.event.orig_link || ''
+  ).trim();
+  const adminVisitUrl = isEdit
+    ? eventVisitOriginalUrl({
+        orig_link: eventDetailsDialog.event.orig_link,
+        id: eventDetailsDialog.event.id,
+      })
+    : null;
+  const adminVisitLabel = eventVisitOriginalLabel(lang, {
+    hasOrigLink: Boolean(adminOrigLink),
+  });
 
   const handleCopyLink = () => {
     const link = `https://lafaslist.com/event/share/${
@@ -1191,12 +1205,26 @@ function EventDetails({
               )}
 
               {isEdit && (
-                <button
-                  className={EVENT_DETAILS_COPY_CTA_CLASS + ' mt-2'}
-                  onClick={() => onSaveEventHandler()}
-                >
-                  <span className="font-semibold">Save Event</span>
-                </button>
+                <div className="flex flex-col items-center gap-3 mt-2 w-full">
+                  {adminVisitUrl ? (
+                    <a
+                      href={adminVisitUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={EVENT_DETAILS_OUTLINE_CTA_CLASS}
+                    >
+                      <FiExternalLink className="w-4 h-4" />
+                      <span>{adminVisitLabel}</span>
+                    </a>
+                  ) : null}
+                  <button
+                    type="button"
+                    className={EVENT_DETAILS_COPY_CTA_CLASS}
+                    onClick={() => onSaveEventHandler()}
+                  >
+                    <span className="font-semibold">Save Event</span>
+                  </button>
+                </div>
               )}
             </div>
           </div>
