@@ -98,6 +98,7 @@ def mk_event(**over):
         age_barrier=None, ticket_link=None, late=False, link_in_bio=False,
         rsvp_required=False, source_slide_index=None,
         recurrence=None, recurrence_until=None,
+        recurrence_ordinal=None, recurrence_weekday=None,
         # Default UNKNOWN: tests that do not care about geography must never
         # be silently dropped by the served-metro filter.
         metro="UNKNOWN",
@@ -563,6 +564,72 @@ class RecurrenceHorizonTests(TestCase):
         series = mk_event(event_name="Every Thursday", start_date="09-03-2026",
                           recurrence="weekly")
         self.assertEqual(len(expand_recurring([series])), MAX_OCCURRENCES)
+
+
+class MonthlyWeekdayCadenceTests(TestCase):
+    """2026-12-01: vibew.losangeles bio says 'Last Sundays @generalleesla'.
+    Plain monthly + relativedelta(months=n) from an Aug 30/31 seed minted
+    Monday Nov 30 (event 87173) instead of last Sundays. When the model
+    returns monthly + last + sunday, expand must keep the last-Sunday
+    weekday — and snap a weekday-wrong seed forward to the next real one.
+    """
+
+    def test_last_sunday_monthly_keeps_sundays(self):
+        from c_admin.extraction import expand_recurring
+        # Aug 30 2026 is the last Sunday of August — the seed that matched
+        # the live 87173 ordinal math before weekday-preserving expand.
+        series = mk_event(
+            event_name="Monthly Open Soul/HipHop/Jazz Jam Session",
+            start_date="08-30-2026",
+            recurrence="monthly",
+            recurrence_ordinal="last",
+            recurrence_weekday="sunday",
+        )
+        dates = [e.start_date for e in expand_recurring([series])]
+        self.assertEqual(
+            dates,
+            ["08-30-2026", "09-27-2026", "10-25-2026", "11-29-2026"],
+        )
+
+    def test_last_sunday_snaps_weekday_wrong_seed(self):
+        from c_admin.extraction import expand_recurring
+        # Aug 31 2026 is a Monday after the last Sunday — do not clone
+        # Sep 30 / Oct 31 / Nov 30; jump to the next last Sundays.
+        series = mk_event(
+            event_name="Monthly Jam",
+            start_date="08-31-2026",
+            recurrence="monthly",
+            recurrence_ordinal="last",
+            recurrence_weekday="sunday",
+        )
+        dates = [e.start_date for e in expand_recurring([series])]
+        self.assertEqual(dates, ["09-27-2026", "10-25-2026", "11-29-2026"])
+
+    def test_plain_monthly_still_uses_calendar_day(self):
+        # Without ordinal/weekday, keep day-of-month hops (Sound Bath case).
+        from c_admin.extraction import expand_recurring
+        series = mk_event(event_name="Sound Bath", start_date="09-04-2026",
+                          recurrence="monthly")
+        dates = [e.start_date for e in expand_recurring([series])]
+        self.assertEqual(dates, ["09-04-2026", "10-04-2026", "11-04-2026", "12-04-2026"])
+
+    def test_prompt_teaches_last_sunday_monthly_fields(self):
+        from c_admin.extraction import build_messages
+        # Empty bio so "Last Sundays" cannot match from account text alone —
+        # the instruction block must name the fields / cadence pattern.
+        text = build_messages(
+            ["http://img/1.jpg"],
+            "gorgeous edit #jamsession",
+            "",
+            "",
+        )[-1]["content"][0]["text"]
+        self.assertIn("recurrence_ordinal", text)
+        self.assertIn("recurrence_weekday", text)
+        self.assertRegex(
+            text,
+            r"last Sunday|Last Sundays",
+            msg="prompt must teach last-Sunday monthly bio cadence",
+        )
 
 
 class DualStartTimeTests(TestCase):
