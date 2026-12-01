@@ -33,3 +33,4 @@ rollback:         ## put the previous live version back
 
 test-deploy:      ## tests for the server-side deploy safety rail
 	bash scripts/server/test_autodeploy.sh
+	bash scripts/server/test_deploy_api_backup.sh

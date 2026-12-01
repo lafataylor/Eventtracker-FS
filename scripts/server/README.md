@@ -1,10 +1,22 @@
 # Server scripts
 
-## Database copies before a deploy
+## API deploy
 
-`deploy_api.sh` has never lived in this repo. The server copy is
-`/home/ubuntu/misc/deploy_api.sh` (called from `autodeploy.sh`). This note
-is the retention rule, so it is not only on that machine.
+`scripts/server/deploy_api.sh` is the repo copy of the script installed at
+`/home/ubuntu/misc/deploy_api.sh`. `autodeploy.sh` calls that path to back
+up the database, sync the API, migrate, and restart gunicorn.
+
+The backup is a plain `cp`. `cp -a` preserves the database file's mtime, so
+when nothing has written the database between deploys every
+`db.sqlite3.predeploy-*` copy shares that mtime. `ls -1t` then sorts the
+brand-new file last and `tail -n +3` deletes it. The later `ls -la` of that
+path fails under `set -euo pipefail`, and the deploy aborts before any code
+is synced ("the server part did not start"). PR #107 (sha 133a221) failed
+this way three times on 2026-12-01. `bash scripts/server/test_deploy_api_backup.sh`
+checks that three backups of an unchanged database keep the newest two,
+including the one just made.
+
+## Database copies before a deploy
 
 Each deploy makes a `db.sqlite3.predeploy-*` copy of the live database, then
 keeps the 2 newest files:
