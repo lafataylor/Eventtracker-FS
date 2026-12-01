@@ -28,6 +28,9 @@ import {
   showTagsCard,
   splitDetailTags,
   splitOfferingDetailTags,
+  eventPublicShareUrl,
+  eventVisitOriginalLabel,
+  eventVisitOriginalUrl,
   suggestEditLabel,
   viewOriginalPostLabel,
 } from './eventDetailsLayout.ts';
@@ -190,6 +193,62 @@ test('bilingual CTA / footer labels', () => {
   assert.equal(viewOriginalPostLabel('en'), 'View Original Post');
   assert.match(viewOriginalPostLabel('es'), /publicación/i);
   assert.equal(suggestEditLabel('en'), 'Suggest an edit');
+});
+
+// 2026-11-30 LAF-112: admin visit-original prefers Instagram, else share URL.
+test('eventVisitOriginalUrl prefers orig_link, else public share URL', () => {
+  assert.equal(
+    eventVisitOriginalUrl({
+      orig_link: 'https://www.instagram.com/p/ABC/',
+      id: 42,
+    }),
+    'https://www.instagram.com/p/ABC/'
+  );
+  assert.equal(
+    eventVisitOriginalUrl({ orig_link: '  ', id: 42 }),
+    eventPublicShareUrl(42)
+  );
+  assert.equal(
+    eventVisitOriginalUrl({ orig_link: null, id: 99 }),
+    'https://lafaslist.com/event/share/99/'
+  );
+  assert.equal(eventVisitOriginalUrl({ orig_link: null, id: null }), null);
+  assert.equal(eventPublicShareUrl(7), 'https://lafaslist.com/event/share/7/');
+});
+
+test('eventVisitOriginalLabel matches public copy when orig_link exists', () => {
+  assert.equal(
+    eventVisitOriginalLabel('en', { hasOrigLink: true }),
+    'View Original Post'
+  );
+  assert.match(
+    eventVisitOriginalLabel('es', { hasOrigLink: true }),
+    /publicación/i
+  );
+  assert.equal(
+    eventVisitOriginalLabel('en', { hasOrigLink: false }),
+    'View Public Event'
+  );
+  assert.match(
+    eventVisitOriginalLabel('es', { hasOrigLink: false }),
+    /público/i
+  );
+});
+
+test('admin edit mode wires visit-original CTA; public still gates on orig_link', () => {
+  assert.match(eventDetailsSrc, /eventVisitOriginalUrl/);
+  assert.match(eventDetailsSrc, /eventVisitOriginalLabel/);
+  assert.match(eventDetailsSrc, /adminVisitUrl/);
+  // Admin Save block includes the visit CTA (isEdit branch).
+  assert.match(
+    eventDetailsSrc,
+    /isEdit\s*&&\s*\([\s\S]*?adminVisitUrl[\s\S]*?Save Event/
+  );
+  // Public CTA block still only shows Original Post when orig_link is set.
+  assert.match(
+    eventDetailsSrc,
+    /!isEdit\s*&&\s*\([\s\S]*?orig_link\s*\?[\s\S]*?viewOriginalPostLabel/
+  );
 });
 
 test('EventDetails uses three cards, new CTAs, and hide-empty helpers', () => {
