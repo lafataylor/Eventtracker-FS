@@ -15,7 +15,16 @@ DST=/home/ubuntu/EventTracker-API/API
 TS=$(date -u +%Y%m%d-%H%M%S)
 
 # ---------- preconditions ----------
-/home/ubuntu/misc/preflight.sh || { echo "ABORT: preflight failed."; exit 1; }
+# A manual run leaves PREFLIGHT_SKIP_WINDOW unset, so a live scrape still
+# aborts here. autodeploy.sh puts PREFLIGHT_SKIP_WINDOW=1 on this command
+# (and on deploy_fe.sh) only after it has already decided to ship ordinary
+# code under the soft gate: scrape-running and/or a recent pipeline log, and
+# no new migration. preflight then skips those two checks and still refuses
+# low disk. On 2026-12-01 this second check did not know about the soft
+# gate, so PR #107 (sha 133a221) aborted with "ABORT: preflight failed" on
+# all 3 retries in about a minute. PREFLIGHT overrides the path in tests.
+PREFLIGHT=${PREFLIGHT:-/home/ubuntu/misc/preflight.sh}
+"$PREFLIGHT" || { echo "ABORT: preflight failed."; exit 1; }
 [ -d "$SRC" ] || { echo "ABORT: rehearsed clone missing at $SRC"; exit 1; }
 
 # ---------- backups (skipped on dry run) ----------
@@ -27,7 +36,7 @@ if [ -z "$DRY" ]; then
     # times fall back to name, oldest name first) and the rotation below
     # deletes it. The ls -la of that path fails under set -euo pipefail and
     # aborts the deploy before any code sync ("the server part did not
-    # start"). PR #107 sha 133a221 failed this way three times (2026-12-01).
+    # start").
     cp "$DST/db.sqlite3" "/home/ubuntu/dbBackups/db.sqlite3.predeploy-$TS"
     # Keep only the two newest rollback copies made by this script (tail -n +3).
     # Each is ~580MB; four deploys in two days once ate 7% of the disk. The

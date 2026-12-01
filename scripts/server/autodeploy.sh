@@ -10,7 +10,11 @@
 # Ordinary website/API code may ship when preflight only fails the scrape
 # running or "pipeline wrote" (import still active); low disk still waits, and
 # tips that add AUTO_APPLY migrations still wait for an idle import so the
-# db-maint lock path is not taken mid-scrape. Global preflight.sh is unchanged.
+# db-maint lock path is not taken mid-scrape. Only in that ordinary-code case,
+# deploy_api.sh and deploy_fe.sh are started with PREFLIGHT_SKIP_WINDOW=1 so
+# the preflight they run skips those same two checks. A manual run does not
+# set it, and neither does low disk or a migration tip. preflight.sh with the
+# variable unset is unchanged.
 # The server only READS from GitHub, so no deploy key or password ever leaves
 # the server, and nothing a laptop holds can run commands here.
 #
@@ -143,6 +147,18 @@ wait_reason() { # preflight_output_file (only its FAIL lines count; passing line
   elif echo "$fails" | grep -q -E "scrape running|scrape window"; then echo "Reason: a scrape is running right now; it deploys once the scrape finishes."
   elif echo "$fails" | grep -q "pipeline wrote"; then echo "Reason: the nightly Instagram import is still running."
   else echo "Reason: the server's safety check said no: $(echo "$fails" | sed 's/^ *FAIL: //' | head -1)"; fi
+}
+
+# Runs a deploy script with PREFLIGHT_SKIP_WINDOW=1 only when this run already
+# chose the soft gate (soft_deploy=1). The assignment has to be written
+# literally: bash does not treat an expanded VAR=value word as an environment
+# assignment, so it would try to execute it and the deploy would never start.
+run_deploy() { # command...
+  if [ "${soft_deploy:-}" = "1" ]; then
+    PREFLIGHT_SKIP_WINDOW=1 "$@"
+  else
+    "$@"
+  fi
 }
 
 # True when every FAIL line is the scrape-running or pipeline-idle soft gate.
@@ -314,6 +330,11 @@ main() {
   # fails may proceed for ordinary code (no new AUTO_APPLY migrations). Low
   # disk and unknown fails always WAIT. Migration tips wait so safe_migrate
   # never races the overnight import; the db-maint lock still gates them later.
+  # soft_deploy is set only when this run already decided to ship under
+  # that soft gate. run_deploy then puts PREFLIGHT_SKIP_WINDOW=1 on the
+  # deploy_api.sh and deploy_fe.sh commands only. Otherwise their own
+  # preflight still refuses a scrape.
+  local soft_deploy=""
   if ! "$MISC/preflight.sh" > "$STATE/last-preflight.txt" 2>&1; then
     local soft="" migrate_needed=""
     if preflight_import_soft_only "$STATE/last-preflight.txt"; then
@@ -324,6 +345,7 @@ main() {
       fi
     fi
     if [ -n "$soft" ] && [ -z "$migrate_needed" ]; then
+      soft_deploy=1
       log_history "$title: deploying despite a running import (ordinary code)"
     else
       if [ "$(statefile waiting_sha)" != "$TARGET" ]; then
@@ -369,7 +391,8 @@ $(grep -E '^(FAIL|ERROR|Traceback|AssertionError)|Error:' "$STATE/last-tests.txt
       sudo systemctl stop gunicorn 9>&- \
         || give_up "STOPPED $title, could not stop the API to fence database writers" "Nothing was changed; the site is as it was."
     fi
-    SRC="$src/API/API" SKIP_MIGRATE="${need_safe_migrate:+1}" "$MISC/deploy_api.sh" > "$STATE/last-api.txt" 2>&1 9>&-
+    SRC="$src/API/API" SKIP_MIGRATE="${need_safe_migrate:+1}" \
+      run_deploy "$MISC/deploy_api.sh" > "$STATE/last-api.txt" 2>&1 9>&-
     api_tarball=$(grep -o '/home/ubuntu/misc/api-code-predeploy-[0-9-]*\.tar\.gz' "$STATE/last-api.txt" | head -1)
     if ! grep -q "API DEPLOY COMPLETE" "$STATE/last-api.txt"; then
       [ -n "$need_safe_migrate" ] && sudo systemctl start gunicorn 9>&- || true
@@ -432,7 +455,7 @@ $(tail -n 20 "$STAGE_FE/build.log" 2>/dev/null)"
       fi
     fi
     OLD_BEFORE=$(newest_old_site)
-    if ! "$MISC/deploy_fe.sh" > "$STATE/last-fe.txt" 2>&1 9>&-; then
+    if ! run_deploy "$MISC/deploy_fe.sh" > "$STATE/last-fe.txt" 2>&1 9>&-; then
       local ok=yes
       rollback_site || ok=""
       if [ -n "$api_changed" ]; then rollback_api "$api_tarball" || ok=""; fi

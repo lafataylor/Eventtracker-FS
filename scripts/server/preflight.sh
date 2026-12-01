@@ -13,8 +13,10 @@
 # opposite of what a guard is for. A quoted heredoc has no such hazard.
 set -uo pipefail
 
-PY=/home/ubuntu/EventTracker-API/venv/bin/python
-cd /home/ubuntu/EventTracker-API/API || exit 1
+# PREFLIGHT_PY and PREFLIGHT_API_DIR let tests run this script without the
+# server tree. Unset, these are the production paths.
+PY=${PREFLIGHT_PY:-/home/ubuntu/EventTracker-API/venv/bin/python}
+cd "${PREFLIGHT_API_DIR:-/home/ubuntu/EventTracker-API/API}" || exit 1
 
 NOW=$(date -u +%H%M)
 echo "preflight at $(date -u +%H:%M:%S) UTC"
@@ -24,7 +26,10 @@ echo "preflight at $(date -u +%H:%M:%S) UTC"
 #      - nightly cron: run_scrape.sh -> manage.py run_scrape
 #      - admin Run button: manage.py run_scrape --exec-id ... (no run_scrape.sh, no lock)
 #    The hourly "run_scrape.sh --reap-only" cleanup is ignored.
-#    PREFLIGHT_SKIP_WINDOW=1 skips ONLY this check.
+#    PREFLIGHT_SKIP_WINDOW=1 skips this check and, below, a recent pipeline
+#    log ("pipeline wrote"). Low disk, a timestamp that cannot be parsed,
+#    and any other FAIL still refuse. Unset, every check runs: that is what
+#    a manual deploy_api.sh / deploy_fe.sh sees.
 scrape_pids() {
     local p cmd
     for p in $(pgrep -f "run_scrape" 2>/dev/null); do
@@ -47,8 +52,26 @@ else
 fi
 echo "  ok: no scrape running"
 
+# True when every FAIL line is the pipeline-idle soft gate. A timestamp we
+# cannot parse, and any other FAIL, stay hard (same rule autodeploy uses).
+pipeline_idle_soft_only() { # output file
+    local fails line
+    fails=$(grep "FAIL" "$1" 2>/dev/null || true)
+    [ -n "$fails" ] || return 1
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        echo "$line" | grep -q "pipeline wrote" && continue
+        return 1
+    done <<< "$fails"
+    return 0
+}
+
 # 2. Authoritative pipeline state.
-OPENAI_API_KEY=unused-for-preflight "$PY" - <<'PYEOF'
+#    Output is captured so a soft "pipeline wrote" failure can be ignored
+#    when PREFLIGHT_SKIP_WINDOW=1 without hiding a hard failure, and so the
+#    disk check below still runs. The python itself is unchanged.
+pipeline_log=$(mktemp)
+OPENAI_API_KEY=unused-for-preflight "$PY" - <<'PYEOF' >"$pipeline_log" 2>&1
 import os, django, sys
 from datetime import datetime, timedelta
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'event_tracker_api.settings')
@@ -91,7 +114,17 @@ else:
     print(f'  ok: newest row is {status!r} but {idle} old - stale, not in flight')
 sys.exit(0)
 PYEOF
-[ $? -eq 0 ] || exit 1
+pipeline_rc=$?
+cat "$pipeline_log"
+if [ "$pipeline_rc" -ne 0 ]; then
+    if [ "${PREFLIGHT_SKIP_WINDOW:-0}" = "1" ] && pipeline_idle_soft_only "$pipeline_log"; then
+        echo "  skip: pipeline-idle check bypassed (PREFLIGHT_SKIP_WINDOW=1)"
+    else
+        rm -f "$pipeline_log"
+        exit 1
+    fi
+fi
+rm -f "$pipeline_log"
 
 # 3. Disk headroom for backups.
 FREE_GB=$(df -BG --output=avail / | tail -1 | tr -dc '0-9')
