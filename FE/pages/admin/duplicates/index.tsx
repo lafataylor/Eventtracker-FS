@@ -4,6 +4,13 @@ import {
   adminMainPaneClass,
   adminPageTitleClass,
 } from '../../../utils/adminMobileLayout';
+import {
+  adminDupesEventColClass,
+  adminDupesEventRowClass,
+  adminDupesEventWidthClass,
+  adminDupesGroupCardClass,
+  adminDupesKeepButtonClass,
+} from '../../../utils/adminDupesCompare';
 import { useStore } from '../../../store/store';
 import LoadingDialog from '../../../components/overlay/LoadingDialog';
 import ActionDialog from '../../../components/overlay/ActionDialog';
@@ -668,9 +675,7 @@ const Index = () => {
                   <div
                     key={g.key}
                     data-review-group={g.key}
-                    className={`p-6 bg-stone-gray bg-opacity-20 rounded-2xl ${
-                      isActive ? 'ring-2 ring-beaming-orange' : ''
-                    }`}
+                    className={adminDupesGroupCardClass(isActive)}
                     onClick={() => {
                       if (!isActive) activateGroup(g);
                     }}
@@ -706,7 +711,7 @@ const Index = () => {
                       </button>
                     </div>
 
-                    <div className="flex flex-wrap gap-4">
+                    <div className={adminDupesEventRowClass()}>
                       {g.events.map((ev) => {
                         const focused = isActive && ev.id === focusId;
                         const pinned = isActive && keepPicks.includes(ev.id);
@@ -714,9 +719,7 @@ const Index = () => {
                         return (
                           <div
                             key={ev.id}
-                            className={`flex flex-col items-center gap-3 rounded-2xl p-2 ${
-                              focused ? 'ring-2 ring-beaming-orange bg-beaming-orange/10' : ''
-                            }`}
+                            className={adminDupesEventColClass(focused)}
                             onClick={(e) => {
                               e.stopPropagation();
                               setActiveGroupKey(g.key);
@@ -724,7 +727,7 @@ const Index = () => {
                               if (!pinningExtras) setKeepPicks([ev.id]);
                             }}
                           >
-                            <div className="w-56 text-xs text-center h-4">
+                            <div className={`${adminDupesEventWidthClass()} text-xs text-center h-4`}>
                               {suggested && (
                                 <span className="text-beaming-orange font-semibold">More text</span>
                               )}
@@ -732,11 +735,11 @@ const Index = () => {
                                 <span className="text-off-white"> · keeping</span>
                               )}
                             </div>
-                            <div className="w-56">
+                            <div className={adminDupesEventWidthClass()}>
                               <EventCard event={ev} disabled={false} isFavorite={false} />
                             </div>
                             <button
-                              className="py-2 px-4 w-56 rounded-lg bg-beaming-orange text-black font-semibold disabled:opacity-50"
+                              className={adminDupesKeepButtonClass()}
                               onClick={() => resolveGroup(g, 'keep', ev.id, [ev.id])}
                               disabled={busy}
                             >
