@@ -30,6 +30,11 @@ interface SearchBarProps {
   placeholder?: string;
   /** Stretch to fill remaining row width (admin Accounts mobile). */
   grow?: boolean;
+  /**
+   * Manage Events (LAF-124): parent owns paginated admin/event/ search.
+   * When set, skip local / public catalogue search and debounce to this.
+   */
+  onServerQuery?: (term: string) => void;
 }
 
 /** Casefold and strip accents so "Café" matches "cafe" and "MÉXICO" matches
@@ -102,6 +107,7 @@ const SearchBar = ({
   forLocation,
   placeholder,
   grow = false,
+  onServerQuery,
 }: SearchBarProps) => {
   const [state, dispatch] = useStore();
   const [searchTerm, setSearchTerm] = useState('');
@@ -127,6 +133,9 @@ const SearchBar = ({
       }
       resetSearch()(dispatch);
       setSearchLoading(false)(dispatch);
+      if (onServerQuery) {
+        onServerQuery('');
+      }
       return;
     }
 
@@ -134,6 +143,14 @@ const SearchBar = ({
       // Increment our request id for each new search.
       currentRequestIdRef.current += 1;
       const requestId = currentRequestIdRef.current;
+
+      // Manage Events: parent fetches admin/event/?q=… for the selected city.
+      if (onServerQuery) {
+        showSearchResults()(dispatch);
+        onServerQuery(searchTerm.trim());
+        setSearchLoading(false)(dispatch);
+        return;
+      }
 
       showSearchResults()(dispatch);
       setSearchLoading(true)(dispatch);

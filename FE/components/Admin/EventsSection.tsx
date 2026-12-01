@@ -58,6 +58,11 @@ interface EventsSectionProps {
    * (dense Events chrome, 2026-11-27) instead of a separate toolbar row.
    */
   onSelectionModeToggle?: () => void;
+  /**
+   * Manage Events city dropdown (LAF-124): always-open flat list — no
+   * accordion chrome; Select lives beside the sticky city control instead.
+   */
+  flatList?: boolean;
 }
 
 const EventsSection = ({
@@ -78,10 +83,15 @@ const EventsSection = ({
   onEventUpdate,
   selectionMode = false,
   onSelectionModeToggle,
+  flatList = false,
 }: EventsSectionProps) => {
   const [uncontrolledExpanded, setUncontrolledExpanded] = useState(false);
   const isControlled = expanded !== undefined;
-  const isExpanded = isControlled ? Boolean(expanded) : uncontrolledExpanded;
+  const isExpanded = flatList
+    ? true
+    : isControlled
+      ? Boolean(expanded)
+      : uncontrolledExpanded;
   const [state, dispatch] = useStore();
   const { selections, hiddenColumns } = state;
 
@@ -243,48 +253,50 @@ const EventsSection = ({
 
   return (
     <div className={adminEventsSectionBodyClass(Boolean(isExpanded))}>
-      <div
-        onClick={() => {
-          deleteItemsInStack();
-          setExpanded(!isExpanded);
-          onClick();
-        }}
-        className={adminEventsSectionHeaderClass()}
-      >
-        {/* Desktop accordion join fill — hide on phone so it does not bleed
-            under the list (owner 2026-11-27 orange bar / clip follow-up). */}
-        {isExpanded && (
-          <div className="hidden md:block absolute bottom-0 left-0 bg-beaming-orange z-[-10] w-[100%] text-beaming-orange">
-            ...
-          </div>
-        )}
-        <FaChevronDown
-          className="w-4 pt-[2px] mt-2 h-3 text-black transition-transform duration-200"
-          style={{
-            transform: isExpanded ? 'rotate(180deg)' : '',
+      {!flatList ? (
+        <div
+          onClick={() => {
+            deleteItemsInStack();
+            setExpanded(!isExpanded);
+            onClick();
           }}
-        />
-        <div className="min-w-0 flex-1 flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="font-semibold text-black select-none">{title}</div>
-            {isExpanded && subTitle && (
-              <div className="text-sm select-none text-black">{subTitle}</div>
-            )}
+          className={adminEventsSectionHeaderClass()}
+        >
+          {/* Desktop accordion join fill — hide on phone so it does not bleed
+              under the list (owner 2026-11-27 orange bar / clip follow-up). */}
+          {isExpanded && (
+            <div className="hidden md:block absolute bottom-0 left-0 bg-beaming-orange z-[-10] w-[100%] text-beaming-orange">
+              ...
+            </div>
+          )}
+          <FaChevronDown
+            className="w-4 pt-[2px] mt-2 h-3 text-black transition-transform duration-200"
+            style={{
+              transform: isExpanded ? 'rotate(180deg)' : '',
+            }}
+          />
+          <div className="min-w-0 flex-1 flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="font-semibold text-black select-none">{title}</div>
+              {isExpanded && subTitle && (
+                <div className="text-sm select-none text-black">{subTitle}</div>
+              )}
+            </div>
+            {onSelectionModeToggle ? (
+              <button
+                type="button"
+                className={adminEventsDenseSelectBtnClass()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectionModeToggle();
+                }}
+              >
+                {selectionMode ? 'Done' : 'Select'}
+              </button>
+            ) : null}
           </div>
-          {onSelectionModeToggle ? (
-            <button
-              type="button"
-              className={adminEventsDenseSelectBtnClass()}
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelectionModeToggle();
-              }}
-            >
-              {selectionMode ? 'Done' : 'Select'}
-            </button>
-          ) : null}
         </div>
-      </div>
+      ) : null}
       {isExpanded ? (
         <div
           ref={expandedContainerRef}

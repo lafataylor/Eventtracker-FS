@@ -80,6 +80,11 @@ interface FilterProps {
   setSort?: Function;
   order?: boolean;
   setOrder?: Function;
+  /**
+   * Manage Events (LAF-124): filters are applied by the page via the
+   * paginated admin/event/ API. This sheet only updates filter state.
+   */
+  serverSideAdmin?: boolean;
 }
 
 const Filter = ({
@@ -90,6 +95,7 @@ const Filter = ({
   setSort,
   order,
   setOrder,
+  serverSideAdmin = false,
 }: FilterProps) => {
   const [state, dispatch] = useStore();
   const { filter } = state;
@@ -413,6 +419,10 @@ const Filter = ({
             }
           }
         });
+      } else if (serverSideAdmin) {
+        // Page refetches admin/event/ with filter query params; keep the
+        // filter.show flag so the toolbar can show Filters as active.
+        setEventsLoadedByFilter([])(dispatch);
       } else {
         let filteredEvents = [...existingEvents!];
         filtersObj.forEach((filter) => {
@@ -468,7 +478,7 @@ const Filter = ({
               });
             }
           }
-          // Admin city selection is the Manage Events accordion
+          // Admin city selection is the Manage Events city dropdown
           // (adminEventsCity) — no location filter type in admin Filters.
         });
         setEventsLoadedByFilter(filteredEvents)(dispatch);

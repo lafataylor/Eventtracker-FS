@@ -17,8 +17,8 @@ export class Constants {
     { value: 'run', label: 'Run' },
     { value: 'date', label: 'Event Date' },
     { value: 'account', label: 'Account' },
-    // City selection is the Manage Events accordion (adminEventsCity),
-    // not a Filters row — owner 2026-11-30, no duplicate city UI.
+    // City selection is the Manage Events city dropdown (adminEventsCity),
+    // not a Filters row — owner 2026-11-30 / LAF-124, no duplicate city UI.
   ];
 
   static conditionOptions: {
