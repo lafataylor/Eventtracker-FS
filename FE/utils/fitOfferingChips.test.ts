@@ -1,13 +1,21 @@
 // Run: npm test
 //
 // Desktop list offerings wrap like flex chips. +N is a real chip in that
-// wrap, and space is reserved for it so nothing is clipped.
+// wrap, and space is reserved for it so nothing is clipped. Mobile packs
+// up to two rows (LAF-107).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fitOfferingChips } from './fitOfferingChips.ts';
+import {
+  MOBILE_LIST_CHIP_MAX_ROWS,
+  fitOfferingChips,
+} from './fitOfferingChips.ts';
 
 const gapX = 6;
 const maxRows = 3;
+
+test('mobile list allows two wrap rows before overflow', () => {
+  assert.equal(MOBILE_LIST_CHIP_MAX_ROWS, 2);
+});
 
 test('all chips that fit on one row stay visible with no overflow chip', () => {
   const fit = fitOfferingChips({
@@ -31,7 +39,7 @@ test('chips may fill up to three rows without a +N chip when everything fits', (
   assert.deepEqual(fit, { visibleIndexes: [0, 1, 2], extraCount: 0 });
 });
 
-test('mobile list keeps one row of chips and a +N overflow', () => {
+test('a single-row cap keeps one row of chips and a +N overflow', () => {
   const fit = fitOfferingChips({
     chipWidths: [40, 40, 40],
     extraWidthFor: () => 30,
@@ -40,6 +48,41 @@ test('mobile list keeps one row of chips and a +N overflow', () => {
     maxRows: 1,
   });
   assert.deepEqual(fit, { visibleIndexes: [0], extraCount: 2 });
+});
+
+test('mobile two-row cap fills both lines instead of early +N', () => {
+  // 90px: two 40px chips fit per row. Three chips fill two rows with
+  // no +N. With maxRows 1 only the first shows (+2).
+  const oneRow = fitOfferingChips({
+    chipWidths: [40, 40, 40],
+    extraWidthFor: () => 30,
+    containerWidth: 90,
+    gapX,
+    maxRows: 1,
+  });
+  assert.deepEqual(oneRow, { visibleIndexes: [0], extraCount: 2 });
+
+  const twoRows = fitOfferingChips({
+    chipWidths: [40, 40, 40],
+    extraWidthFor: () => 30,
+    containerWidth: 90,
+    gapX,
+    maxRows: MOBILE_LIST_CHIP_MAX_ROWS,
+  });
+  assert.deepEqual(twoRows, { visibleIndexes: [0, 1, 2], extraCount: 0 });
+});
+
+test('mobile two-row cap shows +N when chips still overflow', () => {
+  // Five 40px chips: two per row would be four content chips, but +N
+  // needs room on the last row, so three content + +N (extra 2).
+  const fit = fitOfferingChips({
+    chipWidths: [40, 40, 40, 40, 40],
+    extraWidthFor: () => 30,
+    containerWidth: 90,
+    gapX,
+    maxRows: MOBILE_LIST_CHIP_MAX_ROWS,
+  });
+  assert.deepEqual(fit, { visibleIndexes: [0, 1, 2], extraCount: 2 });
 });
 
 test('more chips than three rows keeps a prefix and a +N chip', () => {

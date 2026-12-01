@@ -1,5 +1,7 @@
 export const DESKTOP_LIST_CHIP_MAX_ROWS = 3;
-export const MOBILE_LIST_CHIP_MAX_ROWS = 1;
+// Mobile list: pack genres+offerings into two wrap rows before +N
+// (owner LAF-107 / 2026-11-30). Desktop stays three rows.
+export const MOBILE_LIST_CHIP_MAX_ROWS = 2;
 
 export type FitOfferingChipsInput = {
   chipWidths: number[];
