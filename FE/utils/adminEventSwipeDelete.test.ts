@@ -91,11 +91,14 @@ test('action and shell classes use solid-red Delete reveal', () => {
   assert.match(adminEventDetailsDeleteCtaClass(), /(^|\s)w-full(\s|$)/);
 });
 
-test('AdminSwipeDeleteRow confirms via ActionDialog then deleteEvents', () => {
-  assert.match(swipeRowSrc, /showActionDialog/);
+test('AdminSwipeDeleteRow deletes on red Delete with no ActionDialog', () => {
+  // 2026-11-30 LAF-117: swipe + Delete is enough; no second confirm.
+  assert.doesNotMatch(swipeRowSrc, /showActionDialog/);
+  assert.doesNotMatch(swipeRowSrc, /adminDeleteConfirmCopy/);
   assert.match(swipeRowSrc, /deleteEvents/);
   assert.match(swipeRowSrc, /adminEventIdsToDelete/);
   assert.match(swipeRowSrc, /requestMiddleware/);
+  assert.match(swipeRowSrc, /runDelete/);
 });
 
 test('mobile EventsSection wraps rows in AdminSwipeDeleteRow', () => {

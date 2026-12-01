@@ -6,10 +6,6 @@ import {
   requestMiddleware,
 } from '../../services/lib/admin';
 import {
-  hideActionDialog,
-  showActionDialog,
-} from '../../store/actions/actionDialog';
-import {
   hideSpinner,
   showSpinner,
 } from '../../store/actions/loadingState';
@@ -17,7 +13,6 @@ import { SHOW_INFO_OVERLAY } from '../../store/actions/type';
 import { useStore } from '../../store/store';
 import {
   ADMIN_SWIPE_ACTION_WIDTH,
-  adminDeleteConfirmCopy,
   adminEventIdsToDelete,
   adminSwipeDeleteActionClass,
   adminSwipeForegroundClass,
@@ -38,8 +33,9 @@ interface AdminSwipeDeleteRowProps {
 
 /**
  * Gmail-style swipe-left on a mobile admin event row.
- * Reveals a red Delete; tap (or release past snap) opens Confirm Delete,
- * then calls the existing admin/event/ DELETE (series expanded).
+ * Reveals a red Delete and holds; tap Delete deletes immediately
+ * (no ActionDialog — swipe + Delete is the confirm). Series expanded.
+ * 2026-11-30 LAF-117: drop second confirm after the red Delete press.
  */
 const AdminSwipeDeleteRow = ({
   event,
@@ -83,33 +79,6 @@ const AdminSwipeDeleteRow = ({
     } finally {
       hideSpinner()(dispatch);
     }
-  };
-
-  const askConfirmDelete = () => {
-    const ids = adminEventIdsToDelete(event);
-    const copy = adminDeleteConfirmCopy({ seriesCount: ids.length });
-    showActionDialog({
-      title: copy.title,
-      body: copy.body,
-      buttons: [
-        {
-          type: 'cancel',
-          label: 'Cancel',
-          onClick: () => {
-            hideActionDialog()(dispatch);
-            setReveal(0);
-          },
-        },
-        {
-          type: 'delete',
-          label: 'Delete',
-          onClick: () => {
-            hideActionDialog()(dispatch);
-            runDelete();
-          },
-        },
-      ],
-    })(dispatch);
   };
 
   const onTouchStart = (e: React.TouchEvent) => {
@@ -180,7 +149,7 @@ const AdminSwipeDeleteRow = ({
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          askConfirmDelete();
+          runDelete();
         }}
       >
         <span className="flex flex-col items-center gap-1 px-2">
