@@ -13,6 +13,8 @@ import {
   adminFilterRemoveIconClass,
   adminFilterRowClass,
   adminFilterSheetClass,
+  adminLocationSuggestionItemClass,
+  adminLocationSuggestionsClass,
   sortOverlayPanelClass,
 } from './adminEventsSortFilter.ts';
 
@@ -113,4 +115,21 @@ test('add-filters link stays clear of the calendar popover', () => {
   assert.match(cls, /\bw-fit\b/);
   assert.match(cls, /\bshrink-0\b/);
   assert.match(cls, /\bmt-/);
+});
+
+test('location suggestions list is opaque midnight matching filter inputs', () => {
+  // Was bg-main-filter_input_bg (undefined in theme) — transparent; "+ Add
+  // more filters" showed through the Event Location value dropdown.
+  const cls = adminLocationSuggestionsClass();
+  assert.match(cls, /\bbg-midnight\b/);
+  assert.doesNotMatch(cls, /main-filter_input_bg/);
+  assert.doesNotMatch(cls, /\bbg-transparent\b/);
+  assert.match(cls, /\babsolute\b/);
+  assert.match(cls, /\bz-10\b|\bz-\[1[0-9]\]/);
+  assert.match(cls, /\brounded-md\b|\brounded-lg\b/);
+
+  const item = adminLocationSuggestionItemClass();
+  assert.match(item, /\btext-mist-white\b|\btext-white\b/);
+  assert.match(item, /\bhover:bg-slate-black\b|\bhover:bg-gunmetal-gray\b/);
+  assert.doesNotMatch(item, /hover:bg-gray-100/);
 });

@@ -83,3 +83,21 @@ export function adminFilterRemoveIconClass(): string {
 export function adminFilterAddLinkClass(): string {
   return 'w-fit shrink-0 mt-2 text-white text-sm hover:cursor-pointer';
 }
+
+/**
+ * Event Location value suggestions list.
+ * Was `bg-main-filter_input_bg` (not in the Tailwind theme) so the list was
+ * transparent and "+ Add more filters" showed through (owner screenshot
+ * 2026-11-30). Match the value input / Select menus: opaque midnight.
+ */
+export function adminLocationSuggestionsClass(): string {
+  return (
+    'absolute z-10 top-[3em] left-0 w-full max-h-48 overflow-y-auto ' +
+    'bg-midnight text-mist-white border border-slate-gray rounded-md shadow-lg'
+  );
+}
+
+/** One suggestion row — hover readable on midnight, not light gray. */
+export function adminLocationSuggestionItemClass(): string {
+  return 'px-3 py-2 text-sm text-mist-white cursor-pointer hover:bg-slate-black';
+}
