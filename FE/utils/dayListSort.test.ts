@@ -1,17 +1,15 @@
 // Run: npm test   (node --test, TypeScript stripped natively; no test framework)
 //
 // Day lists (Today / Tomorrow / weekday): same-day and overnight-as-one-night
-// events before multi-day spans. Exception: a spanning event with a *midday*
-// parseable clock end that day can rank by end so an afternoon finish sits
-// above a later end. Evening clocks on spans do not float above same-day
-// Late/blank peers (BTTRFLY 09:30 PM under Tomorrow; 2026-11-30).
-// LAF-94 / owner OK 2026-11-29; tightened 2026-11-30.
+// events before multi-day spans. Exception: a spanning event with a parseable
+// clock end that day can rank by end so a midday or evening finish sits above
+// a later / Late / blank end. LAF-94 / owner OK 2026-11-29. #95 midday-only
+// demote reverted 2026-11-30 (dual-start misparse belongs in extraction).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   isMultiDaySpanEvent,
   clockEndOnDayMs,
-  isMiddayClockEndMs,
   sortDayListEvents,
 } from './eventDateSpan.ts';
 
@@ -183,14 +181,14 @@ test('span without a clock end that day stays after singles', () => {
   );
 });
 
-test('evening clock on a span does not float above same-day Late/blank', () => {
-  // Live BTTRFLY (id 77641): Mon–Tue, end_time 09:30 PM on Tue. After #76
-  // the unrestricted clock exception put it first under Tomorrow because
-  // Late/blank peers compare as end-of-day.
+test('evening clock end on a span ranks above same-day Late/blank (#76)', () => {
+  // Real clock ends (any hour) keep the LAF-94 exception. #95 wrongly demoted
+  // evening ends; owner restored ranking and fixed dual-start extraction
+  // instead (BTTRFLY's 9:30 was a second start, not an end).
   const tuesday = dayStart(2026, 12, 1);
-  const bttrfly = ev(
+  const jazzRun = ev(
     77641,
-    'BTTRFLY',
+    'jazz run ends 9:30',
     '2026-11-30T00:00:00-08:00',
     '2026-12-01T00:00:00-08:00',
     { end_time: '09:30 PM' }
@@ -204,34 +202,42 @@ test('evening clock on a span does not float above same-day Late/blank', () => {
   );
   const blank = ev(51, 'same-day blank', localIso(2026, 12, 1, 21), null);
 
-  assert.equal(isMultiDaySpanEvent(bttrfly), true);
-  const clock = clockEndOnDayMs(bttrfly, tuesday);
-  assert.ok(clock != null);
-  assert.equal(isMiddayClockEndMs(clock as number), false);
+  assert.equal(isMultiDaySpanEvent(jazzRun), true);
+  assert.ok(clockEndOnDayMs(jazzRun, tuesday) != null);
 
-  const sorted = sortDayListEvents([bttrfly, lateNight, blank], tuesday);
+  const sorted = sortDayListEvents([jazzRun, lateNight, blank], tuesday);
   assert.deepEqual(
     sorted.map((e) => e.name),
-    ['same-day blank', 'same-day Late', 'BTTRFLY']
+    ['jazz run ends 9:30', 'same-day blank', 'same-day Late']
   );
 });
 
-test('isMiddayClockEndMs is true before 5 PM, false at/after', () => {
-  assert.equal(
-    isMiddayClockEndMs(new Date(2026, 11, 1, 14, 0, 0, 0).getTime()),
-    true
+test('span with no clock end stays after Late peers (misparsed dual start gone)', () => {
+  // After dual-start extraction fix: two flyer clocks → start_time only,
+  // end_time null → span demotes behind same-day nights as #76 base rule.
+  const tuesday = dayStart(2026, 12, 1);
+  const dualStartSpan = ev(
+    77641,
+    'BTTRFLY dual starts',
+    '2026-11-30T00:00:00-08:00',
+    '2026-12-01T00:00:00-08:00',
+    { end_time: null }
   );
-  assert.equal(
-    isMiddayClockEndMs(new Date(2026, 11, 1, 16, 59, 0, 0).getTime()),
-    true
+  const lateNight = ev(
+    50,
+    'same-day Late',
+    localIso(2026, 12, 1, 22),
+    null,
+    { end_time: 'Late', late: true }
   );
-  assert.equal(
-    isMiddayClockEndMs(new Date(2026, 11, 1, 17, 0, 0, 0).getTime()),
-    false
-  );
-  assert.equal(
-    isMiddayClockEndMs(new Date(2026, 11, 1, 21, 30, 0, 0).getTime()),
-    false
+
+  assert.equal(isMultiDaySpanEvent(dualStartSpan), true);
+  assert.equal(clockEndOnDayMs(dualStartSpan, tuesday), null);
+
+  const sorted = sortDayListEvents([dualStartSpan, lateNight], tuesday);
+  assert.deepEqual(
+    sorted.map((e) => e.name),
+    ['same-day Late', 'BTTRFLY dual starts']
   );
 });
 

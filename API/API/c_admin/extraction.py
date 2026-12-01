@@ -57,8 +57,16 @@ class ExtractedEvent(BaseModel):
                     "or generic nightlife/dj/party. Null if none.")
     start_date: Optional[str] = Field(description="MM-DD-YYYY, or null if not found.")
     end_date: Optional[str] = Field(description="MM-DD-YYYY, or null.")
-    start_time: Optional[str] = Field(description="HH:MM AM/PM, or null.")
-    end_time: Optional[str] = Field(description="HH:MM AM/PM, or null.")
+    start_time: Optional[str] = Field(
+        description="HH:MM AM/PM doors/first set, or null. When the flyer "
+                    "shows two clocks with no to/until/- between them, this "
+                    "is the first (earlier) start — never treat the second "
+                    "clock as end_time.")
+    end_time: Optional[str] = Field(
+        description="HH:MM AM/PM finish only when the flyer explicitly marks "
+                    "an end with to/until/through/–/- between clocks (e.g. "
+                    "'7 PM – 2 AM', 'until 11'). Null when two clocks are "
+                    "just two starts/sets with no range language.")
     venue: Optional[str] = Field(description="Venue name only (no city/state/country).")
     address: Optional[str]
     city: Optional[str]
@@ -152,6 +160,25 @@ diciembre=Dec. "9 de abril" = April 9.
 Switzerland, Austria, Poland, UK, Ireland, Nordics, Greece, Czechia, Hungary, \
 Romania): interpret ambiguous numeric dates as DD/MM/YYYY. "9/4/2026" = April 9.
 - At 12 AM a new day starts; use start/end times to infer end_date when needed.
+
+Time rules (apply strictly — dual-start flyers, 2026-11-30):
+- start_time = doors / first set / earliest listed start. end_time = a FINISH \
+only when the flyer or caption explicitly marks a range with to / until / \
+through / – / - between clocks (e.g. "7 PM – 2 AM", "9 until late", \
+"from 8 to 11"). "Late" alone as the end word still sets late=true and may \
+leave end_time null or "Late".
+- Two evening clocks with NO range language (e.g. "7 PM" and "9:30 PM", \
+"7PM / 9:30PM", stacked times, two set times) are BOTH starts — NOT start + \
+end. Put the first/earlier in start_time and leave end_time null. Do NOT \
+invent end_time=9:30 PM from a second start clock (BTTRFLY-style jazz flyers).
+- If the flyer clearly names two separate sets/acts each with its own start \
+(e.g. early set 7 PM, late set 9:30 PM), prefer post_type "roundup" with one \
+event per set (each with its own start_time, end_time null unless that set \
+has its own to/until range). A single undated multi-day run that only lists \
+two nightly start times stays "single" with start_time = first clock and \
+end_time null.
+- Never assume the later of two bare clocks is an end. Only range connectors \
+or explicit end wording make end_time.
 
 Populate venue with the venue name only (strip city/state/country into their own \
 fields). link_in_bio is true only if the image/caption says something like "link in \
@@ -380,7 +407,119 @@ def extract_events(client, image_urls, caption="", biography="", external_url=""
             f"Extraction returned no parsed output "
             f"(finish_reason={getattr(choice, 'finish_reason', None)!r}, "
             f"refusal={refusal!r})")
-    return apply_relative_date_anchor(parsed, post_date=post_date, caption=caption)
+    anchored = apply_relative_date_anchor(parsed, post_date=post_date, caption=caption)
+    return apply_dual_start_time_guard(anchored, caption=caption)
+
+
+# Explicit finish language. Bare "7 PM / 9:30 PM" or stacked clocks must NOT
+# become start+end (BTTRFLY live row had end_time 09:30 PM from a second set
+# start; 2026-11-30). Prompt teaches the model; this catches caption text.
+_RANGE_CONNECTOR_RE = None
+_CLOCK_IN_TEXT_RE = None
+
+
+def _range_connector_re():
+    global _RANGE_CONNECTOR_RE
+    if _RANGE_CONNECTOR_RE is None:
+        import re
+        # "7 PM – 2 AM" puts the dash after AM/PM, not digit-adjacent.
+        # Slash alone ("7 PM / 9:30 PM") is dual-start, not a range.
+        _RANGE_CONNECTOR_RE = re.compile(
+            r"\b(to|until|till|through|thru|hasta|bis)\b|"
+            r"(?:[AaPp][Mm]|\d)\s*[–—-]\s*(?=\d)|"
+            r"\bfrom\b.{0,40}\bto\b",
+            re.IGNORECASE,
+        )
+    return _RANGE_CONNECTOR_RE
+
+
+def _clock_in_text_re():
+    global _CLOCK_IN_TEXT_RE
+    if _CLOCK_IN_TEXT_RE is None:
+        import re
+        # 7 PM, 7:00 PM, 09:30PM, 9.30 pm — same shapes flyers print.
+        _CLOCK_IN_TEXT_RE = re.compile(
+            r"\b(\d{1,2})([:.](\d{2}))?\s*([AaPp][Mm])\b"
+        )
+    return _CLOCK_IN_TEXT_RE
+
+
+def caption_has_explicit_time_range(text):
+    """True when text uses to/until/through/– between times (a real end)."""
+    if not text:
+        return False
+    return bool(_range_connector_re().search(text))
+
+
+def _normalize_clock_token(value):
+    """Collapse '7:00 PM' / '07:00pm' / '7 PM' to a comparable (h, m, ampm)."""
+    if not value:
+        return None
+    import re
+    m = re.search(
+        r"^\s*(\d{1,2})(?:[:.](\d{2}))?\s*([AaPp][Mm])\s*$",
+        str(value),
+    )
+    if not m:
+        return None
+    hour = int(m.group(1))
+    minute = int(m.group(2) or 0)
+    if hour < 1 or hour > 12 or minute > 59:
+        return None
+    return (hour, minute, m.group(3).upper())
+
+
+def _clock_mentioned_in_text(clock_value, text):
+    token = _normalize_clock_token(clock_value)
+    if token is None or not text:
+        return False
+    hour, minute, ampm = token
+    for m in _clock_in_text_re().finditer(text):
+        h = int(m.group(1))
+        mi = int(m.group(3) or 0)
+        ap = m.group(4).upper()
+        if (h, mi, ap) == (hour, minute, ampm):
+            return True
+        # Flyer "7 PM" vs extracted "7:00 PM": treat :00 as optional match.
+        if minute == 0 and mi == 0 and h == hour and ap == ampm:
+            return True
+    return False
+
+
+def apply_dual_start_time_guard(extraction, caption=""):
+    """Clear end_time when caption lists both clocks without range language.
+
+    Flyer-only dual starts still rely on the prompt Field/PROMPT rules; this
+    only undoes the common caption miss ("7 PM / 9:30 PM" → end_time 9:30).
+    Leaves end_time alone when the caption has to/until/– range wording.
+    """
+    if not caption or not extraction or not extraction.events:
+        return extraction
+    if caption_has_explicit_time_range(caption):
+        return extraction
+    new_events = []
+    changed = False
+    for ev in extraction.events:
+        if not ev.start_time or not ev.end_time:
+            new_events.append(ev)
+            continue
+        if ev.end_time.strip().lower() == "late":
+            new_events.append(ev)
+            continue
+        start_tok = _normalize_clock_token(ev.start_time)
+        end_tok = _normalize_clock_token(ev.end_time)
+        if start_tok is None or end_tok is None or start_tok == end_tok:
+            new_events.append(ev)
+            continue
+        if (_clock_mentioned_in_text(ev.start_time, caption)
+                and _clock_mentioned_in_text(ev.end_time, caption)):
+            new_events.append(ev.model_copy(update={"end_time": None}))
+            changed = True
+        else:
+            new_events.append(ev)
+    if not changed:
+        return extraction
+    return extraction.model_copy(update={"events": new_events})
 
 
 RECURRENCE_STEPS = {'weekly': 7, 'biweekly': 14, 'monthly': 30}

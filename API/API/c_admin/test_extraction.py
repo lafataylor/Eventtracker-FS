@@ -563,3 +563,125 @@ class RecurrenceHorizonTests(TestCase):
         series = mk_event(event_name="Every Thursday", start_date="09-03-2026",
                           recurrence="weekly")
         self.assertEqual(len(expand_recurring([series])), MAX_OCCURRENCES)
+
+
+class DualStartTimeTests(TestCase):
+    """2026-11-30: flyer shows two evening clocks (7 PM and 9:30 PM) as
+    starts/sets, not start+end. Live BTTRFLY (id 77641) got end_time
+    09:30 PM from the second start and floated on Tomorrow via #76.
+    #95 midday demote was the wrong lever — teach extraction instead.
+    """
+
+    def test_prompt_teaches_dual_clocks_are_starts_not_end(self):
+        from c_admin.extraction import build_messages
+        text = build_messages(
+            ["http://img/1.jpg"],
+            "BTTRFLY Mon Tue 7 PM 9:30 PM",
+            "", "",
+        )[-1]["content"][0]["text"]
+        self.assertRegex(
+            text,
+            r"to\s*/\s*until|until|/ – /|- between|range (language|connectors?)",
+            msg="prompt must name explicit end/range connectors",
+        )
+        self.assertRegex(
+            text,
+            r"BOTH starts|both (are )?starts|two (evening )?clocks|dual[- ]start",
+            msg="prompt must say two bare clocks are starts",
+        )
+        self.assertRegex(
+            text,
+            r"end_time null|leave end_time null|not .*end",
+            msg="prompt must leave end_time null without range language",
+        )
+        self.assertRegex(
+            text,
+            r"roundup|second set|one event per set",
+            msg="prompt may split clearly named dual sets into roundup",
+        )
+
+    def test_field_descriptions_forbid_second_clock_as_end(self):
+        start_desc = ExtractedEvent.model_fields["start_time"].description or ""
+        end_desc = ExtractedEvent.model_fields["end_time"].description or ""
+        self.assertRegex(start_desc, r"two clocks|second clock|not.*end_time")
+        self.assertRegex(end_desc, r"to/until|range|Null when two clocks")
+
+    def test_caption_dual_starts_clear_invented_end_time(self):
+        from c_admin.extraction import apply_dual_start_time_guard
+        extraction = PostExtraction(
+            post_type="single",
+            events=[mk_event(
+                event_name="BTTRFLY",
+                start_date="11-30-2026",
+                end_date="12-01-2026",
+                start_time="7:00 PM",
+                end_time="9:30 PM",
+            )],
+        )
+        result = apply_dual_start_time_guard(
+            extraction, caption="BTTRFLY — 7 PM / 9:30 PM Blue Note")
+        self.assertEqual(result.events[0].start_time, "7:00 PM")
+        self.assertIsNone(result.events[0].end_time)
+
+    def test_caption_range_language_keeps_end_time(self):
+        from c_admin.extraction import apply_dual_start_time_guard
+        extraction = PostExtraction(
+            post_type="single",
+            events=[mk_event(
+                event_name="All night",
+                start_time="7:00 PM",
+                end_time="2:00 AM",
+            )],
+        )
+        result = apply_dual_start_time_guard(
+            extraction, caption="Doors 7 PM – 2 AM")
+        self.assertEqual(result.events[0].end_time, "2:00 AM")
+
+        until = apply_dual_start_time_guard(
+            extraction, caption="from 7 PM until 2 AM")
+        self.assertEqual(until.events[0].end_time, "2:00 AM")
+
+    def test_late_end_string_is_not_cleared(self):
+        from c_admin.extraction import apply_dual_start_time_guard
+        extraction = PostExtraction(
+            post_type="single",
+            events=[mk_event(start_time="10:00 PM", end_time="Late", late=True)],
+        )
+        result = apply_dual_start_time_guard(
+            extraction, caption="10 PM until Late")
+        self.assertEqual(result.events[0].end_time, "Late")
+
+    def test_extract_events_runs_dual_start_guard(self):
+        extraction = PostExtraction(
+            post_type="single",
+            events=[mk_event(
+                event_name="BTTRFLY",
+                start_date="11-30-2026",
+                start_time="7 PM",
+                end_time="9:30 PM",
+            )],
+        )
+        client = mock_openai(extraction)
+        result = extract_events(
+            client, ["http://flyer.jpg"],
+            caption="Mon–Tue · 7 PM / 9:30 PM",
+            post_date="2026-11-28T19:00:00.000Z",
+        )
+        self.assertEqual(result.events[0].start_time, "7 PM")
+        self.assertIsNone(result.events[0].end_time)
+
+    def test_payload_maps_null_end_after_dual_start_clear(self):
+        from c_admin.extraction import apply_dual_start_time_guard
+        cleared = apply_dual_start_time_guard(
+            PostExtraction(
+                post_type="single",
+                events=[mk_event(
+                    event_name="X", start_time="7:00 PM", end_time="9:30 PM")],
+            ),
+            caption="7:00 PM 9:30 PM",
+        )
+        p = to_api_payload(
+            cleared.events[0], shortcode="s", slide_index=0, ordinal=0,
+            post_link="L", image_url="I")
+        self.assertEqual(p["startTime"], "7:00 PM")
+        self.assertIsNone(p["endTime"])
