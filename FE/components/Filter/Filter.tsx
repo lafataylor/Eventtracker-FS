@@ -22,6 +22,8 @@ import {
   adminFilterRemoveIconClass,
   adminFilterRowClass,
   adminFilterSheetClass,
+  adminLocationSuggestionItemClass,
+  adminLocationSuggestionsClass,
 } from '../../utils/adminEventsSortFilter';
 import {
   eventMatchesLocationFilter,
@@ -641,11 +643,11 @@ const Filter = ({
                   {filter['type']['value'] == 'location' &&
                     filteredLocationOptions.length > 0 &&
                     selectedLocation === '' && (
-                      <ul className="absolute z-10 top-[3em] left-0 w-full overflow-x-auto bg-main-filter_input_bg border border-gray-300 rounded-md shadow-lg">
+                      <ul className={adminLocationSuggestionsClass()}>
                         {filteredLocationOptions.map((option, i) => (
                           <li
                             key={i}
-                            className="px-3 py-2 text-sm text-white cursor-pointer hover:bg-gray-100"
+                            className={adminLocationSuggestionItemClass()}
                             onClick={() =>
                               handleLocationSelection(option, index)
                             }

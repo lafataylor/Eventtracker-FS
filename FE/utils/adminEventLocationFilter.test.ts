@@ -128,3 +128,9 @@ test('admin Filter apply path wires location matching', () => {
   assert.match(filterSrc, /filter\.type === 'location'/);
   assert.match(filterSrc, /locationFilterSuggestions/);
 });
+
+test('location suggestions list uses opaque admin helper, not dead bg token', () => {
+  // bg-main-filter_input_bg was never in the Tailwind theme — transparent.
+  assert.match(filterSrc, /adminLocationSuggestionsClass/);
+  assert.doesNotMatch(filterSrc, /main-filter_input_bg/);
+});
