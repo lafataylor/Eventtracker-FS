@@ -363,10 +363,22 @@ function startMs(event: Event): number {
 }
 
 /**
+ * Midday-style finish on the section day (before 5 PM local).
+ * Evening clocks (e.g. 9:30 PM on a Mon–Tue jazz run) must not float a
+ * spanning card above same-day Late/blank nights via the end-time exception
+ * — that is what put BTTRFLY first under Tomorrow after LAF-94 / #76
+ * (live end_time 09:30 PM; 2026-11-30).
+ */
+export function isMiddayClockEndMs(clockEndMs: number): boolean {
+  return new Date(clockEndMs).getHours() < 17;
+}
+
+/**
  * Order a single-day section: same-day / overnight-as-one-night first,
- * multi-day spans after. Exception: a spanning event with a parseable clock
- * end that day earlier than another event's end ranks by end (midday above
- * later). LAF-94 / owner OK 2026-11-29.
+ * multi-day spans after. Exception: a spanning event with a *midday*
+ * parseable clock end that day earlier than another event's end ranks by
+ * end (afternoon finish above a later end). Evening clocks on spans do
+ * not get that exception. LAF-94 / owner OK 2026-11-29; tightened 2026-11-30.
  */
 export function sortDayListEvents(
   events: Event[],
@@ -378,14 +390,16 @@ export function sortDayListEvents(
     const bSpan = isMultiDaySpanEvent(b.event);
     const aClock = clockEndOnDayMs(a.event, dayStartMs);
     const bClock = clockEndOnDayMs(b.event, dayStartMs);
+    const aMidday = aClock != null && isMiddayClockEndMs(aClock);
+    const bMidday = bClock != null && isMiddayClockEndMs(bClock);
 
-    if (aSpan && !bSpan && aClock != null) {
-      const aEnd = aClock;
+    if (aSpan && !bSpan && aMidday) {
+      const aEnd = aClock as number;
       const bEnd = comparableEndMs(b.event, dayStartMs);
       if (aEnd < bEnd) return aEnd - bEnd;
     }
-    if (bSpan && !aSpan && bClock != null) {
-      const bEnd = bClock;
+    if (bSpan && !aSpan && bMidday) {
+      const bEnd = bClock as number;
       const aEnd = comparableEndMs(a.event, dayStartMs);
       if (bEnd < aEnd) return aEnd - bEnd;
     }
