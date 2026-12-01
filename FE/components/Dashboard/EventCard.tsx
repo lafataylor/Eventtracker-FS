@@ -40,6 +40,7 @@ import {
   imageTileLocation,
   imageTileMetaLine,
 } from '../../utils/imageTileMetaLine';
+import { listSubtitle as resolveListSubtitle } from '../../utils/listSubtitle';
 import { safeVenue } from '../../utils/eventVenue';
 
 interface EventCardsProp {
@@ -335,22 +336,13 @@ function EventCard({
     return `${getValue(venue.city)}, ${getValue(venue.country)}`;
   };
 
-  const firstToken = (value: string | null | undefined) => {
-    if (!value || value.trim() === '') return '';
-    return value.split(Constants.delimiter)[0].trim();
-  };
-
-  // Desktop list subtitle: Artist → Genre → Host/Promoter → nothing.
-  // Skip a candidate that merely repeats the title.
-  const listSubtitle = (() => {
-    const titleLower = eventTitle.toLowerCase();
-    const candidates = [
-      firstToken(event.artist),
-      firstToken(event.genres),
-      firstToken(event.host) || firstToken(event.promoter),
-    ];
-    return candidates.find((c) => c && c.toLowerCase() !== titleLower) || '';
-  })();
+  // List subtitle: Artist → Host → Promoter (LAF-109). Style tags stay on chips.
+  const listSubtitle = resolveListSubtitle({
+    title: eventTitle,
+    artist: event.artist,
+    host: event.host,
+    promoter: event.promoter,
+  });
 
   // Desktop list chips stay offerings-only. Mobile prepends genres when
   // present (owner 2026-11-29 / LAF-84) so the chip strip leads with
