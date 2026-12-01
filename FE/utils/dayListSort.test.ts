@@ -1,14 +1,17 @@
 // Run: npm test   (node --test, TypeScript stripped natively; no test framework)
 //
 // Day lists (Today / Tomorrow / weekday): same-day and overnight-as-one-night
-// events before multi-day spans. Exception: a spanning event with a parseable
-// clock end that day can rank by end so a midday finish sits above a later end.
-// LAF-94 / owner OK 2026-11-29.
+// events before multi-day spans. Exception: a spanning event with a *midday*
+// parseable clock end that day can rank by end so an afternoon finish sits
+// above a later end. Evening clocks on spans do not float above same-day
+// Late/blank peers (BTTRFLY 09:30 PM under Tomorrow; 2026-11-30).
+// LAF-94 / owner OK 2026-11-29; tightened 2026-11-30.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   isMultiDaySpanEvent,
   clockEndOnDayMs,
+  isMiddayClockEndMs,
   sortDayListEvents,
 } from './eventDateSpan.ts';
 
@@ -177,6 +180,58 @@ test('span without a clock end that day stays after singles', () => {
   assert.deepEqual(
     sorted.map((e) => e.name),
     ['club', 'festival mid-run']
+  );
+});
+
+test('evening clock on a span does not float above same-day Late/blank', () => {
+  // Live BTTRFLY (id 77641): Mon–Tue, end_time 09:30 PM on Tue. After #76
+  // the unrestricted clock exception put it first under Tomorrow because
+  // Late/blank peers compare as end-of-day.
+  const tuesday = dayStart(2026, 12, 1);
+  const bttrfly = ev(
+    77641,
+    'BTTRFLY',
+    '2026-11-30T00:00:00-08:00',
+    '2026-12-01T00:00:00-08:00',
+    { end_time: '09:30 PM' }
+  );
+  const lateNight = ev(
+    50,
+    'same-day Late',
+    localIso(2026, 12, 1, 22),
+    null,
+    { end_time: 'Late', late: true }
+  );
+  const blank = ev(51, 'same-day blank', localIso(2026, 12, 1, 21), null);
+
+  assert.equal(isMultiDaySpanEvent(bttrfly), true);
+  const clock = clockEndOnDayMs(bttrfly, tuesday);
+  assert.ok(clock != null);
+  assert.equal(isMiddayClockEndMs(clock as number), false);
+
+  const sorted = sortDayListEvents([bttrfly, lateNight, blank], tuesday);
+  assert.deepEqual(
+    sorted.map((e) => e.name),
+    ['same-day blank', 'same-day Late', 'BTTRFLY']
+  );
+});
+
+test('isMiddayClockEndMs is true before 5 PM, false at/after', () => {
+  assert.equal(
+    isMiddayClockEndMs(new Date(2026, 11, 1, 14, 0, 0, 0).getTime()),
+    true
+  );
+  assert.equal(
+    isMiddayClockEndMs(new Date(2026, 11, 1, 16, 59, 0, 0).getTime()),
+    true
+  );
+  assert.equal(
+    isMiddayClockEndMs(new Date(2026, 11, 1, 17, 0, 0, 0).getTime()),
+    false
+  );
+  assert.equal(
+    isMiddayClockEndMs(new Date(2026, 11, 1, 21, 30, 0, 0).getTime()),
+    false
   );
 });
 
