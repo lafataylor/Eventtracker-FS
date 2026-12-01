@@ -336,6 +336,7 @@ const EventsSection = ({
                     {/* 2026-11-30 LAF-114: Gmail-style swipe-left Delete on
                         phone rows; Select mode disables swipe. */}
                     <AdminSwipeDeleteRow
+                      key={`swipe_${event.id}`}
                       event={event}
                       disabled={selectionMode}
                       onDeleted={() => onEventUpdate()}
