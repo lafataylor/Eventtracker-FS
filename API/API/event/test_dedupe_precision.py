@@ -217,6 +217,11 @@ class PrecisionWideNetIntegrationTests(TestCase):
              'Club Tee Gee', 'REG2', 'TST1', 18),
             ('Mamma Ricotta Bloody Mary Brunch', 'Mamma Ricotta',
              'Hot Cakes Brunch', 'Hot Cakes', 'MAM1', 'HOT1', 20),
+            # Owner follow-up 2026-12-02 ("sooo obvious"):
+            ('OLOLO Vinyl Night', 'OLOLO', 'Sunset Music Session',
+             'Sunset Club', 'OLO1', 'SUN1', 15),
+            ('Go Mammi Pilates', 'Go Mammi', 'Gita Studio Wellness',
+             'Gita Studio', 'GOM1', 'GIT1', 19),
         ]
         base = '0123456789abcdef'
         for i, (na, va, nb, vb, pa, pb, bits) in enumerate(cases):
