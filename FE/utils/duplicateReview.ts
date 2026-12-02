@@ -131,7 +131,7 @@ const FALLBACK_ATOMIC: Record<string, DupeReasonChip> = {
   time: { id: 'time', label: 'Time/day', color: '#A78BFA' },
   flyer: { id: 'flyer', label: 'Flyer', color: '#FB7185' },
   instagram: { id: 'instagram', label: 'Instagram link', color: '#34D399' },
-  poster: { id: 'poster', label: 'Same poster', color: '#94A3B8' },
+  poster: { id: 'poster', label: 'Same account', color: '#94A3B8' },
 };
 
 /** Shared chip shell; color comes from inline style (hex from API). */
