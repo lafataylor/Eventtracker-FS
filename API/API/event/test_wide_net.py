@@ -286,12 +286,10 @@ class WideNetTests(TestCase):
         self._run()
         self.assertEqual(EventMatch.objects.count(), 0)
 
-    def test_koi_style_midband_flyers_queue_without_place_or_title(self):
-        # Owner 2026-11-28: KOI Flagship SBS flyers are "similar enough"
-        # even though titles disagree (~29, under the 40 near-flyer title
-        # floor). Mid-band Hamming (synthetic obvious crops ~10–20 bits)
-        # must queue on image alone — different rooms so same_place cannot
-        # rescue. Review only, never auto-merge.
+    def test_koi_style_midband_flyers_alone_do_not_queue(self):
+        # Owner 2026-12-02 / LAF-140 overrides 2026-11-28 mid-band shortcut:
+        # soft flyer similarity without title or lineup must not create an
+        # EventMatch (Robert Glasper vs MACHINE Club Tee Gee false 80%).
         base = '0123456789abcdef'
         a = self._ev('Kids of Immigrants', 'KOIM1', venue='Hall One',
                      address='One 1', city='LA',
@@ -301,8 +299,7 @@ class WideNetTests(TestCase):
                      image_dhash=self._flip_bits(base, 14))
         self._assert_the_old_rule_misses(a, b)
         self._run()
-        self.assertTrue(self._pending(a, b))
-        self.assertEqual(Event.objects.filter(suppressed=True).count(), 0)
+        self.assertEqual(EventMatch.objects.count(), 0)
 
     def test_the_same_flyer_a_week_apart_is_not_flagged(self):
         # Same image on another day is a series, not a duplicate.
@@ -321,11 +318,10 @@ class WideNetTests(TestCase):
             value ^= (1 << i)
         return f'{value:016x}'
 
-    def test_jazz_night_near_frames_at_one_room_are_queued(self):
-        # Owner fixture similar-jazz-night-pair.png: story frames of one Monday
-        # jazz night, measured Hamming ~34. Same room, caption titles disagree
-        # — must reach EventMatch; must NOT auto-merge on place alone (WeGood
-        # template cousins sit in the same Hamming band).
+    def test_jazz_night_near_frames_place_alone_do_not_queue(self):
+        # Owner fixture similar-jazz-night-pair.png (~34 bits). Same room is
+        # supporting only (2026-12-02): without title or lineup overlap the
+        # near-flyer band must not create EventMatch.
         base = '0123456789abcdef'
         a = self._ev('Jazz Nights', 'JAZZ1', venue='Zulua',
                      address='Calle 10', city='CDMX',
@@ -335,8 +331,7 @@ class WideNetTests(TestCase):
                      image_dhash=self._flip_bits(base, 34))
         self._assert_the_old_rule_misses(a, b)
         self._run()
-        self.assertTrue(self._pending(a, b))
-        self.assertEqual(Event.objects.filter(suppressed=True).count(), 0)
+        self.assertEqual(EventMatch.objects.count(), 0)
 
     def test_jazz_night_near_frames_with_similar_slogans_can_merge(self):
         # Same fixture, but titles keep the long similar overlays — safe to
@@ -351,11 +346,10 @@ class WideNetTests(TestCase):
         self._run()
         self.assertEqual(len(self._visible(a, b)), 1)
 
-    def test_wegood_template_cousins_queue_but_do_not_auto_merge(self):
-        # Owner fixture similar-wegood-pair.png: same brand layout, different
-        # photo/slogan, measured Hamming ~28. Owner wants them caught for
-        # review, not silently kept separate — and not auto-merged when the
-        # slogans clearly name different creatives.
+    def test_wegood_template_cousins_without_title_overlap_do_not_queue(self):
+        # Owner fixture similar-wegood-pair.png (~28 bits). Different slogans
+        # and no shared lineup: mid/near flyer + same place is not enough
+        # after 2026-12-02 (precision over recall / LAF-140).
         base = '0123456789abcdef'
         a = self._ev('Care without a cover charge', 'WG1',
                      venue='The Walkgood Yard', address='Yard 12', city='LA',
@@ -365,8 +359,7 @@ class WideNetTests(TestCase):
                      image_dhash=self._flip_bits(base, 28))
         self._assert_the_old_rule_misses(a, b)
         self._run()
-        self.assertTrue(self._pending(a, b))
-        self.assertEqual(Event.objects.filter(suppressed=True).count(), 0)
+        self.assertEqual(EventMatch.objects.count(), 0)
 
     def test_koi_flagship_untimed_brand_night_is_not_queued_without_primary(self):
         # Owner 2026-12-02 overrides 2026-11-28 place+day queue: Kids of
@@ -380,10 +373,10 @@ class WideNetTests(TestCase):
         self._run()
         self.assertEqual(EventMatch.objects.count(), 0)
 
-    def test_near_hash_without_title_or_place_is_not_a_match(self):
+    def test_near_hash_without_title_or_lineup_is_not_a_match(self):
         # Random 64-bit dhashes centre near 32 bits. Raising the bit bar
-        # alone would flag unrelated dark club photos — require a second
-        # signal (title overlap or same place).
+        # alone would flag unrelated dark club photos — require title or
+        # lineup support (place alone is not enough).
         base = '0123456789abcdef'
         a = self._ev('Alpha Night', 'RND1', venue='Club Uno',
                      address='One 1', city='Berlin',
@@ -393,6 +386,32 @@ class WideNetTests(TestCase):
                      image_dhash=self._flip_bits(base, 32))
         self._run()
         self.assertEqual(EventMatch.objects.count(), 0)
+
+    def test_midband_flyer_with_soft_title_overlap_does_not_queue(self):
+        # Soft slogan overlap (~44 token_set, old NEAR_FLYER_TITLE_SIM)
+        # is not distinctive primary — mid flyer must not rescue it.
+        base = '0123456789abcdef'
+        a = self._ev('Care without a cover charge', 'MJ1', venue='Hall One',
+                     address='One 1', city='LA', image_dhash=base)
+        b = self._ev('Room to breathe at the yard', 'MJ2', venue='Hall Two',
+                     address='Two 2', city='LA',
+                     image_dhash=self._flip_bits(base, 14))
+        self._assert_the_old_rule_misses(a, b)
+        self._run()
+        self.assertEqual(EventMatch.objects.count(), 0)
+
+    def test_midband_flyer_with_distinctive_titles_still_queues(self):
+        # Mid Hamming + real title primary still reaches review (across
+        # rooms so place cannot carry the pair alone).
+        base = '0123456789abcdef'
+        a = self._ev('Live jazz every monday night', 'MJ3', venue='Hall One',
+                     address='One 1', city='LA', image_dhash=base)
+        b = self._ev('Live jazz every monday night', 'MJ4', venue='Hall Two',
+                     address='Two 2', city='LA',
+                     image_dhash=self._flip_bits(base, 14))
+        self._run()
+        self.assertTrue(self._pending(a, b))
+        self.assertEqual(Event.objects.filter(suppressed=True).count(), 0)
 
     def test_airliner_bar_vs_the_airliner_reflections_is_caught(self):
         # Owner 2026-11-28: REFLECTIONS vs REFLECTIONS NIGHT OF DANCE with

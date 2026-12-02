@@ -114,6 +114,8 @@ class PairReasonTests(TestCase):
         self.assertEqual(pair_reason('fuzzy', sa, sb), 'fuzzy')
 
     def test_same_flyer_is_flyer_chip(self):
+        # MATCH-band same artwork, unrelated titles/rooms: Flyer alone is
+        # the sole scoring basis — chips must not invent Title/Place.
         dhash = '0123456789abcdef'
         a = self._ev('Alpha Night', 'POSTA', venue='Room A', image_dhash=dhash)
         b = self._ev('Beta Party', 'POSTB', venue='Room B', address='Other 9',
@@ -123,12 +125,30 @@ class PairReasonTests(TestCase):
         self.assertEqual([c['id'] for c in chips], ['flyer'])
         self.assertEqual(chips[0]['color'], '#FB7185')
 
-    def test_fused_across_adjacent_days_is_title_chip(self):
-        a = self._ev('Sunset Rave', 'POSTA', venue='Foro', day=self.day)
-        b = self._ev('Sunset Rave', 'POSTB', venue='Foro',
+    def test_similar_flyer_with_title_primary_shows_flyer_and_title(self):
+        # Mid-band + token_set-primary titles (sort under same_title bar) so
+        # the reason is similar_flyer. Chips must show Flyer and Title —
+        # owner 2026-12-02: do not hide title behind a lone Flyer chip.
+        base = '0123456789abcdef'
+        flipped = format(int(base, 16) ^ 0x3FFF, '016x')  # 14 bits
+        a = self._ev('Sunset Rave', 'POSTA',
+                     venue='Hall One', address='One 1', image_dhash=base)
+        b = self._ev('Sunset Rave Night Party Special', 'POSTB',
+                     venue='Hall Two', address='Two 2', image_dhash=flipped)
+        sa, sb = self._sigs(a, b)
+        code, chips = pair_reason_chips('fuzzy', sa, sb)
+        self.assertEqual(code, 'similar_flyer')
+        self.assertEqual([c['id'] for c in chips], ['flyer', 'title'])
+
+    def test_fused_across_adjacent_days_shows_title_and_place(self):
+        # Same room + title on adjacent days: fused path. Place also holds,
+        # so chips must not hide it behind Title alone.
+        a = self._ev('Sunset Rave', 'POSTA', venue='Foro', address='Main 1',
+                     day=self.day)
+        b = self._ev('Sunset Rave', 'POSTB', venue='Foro', address='Main 1',
                      day=self.day + timedelta(days=1))
         sa, sb = self._sigs(a, b)
         self.assertIsNone(wide_net_reason(sa, sb))
         self.assertEqual(pair_reason('fuzzy', sa, sb), 'fused')
         _code, chips = pair_reason_chips('fuzzy', sa, sb)
-        self.assertEqual([c['id'] for c in chips], ['title'])
+        self.assertEqual([c['id'] for c in chips], ['title', 'place'])
