@@ -57,18 +57,23 @@ class PairReasonTests(TestCase):
         self.assertEqual(ATOMIC_CHIPS['poster']['label'], 'Same account')
 
     def test_twelve_combo_codes_expand_to_atomics(self):
-        # 9 wide-net + exact_link + fused + venue_anchor.
+        # Live reasons + legacy weak-only codes kept for stale pending rows.
         live = {
-            'same_title_same_place', 'same_title', 'same_place_untitled',
-            'same_place_same_time', 'same_place_near_title',
-            'same_place_similar_title', 'same_flyer', 'similar_flyer',
-            'same_place_day', 'exact_link', 'fused', 'venue_anchor',
+            'same_title_same_place', 'same_title', 'same_artists_same_place',
+            'same_place_near_title', 'same_place_similar_title',
+            'same_flyer', 'similar_flyer', 'exact_link', 'fused',
         }
-        self.assertEqual(len(live), 12)
+        legacy = {
+            'same_place_untitled', 'same_place_same_time', 'same_place_day',
+            'venue_anchor',
+        }
         self.assertTrue(live.issubset(REASON_TO_CHIPS))
+        self.assertTrue(legacy.issubset(REASON_TO_CHIPS))
         # Combo example: title + place, not one mashed label.
         self.assertEqual(
             REASON_TO_CHIPS['same_title_same_place'], ('title', 'place'))
+        self.assertEqual(
+            REASON_TO_CHIPS['same_artists_same_place'], ('title', 'place'))
         self.assertEqual(
             REASON_TO_CHIPS['venue_anchor'], ('poster', 'place', 'time'))
 
@@ -90,13 +95,23 @@ class PairReasonTests(TestCase):
         _code, chips = pair_reason_chips('fuzzy', sa, sb)
         self.assertEqual([c['id'] for c in chips], ['title'])
 
-    def test_venue_anchor_shows_poster_place_and_time(self):
+    def test_matching_artists_at_one_place_show_title_and_place(self):
+        # Lineup primary uses the Title chip (bill identity); place supports.
+        a = self._ev(None, 'POSTA', venue='Bazaar', address='Tonala 308 Roma',
+                     artist='Diplo, Four Tet')
+        b = self._ev(None, 'POSTB', venue='Bazaar', address='Tonala 308 Roma Sur',
+                     artist='Four Tet, Diplo')
+        sa, sb = self._sigs(a, b)
+        self.assertEqual(pair_reason('fuzzy', sa, sb), 'same_artists_same_place')
+        _code, chips = pair_reason_chips('fuzzy', sa, sb)
+        self.assertEqual([c['id'] for c in chips], ['title', 'place'])
+
+    def test_bare_venue_anchor_without_primary_is_not_emitted(self):
         a = self._ev(None, 'POSTA', venue='Bazaar', address='Tonala 308 Roma')
         b = self._ev(None, 'POSTB', venue='Bazaar', address='Tonala 308 Roma Sur')
         sa, sb = self._sigs(a, b)
-        self.assertEqual(pair_reason('fuzzy', sa, sb), 'venue_anchor')
-        _code, chips = pair_reason_chips('fuzzy', sa, sb)
-        self.assertEqual([c['id'] for c in chips], ['poster', 'place', 'time'])
+        self.assertIsNone(wide_net_reason(sa, sb))
+        self.assertEqual(pair_reason('fuzzy', sa, sb), 'fuzzy')
 
     def test_same_flyer_is_flyer_chip(self):
         dhash = '0123456789abcdef'

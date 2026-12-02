@@ -75,23 +75,22 @@ class WideNetTests(TestCase):
         self.assertTrue(self._pending(a, b))
         self.assertEqual(Event.objects.filter(suppressed=True).count(), 0)
 
-    def test_same_place_same_day_with_an_untitled_side_is_flagged(self):
+    def test_same_place_same_day_with_matching_lineups_is_flagged(self):
+        # Owner 2026-12-02: place alone is not enough; matching artist
+        # lineups are primary evidence.
         a = self._ev(None, 'POSTA', venue='Savaya', artist='Diplo')
-        b = self._ev('Diplo at Savaya', 'POSTB', venue='Savaya Bali')
+        b = self._ev(None, 'POSTB', venue='Savaya Bali', artist='Diplo')
         self._run()
         self.assertTrue(self._pending(a, b))
 
-    def test_same_place_same_day_same_start_time_is_auto_merged(self):
-        # Owner 2026-09-22: four Tonalá 308 bazaar cards and three Poppy
-        # Lounge workshop cards — different titles, same place, same clock
-        # time. Flag-only left them on the public feed.
+    def test_same_place_same_day_same_start_time_without_primary_is_left_alone(self):
+        # Owner 2026-12-02: place + clock are supporting only. Unrelated
+        # titles at one room with the same start time must not merge.
         a = self._ev('This Week', 'POSTA', venue='High Fidelity Sound Bar', start_time='07:00 PM')
         b = self._ev('Menu at High Fidelity', 'POSTB', venue='High Fidelity Sound Bar', start_time='07:00 PM')
         self._run()
-        a.refresh_from_db(); b.refresh_from_db()
-        hidden = [e for e in (a, b) if e.suppressed]
-        self.assertEqual(len(hidden), 1)
-        self.assertEqual(EventMatch.objects.filter(status='confirmed').count(), 1)
+        self.assertEqual(Event.objects.filter(suppressed=True).count(), 0)
+        self.assertEqual(EventMatch.objects.count(), 0)
 
     def test_two_different_shows_at_one_venue_are_left_alone(self):
         a = self._ev('Indietanzbar', 'POSTA', venue='Bohnengold', start_time='11:00 PM')
@@ -155,19 +154,23 @@ class WideNetTests(TestCase):
         return alive
 
     def test_poppy_lounge_workshop_cluster_auto_merges(self):
-        # Owner screenshot 2026-09-22: three cards, one 6pm workshop.
+        # Leftover titles agree on "workshop" for the first two; the third
+        # card needs the same distinctive title (place+clock alone is not
+        # primary — owner 2026-12-02).
         a = self._ev('Paint & Sound Workshop', 'POP1', venue='Poppy Lounge',
                      start_time='6:00 PM')
         b = self._ev('Workshop at Poppy Wellness Lounge', 'POP2',
                      venue='Poppy Wellness Lounge', start_time='6:00 PM')
-        c = self._ev('poppywellnesslounge', 'POP3', venue='Poppy Wellness Lounge',
+        c = self._ev('Paint Sound Workshop', 'POP3', venue='Poppy Wellness Lounge',
                      start_time='6:00 PM')
         self._run()
         self.assertEqual(len(self._visible(a, b, c)), 1)
 
-    def test_tonala_vintage_bazaar_cluster_auto_merges(self):
-        # Owner screenshot 2026-09-22: four differently titled posts of one
-        # market at Tonalá 308, same weekend, same 11am start.
+    def test_tonala_vintage_bazaar_needs_primary_not_place_and_clock(self):
+        # Owner 2026-12-02: four differently titled promos at Tonalá 308
+        # with the same 11am start. Place+clock alone must not collapse
+        # unrelated titles; "Adiós clóset" stays separate from soft
+        # leftover-title cousins among the vintage cards.
         rows = [
             self._ev('Las joyitas de Otoño Vintage Market', 'BAZ1',
                      venue=None, address='Tonalá 308', start_time='11:00 AM'),
@@ -179,7 +182,9 @@ class WideNetTests(TestCase):
                      venue=None, address='Tonalá 308 Roma Sur', start_time='11:00 AM'),
         ]
         self._run()
-        self.assertEqual(len(self._visible(*rows)), 1)
+        visible = self._visible(*rows)
+        self.assertGreaterEqual(len(visible), 2)
+        self.assertIn(rows[3], visible)
 
     def test_alex_isley_ocr_typo_at_the_same_club_auto_merges(self):
         # Owner screenshot 2026-09-22: "Alexis Ley" vs "Alex Isley at Blue
@@ -257,10 +262,12 @@ class WideNetTests(TestCase):
 
     def test_near_identical_flyer_hashes_still_flag(self):
         # 3 bits: JPEG recompress / resize stay inside 6 (test_imagehash).
+        # Patterned base — all-zero dhashes are treated as blank/unusable.
+        base = '0123456789abcdef'
         a = self._ev('Alpha Night', 'NEAR1', venue='Club Uno',
-                     image_dhash='0000000000000000')
+                     image_dhash=base)
         b = self._ev('Beta Party', 'NEAR2', venue='Club Dos',
-                     address='Juárez 70', image_dhash='0000000000000007')
+                     address='Juárez 70', image_dhash=self._flip_bits(base, 3))
         self._assert_the_old_rule_misses(a, b)
         self._run()
         self.assertTrue(self._pending(a, b))
@@ -270,7 +277,7 @@ class WideNetTests(TestCase):
         # second signal, still inside DHASH_NEAR_BITS (34). Titles and rooms
         # disagree → still no match. Do not raise the 34-bit bar alone
         # (random 64-bit dhashes centre near 32).
-        base = '0000000000000000'
+        base = '0123456789abcdef'
         a = self._ev('Alpha Night', 'FAR1', venue='Club Uno',
                      image_dhash=base)
         b = self._ev('Beta Party', 'FAR2', venue='Club Dos',
@@ -283,9 +290,9 @@ class WideNetTests(TestCase):
         # Owner 2026-11-28: KOI Flagship SBS flyers are "similar enough"
         # even though titles disagree (~29, under the 40 near-flyer title
         # floor). Mid-band Hamming (synthetic obvious crops ~10–20 bits)
-        # must queue on image alone — different rooms so same_place and
-        # same_place_day cannot rescue. Review only, never auto-merge.
-        base = '0000000000000000'
+        # must queue on image alone — different rooms so same_place cannot
+        # rescue. Review only, never auto-merge.
+        base = '0123456789abcdef'
         a = self._ev('Kids of Immigrants', 'KOIM1', venue='Hall One',
                      address='One 1', city='LA',
                      image_dhash=base)
@@ -319,7 +326,7 @@ class WideNetTests(TestCase):
         # jazz night, measured Hamming ~34. Same room, caption titles disagree
         # — must reach EventMatch; must NOT auto-merge on place alone (WeGood
         # template cousins sit in the same Hamming band).
-        base = '0000000000000000'
+        base = '0123456789abcdef'
         a = self._ev('Jazz Nights', 'JAZZ1', venue='Zulua',
                      address='Calle 10', city='CDMX',
                      image_dhash=base)
@@ -334,7 +341,7 @@ class WideNetTests(TestCase):
     def test_jazz_night_near_frames_with_similar_slogans_can_merge(self):
         # Same fixture, but titles keep the long similar overlays — safe to
         # merge when place + times agree (same_room path over FUZZY_THRESHOLD).
-        base = '0000000000000000'
+        base = '0123456789abcdef'
         a = self._ev('Live jazz every monday btw at Zulua', 'JAZZ1',
                      venue='Zulua', address='Calle 10', city='CDMX',
                      image_dhash=base)
@@ -349,7 +356,7 @@ class WideNetTests(TestCase):
         # photo/slogan, measured Hamming ~28. Owner wants them caught for
         # review, not silently kept separate — and not auto-merged when the
         # slogans clearly name different creatives.
-        base = 'ffffffffffffffff'
+        base = '0123456789abcdef'
         a = self._ev('Care without a cover charge', 'WG1',
                      venue='The Walkgood Yard', address='Yard 12', city='LA',
                      image_dhash=base)
@@ -360,6 +367,18 @@ class WideNetTests(TestCase):
         self._run()
         self.assertTrue(self._pending(a, b))
         self.assertEqual(Event.objects.filter(suppressed=True).count(), 0)
+
+    def test_koi_flagship_untimed_brand_night_is_not_queued_without_primary(self):
+        # Owner 2026-12-02 overrides 2026-11-28 place+day queue: Kids of
+        # Immigrants vs Small Business Saturday at KOI Flagship with
+        # different flyers and no lineup overlap is not a candidate.
+        a = self._ev('Kids of Immigrants', 'KOI1', venue='KOI Flagship',
+                     address='1201 S Broadway', city='Los Angeles')
+        b = self._ev('Small Business Saturday', 'KOI2', venue='KOI Flagship',
+                     address='1201 S Broadway', city='Los Angeles')
+        self._assert_the_old_rule_misses(a, b)
+        self._run()
+        self.assertEqual(EventMatch.objects.count(), 0)
 
     def test_near_hash_without_title_or_place_is_not_a_match(self):
         # Random 64-bit dhashes centre near 32 bits. Raising the bit bar
@@ -377,21 +396,18 @@ class WideNetTests(TestCase):
 
     def test_airliner_bar_vs_the_airliner_reflections_is_caught(self):
         # Owner 2026-11-28: REFLECTIONS vs REFLECTIONS NIGHT OF DANCE with
-        # venue spelling "Airliner Bar" / "The Airliner". Raw name similarity
-        # is 80, under the 90 place bar. Addresses intentionally carry NO
-        # house number — the street-number backup must not rescue the pair;
-        # only article-stripped name matching should. Disagreeing artists
-        # drag fused score under 82, but once place matches the leftover
-        # titles ("reflections" / "reflections night of dance", sort ~59)
-        # clear same_place_similar_title and auto-merge with blank times —
-        # same path as other same-room leftover matches.
+        # venue spelling "Airliner Bar" / "The Airliner". Article-stripped
+        # place match + leftover titles clear same_place_similar_title.
+        # Disagreeing artists (owner 2026-12-02) block auto-merge — queue
+        # for review instead of hiding one bill behind the other.
         a = self._ev('REFLECTIONS', 'REF1', venue='Airliner Bar',
                      artist='A', city='Los Angeles')
         b = self._ev('REFLECTIONS NIGHT OF DANCE', 'REF2', venue='The Airliner',
                      artist='B', city='Los Angeles')
         self._assert_the_old_rule_misses(a, b)
         self._run()
-        self.assertEqual(len(self._visible(a, b)), 1)
+        self.assertTrue(self._pending(a, b))
+        self.assertEqual(Event.objects.filter(suppressed=True).count(), 0)
 
     def test_echoplex_is_not_the_echo(self):
         # Guard: do NOT lower WIDE_PLACE_NAME_SIM to 80. Raw "The Echoplex"
@@ -403,18 +419,3 @@ class WideNetTests(TestCase):
                      city='Los Angeles')
         self._run()
         self.assertEqual(EventMatch.objects.count(), 0)
-
-    def test_koi_flagship_untimed_brand_night_is_queued_not_merged(self):
-        # Owner 2026-11-28: Kids of Immigrants vs Small Business Saturday at
-        # KOI Flagship, same day, different flyers, no clock times. Titles
-        # score ~29 so fused and leftover-title paths miss. Same place +
-        # same day + aligned (blank) times must QUEUE; never auto-merge —
-        # real double-bills at one room with blank times need a human.
-        a = self._ev('Kids of Immigrants', 'KOI1', venue='KOI Flagship',
-                     address='1201 S Broadway', city='Los Angeles')
-        b = self._ev('Small Business Saturday', 'KOI2', venue='KOI Flagship',
-                     address='1201 S Broadway', city='Los Angeles')
-        self._assert_the_old_rule_misses(a, b)
-        self._run()
-        self.assertTrue(self._pending(a, b))
-        self.assertEqual(Event.objects.filter(suppressed=True).count(), 0)

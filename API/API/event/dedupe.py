@@ -296,10 +296,12 @@ def score_pair(a, b):
       - different known cities (or known×unknown without same place) -> 0
       - both dates present and more than 1 day apart -> 0 (nightlife ±1 day)
       - titles present but dissimilar                -> 0 (no venue-only matches)
-      - a title missing on either side               -> 0, UNLESS
-        venue_anchor_applies(); such a pair scores below the auto-merge bar so
-        it is QUEUED, and only detect_duplicates may promote an unambiguous
-        one to a merge.
+      - a title missing on either side               -> 0, UNLESS primary
+        evidence holds: matching lineups at one place, or a usable same /
+        similar flyer (optionally with the old venue-anchor shape). Account
+        + place + date alone no longer scores (owner 2026-12-02).
+      - both lineups present but clearly different   -> score cut hard so
+        supporting venue/time cannot carry the pair over FUZZY_THRESHOLD.
     """
     if not cities_compatible(a, b):
         return 0.0
@@ -307,7 +309,16 @@ def score_pair(a, b):
         return 0.0
 
     if not (a['name'] and b['name']):
-        return VENUE_ANCHOR_SCORE if venue_anchor_applies(a, b) else 0.0
+        flyer_ok = same_flyer(a, b) or similar_flyer(a, b)
+        # Place corroboration: same_place, or the stricter untitled anchor
+        # shape (same account + exact day + house number). Address spellings
+        # often sit between WIDE_PLACE_ADDRESS_SIM (85) and VENUE_ANCHOR_SIM
+        # (80), so requiring same_place alone missed true lineup twins.
+        place_ok = same_place(a, b) or venue_anchor_applies(a, b)
+        artists_ok = matching_artists(a, b) and place_ok
+        if artists_ok or flyer_ok:
+            return VENUE_ANCHOR_SCORE
+        return 0.0
     title_sim = fuzz.token_set_ratio(a['name'], b['name'])
     if title_sim < MIN_TITLE_SIM:
         return 0.0
@@ -317,7 +328,15 @@ def score_pair(a, b):
         if a[key] and b[key]:
             weighted += fuzz.token_set_ratio(a[key], b[key]) * WEIGHTS[key]
             total += WEIGHTS[key]
-    return weighted / total if total else 0.0
+    if not total:
+        return 0.0
+    score = weighted / total
+    # Conflicting lineups cut hard (owner 2026-12-02). Missing artist on
+    # either side stays neutral — only positive disagreement penalises.
+    aa, bb = a.get('artist') or '', b.get('artist') or ''
+    if aa and bb and fuzz.token_set_ratio(aa, bb) < DISTINCT_ARTIST_SIM:
+        score *= 0.7
+    return score
 
 
 def same_post_is_redundant(a, b):
@@ -434,16 +453,34 @@ NEAR_FLYER_TITLE_SIM = 40.0
 # that reuse one brand template. Similar titles still get WIDE_NET_SCORE
 # and may merge when place + times agree.
 SIMILAR_FLYER_REVIEW_SCORE = 80.0
-# same_place_day (KOI-style untimed brand nights) uses the same under-82
-# review score for the same reason: place + blank times is not enough to
-# hide a card unattended.
+# same_place_day used to queue KOI-style untimed brand nights on place+day
+# alone (80). Owner 2026-12-02: place/time are supporting only — that path
+# is gone. Constant kept so older notes/tests naming the score still import.
 SAME_PLACE_DAY_REVIEW_SCORE = 80.0
+
+
+def usable_dhash(value):
+    """True when a stored dhash can be used for flyer similarity.
+
+    Empty / wrong-length / non-hex are unusable. Solid blank or black
+    flyers collapse to all-0 (or all-1) because every neighbour compare
+    ties or always tips the same way — owner 2026-12-02: ignore those
+    rather than treating two missing artworks as a match.
+    """
+    h = (value or '').lower()
+    if len(h) != 16:
+        return False
+    try:
+        n = bin(int(h, 16)).count('1')
+    except ValueError:
+        return False
+    return 2 <= n <= 62
 
 
 def _flyer_hamming(a, b):
     """Hamming distance between two signatures' dhashes, or None if unusable."""
     ha, hb = a.get('image_dhash') or '', b.get('image_dhash') or ''
-    if len(ha) != 16 or len(hb) != 16:
+    if not usable_dhash(ha) or not usable_dhash(hb):
         return None
     try:
         return hamming(ha, hb)
@@ -452,10 +489,10 @@ def _flyer_hamming(a, b):
 
 
 def same_flyer(a, b):
-    """True when both signatures carry a dhash and they are within 6 bits.
+    """True when both signatures carry a usable dhash within 6 bits.
 
-    Checked last in the wide net so same-place-same-time auto-merge still
-    wins when the artwork agrees too. A blank hash is not a match.
+    Checked last in the wide net so same-room title merges still win when
+    the artwork agrees too. Blank / solid hashes are not a match.
     """
     d = _flyer_hamming(a, b)
     return d is not None and d <= DHASH_MATCH_BITS
@@ -482,6 +519,45 @@ def similar_flyer(a, b):
         if fuzz.token_set_ratio(a['name'], b['name']) >= NEAR_FLYER_TITLE_SIM:
             return True
     return same_place(a, b)
+
+
+def matching_artists(a, b):
+    """True when both sides name a lineup and the bills agree.
+
+    Primary evidence (owner 2026-12-02). Uses the same bar as
+    DISTINCT_ARTIST_SIM so a reordered bill still matches and two
+    different acts on one programme post still do not.
+    """
+    aa, bb = a.get('artist') or '', b.get('artist') or ''
+    if not (aa and bb):
+        return False
+    return fuzz.token_set_ratio(aa, bb) >= DISTINCT_ARTIST_SIM
+
+
+def distinctive_titles(a, b):
+    """True when both sides have titles alike enough to be primary evidence."""
+    na, nb = a.get('name') or '', b.get('name') or ''
+    if not (na and nb):
+        return False
+    if fuzz.token_set_ratio(na, nb) >= MIN_TITLE_SIM:
+        return True
+    return fuzz.token_sort_ratio(na, nb) >= WIDE_TITLE_SIM
+
+
+def primary_signals(a, b):
+    """Which primary evidence kinds hold for this pair.
+
+    Owner 2026-12-02: similar flyers, distinctive titles, matching artist
+    lineups. Venue / time / account / genre never appear here.
+    """
+    out = set()
+    if distinctive_titles(a, b):
+        out.add('title')
+    if matching_artists(a, b):
+        out.add('artists')
+    if same_flyer(a, b) or similar_flyer(a, b):
+        out.add('flyer')
+    return frozenset(out)
 
 
 def venue_name_for_place(name):
@@ -525,9 +601,10 @@ def _times_aligned(a, b):
 def wide_net_reason(a, b):
     """Why a pair the fused score missed should still be a candidate, or None.
 
-    Same LOCAL day only. Some reasons auto-merge (see wide_net_merge_score);
-    same_title at two different rooms, and two shows at one room with
-    different clock times, only ever flag.
+    Same LOCAL day only. Primary evidence is required (owner 2026-12-02):
+    distinctive titles, matching lineups, or similar/same flyer. Place and
+    clock time only corroborate — they never qualify alone. Some reasons
+    auto-merge (see wide_net_merge_score); same_title at two rooms only flags.
     """
     if not cities_compatible(a, b):
         return None
@@ -536,6 +613,8 @@ def wide_net_reason(a, b):
     titled = bool(a['name'] and b['name'])
     title_sim = fuzz.token_sort_ratio(a['name'], b['name']) if titled else 0.0
     place = same_place(a, b)
+    if matching_artists(a, b) and (place or venue_anchor_applies(a, b)):
+        return 'same_artists_same_place'
     if titled and title_sim >= WIDE_TITLE_SIM:
         # Same-looking title at one room, times not in conflict: one event
         # posted twice. Same title at TWO rooms stays 'same_title' (Happy
@@ -543,15 +622,11 @@ def wide_net_reason(a, b):
         if place and _times_aligned(a, b):
             return 'same_title_same_place'
         return 'same_title'
-    if place:
-        if not titled:
-            return 'same_place_untitled'
-        if a.get('start_time') and a.get('start_time') == b.get('start_time'):
-            return 'same_place_same_time'
+    if place and titled:
         # At one place the place's own name is not evidence: "Indietanzbar
         # at Bohnengold" and "Booze Night at Bohnengold" matched only on
         # "at Bohnengold" (rehearsal on production data, 2026-09-18). What
-        # is left of the titles has to agree.
+        # is left of the titles has to agree — that leftover IS primary.
         leftover_a = _without_venue_words(a['name'], a, b)
         leftover_b = _without_venue_words(b['name'], a, b)
         if leftover_a and leftover_b:
@@ -565,17 +640,9 @@ def wide_net_reason(a, b):
         return 'same_flyer'
     if similar_flyer(a, b):
         return 'similar_flyer'
-    # Owner 2026-11-28: KOI Flagship — Kids of Immigrants vs Small
-    # Business Saturday, same room and day, different flyers, both
-    # untimed. Titles score ~29 so leftover bars above never fire.
-    # Checked AFTER flyer matches so same artwork at one room still
-    # takes the same_flyer path (score 85 → same-room auto-merge keeps
-    # the fuller card). The 201 measured double-bills at one venue had
-    # DIFFERENT clock times and stay out via _times_aligned. Review
-    # only at SAME_PLACE_DAY_REVIEW_SCORE (80, under the 82 same-room
-    # merge bar) — never hide unattended.
-    if (place and titled and _times_aligned(a, b)):
-        return 'same_place_day'
+    # same_place_day / same_place_untitled / same_place_same_time without
+    # title or lineup agreement removed 2026-12-02: multiple weak signals
+    # alone never qualify.
     return None
 
 
@@ -584,17 +651,18 @@ def wide_net_merge_score(reason, a, b):
 
     same_place_similar_title only merges when times are not in conflict
     (Dekmantel 4pm vs 5pm at Potato Head must stay on the review page).
-    Untitled same-place pairs stay review-only: an untitled row is the
-    one we know least about. similar_flyer never clears the merge bar by
-    score alone — place-only near-hashes use a review score under 82.
-    same_place_day is review-only on purpose (KOI-style brand nights with
-    unrelated titles need a human, not a silent hide).
+    Place+clock alone never merges (removed 2026-12-02). similar_flyer
+    never clears the merge bar by score alone. Conflicting lineups also
+    block auto-merge even when titles agree.
     """
-    if reason in ('same_place_same_time', 'same_place_near_title',
-                  'same_title_same_place'):
+    if a.get('artist') and b.get('artist') and not matching_artists(a, b):
+        return None
+    if reason in ('same_place_near_title', 'same_title_same_place'):
         return WIDE_MERGE_SCORE
     if reason == 'same_place_similar_title' and _times_aligned(a, b):
         return WIDE_MERGE_SCORE
+    # same_artists_same_place: primary lineup + place, but often untitled —
+    # queue for review (flag score), never silent hide.
     return None
 
 
@@ -605,8 +673,10 @@ def wide_net_flag_score(reason, a, b):
                 and fuzz.token_set_ratio(a['name'], b['name']) >= MIN_TITLE_SIM):
             return WIDE_NET_SCORE
         return SIMILAR_FLYER_REVIEW_SCORE
-    if reason == 'same_place_day':
-        return SAME_PLACE_DAY_REVIEW_SCORE
+    if reason == 'same_artists_same_place':
+        # Lineup primary + place support: under auto-merge when merge_score
+        # is blocked (e.g. times conflict), still a strong review signal.
+        return VENUE_ANCHOR_SCORE
     return WIDE_NET_SCORE
 
 
@@ -629,12 +699,17 @@ ATOMIC_CHIPS = {
 }
 
 # Which atomic chips each internal reason code expands to.
+# Artist-primary uses the Title chip (the bill is the distinctive name);
+# no seventh chip color without an owner pick. Legacy weak-only codes
+# (same_place_day / untitled / same_time / bare venue_anchor) stay mapped
+# for any stale pending row until refresh_pending_duplicates clears them.
 REASON_TO_CHIPS = {
     'exact_link': ('instagram',),
     'venue_anchor': ('poster', 'place', 'time'),
     'fused': ('title',),
     'same_title_same_place': ('title', 'place'),
     'same_title': ('title',),
+    'same_artists_same_place': ('title', 'place'),
     'same_place_untitled': ('place', 'time'),
     'same_place_same_time': ('place', 'time'),
     'same_place_near_title': ('title', 'place'),
@@ -651,20 +726,24 @@ def pair_reason(match_type, a, b):
     """Stable internal reason code for one EventMatch (not shown alone).
 
     Prefer the most specific cause. exact_link / phash come from the stored
-    match_type. Untitled venue-anchor is checked before the wide net so
-    "same account, place & date" is not flattened to same_place_untitled.
-    Wide-net codes beat a bare fused score when both apply.
+    match_type. Wide-net (incl. lineup-at-place) beats a bare fused score.
+    Bare venue_anchor (account+place+date, no primary) is no longer emitted.
     """
     if match_type == 'exact_link':
         return 'exact_link'
     if match_type == 'phash':
         return 'phash'
-    if venue_anchor_applies(a, b):
-        return 'venue_anchor'
     wide = wide_net_reason(a, b)
     if wide:
         return wide
     if score_pair(a, b) >= FUZZY_THRESHOLD:
+        # Untitled primary path lands here when wide_net's local-day gate
+        # does not (adjacent UTC dates) — still title/artists/flyer chips.
+        if not (a.get('name') and b.get('name')):
+            if matching_artists(a, b) and same_place(a, b):
+                return 'same_artists_same_place'
+            if same_flyer(a, b) or similar_flyer(a, b):
+                return 'same_flyer' if same_flyer(a, b) else 'similar_flyer'
         return 'fused'
     return 'fuzzy'
 

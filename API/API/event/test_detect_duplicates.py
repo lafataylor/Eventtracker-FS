@@ -534,34 +534,43 @@ class FuzzyAutoMergeTests(TestCase):
         self.assertEqual(m.status, 'confirmed')
 
     def test_mid_band_pair_is_queued_not_merged(self):
-        from event.dedupe import event_signature, score_pair
+        # Conflicting lineups cut fused below 82 (owner 2026-12-02); the
+        # same distinctive title still queues via the wide net, never merges.
+        from event.dedupe import FUZZY_THRESHOLD, event_signature, score_pair
         a = self._ev('Taco Tuesday Fiesta', 3, 'POSTA',
                      artist='Sonido Gallo')
         b = self._ev('Taco Tuesday Fiesta', 3, 'POSTB',
                      artist='Sonido Martines')
-        # guard: the fixture really sits in the review band
         s = score_pair(event_signature(a), event_signature(b))
-        self.assertTrue(82 <= s < 95, f'fixture score {s} left the band')
+        self.assertLess(s, FUZZY_THRESHOLD, f'fixture score {s} should be cut')
         self._run()
         a.refresh_from_db(); b.refresh_from_db()
         self.assertFalse(a.suppressed or b.suppressed)
         self.assertEqual(EventMatch.objects.filter(status='pending').count(), 1)
 
-    def test_mid_band_same_place_keeps_the_flyer_with_more_text(self):
-        # Owner 2026-11-14: same room, same night, one flyer clearly says
-        # more. Presence-only scoring tied; different restaurants on one
-        # pay-what-you-can day still must queue (the next test).
-        from event.dedupe import event_signature, score_pair
+    def test_conflicting_lineups_at_one_room_queue_not_auto_merge(self):
+        # Owner 2026-12-02: same title + place with disagreeing artists must
+        # not hide one bill behind the other unattended.
         room = Venue.objects.create(name='Salón Los Ángeles',
                                     address='Lerdo 206')
-        # Same title + same room fused ~93 when the artists are not subsets
-        # of each other (token_set 67). The fuller flyer is the longer name.
         thin = self._ev('Taco Tuesday Fiesta', 3, 'POSTA',
                         artist='Sonido Gallo', venue=room)
         full = self._ev('Taco Tuesday Fiesta live band guests and more', 3,
                         'POSTB', artist='Sonido Martines', venue=room)
-        s = score_pair(event_signature(thin), event_signature(full))
-        self.assertTrue(82 <= s < 95, f'fixture score {s} left the band')
+        self._run()
+        thin.refresh_from_db(); full.refresh_from_db()
+        self.assertFalse(thin.suppressed or full.suppressed)
+        self.assertEqual(EventMatch.objects.filter(status='pending').count(), 1)
+
+    def test_mid_band_same_place_keeps_the_flyer_with_more_text(self):
+        # Owner 2026-11-14: same room, same night, agreeing lineups, one
+        # flyer clearly says more — keep the fuller card.
+        room = Venue.objects.create(name='Salón Los Ángeles',
+                                    address='Lerdo 206')
+        thin = self._ev('Taco Tuesday Fiesta', 3, 'POSTA',
+                        artist='Sonido Gallo', venue=room)
+        full = self._ev('Taco Tuesday Fiesta live band guests and more', 3,
+                        'POSTB', artist='Sonido Gallo', venue=room)
         self._run()
         thin.refresh_from_db(); full.refresh_from_db()
         self.assertTrue(thin.suppressed)
@@ -695,28 +704,32 @@ class NamelessVenueAnchorTests(TestCase):
         base.update(kw)
         return base
 
-    def test_nameless_same_account_date_and_venue_is_a_duplicate(self):
+    def test_nameless_matching_lineups_at_one_place_score(self):
+        # Owner 2026-12-02: account+place+date alone is not enough; matching
+        # lineups (or flyers) are the primary evidence.
         a = self._sig(id=1, poster=7, date=date(2026, 9, 4),
-                      venue='tonala 308 eoma sur')
+                      artist='diplo, four tet',
+                      venue_name='bazaar', venue='tonala 308 eoma sur')
         b = self._sig(id=2, poster=7, date=date(2026, 9, 4),
-                      venue='tonala 308, roma sur, mexico')
+                      artist='four tet, diplo',
+                      venue_name='bazaar', venue='tonala 308, roma sur, mexico')
         self.assertGreaterEqual(score_pair(a, b), FUZZY_THRESHOLD)
 
-    def test_anchored_pairs_stay_below_the_auto_merge_bar(self):
-        # 40% of the pairs this anchor finds were measured ambiguous on
-        # production, so they must QUEUE for review, never merge unattended.
+    def test_anchored_lineup_pairs_stay_below_the_auto_merge_bar(self):
         a = self._sig(id=1, poster=7, date=date(2026, 9, 4),
+                      artist='diplo', venue_name='bazaar',
                       venue='tonala 308 roma sur')
         b = self._sig(id=2, poster=7, date=date(2026, 9, 4),
+                      artist='diplo', venue_name='bazaar',
                       venue='tonala 308, roma sur, mexico')
         self.assertLess(score_pair(a, b), 95.0)
 
-    def test_named_beside_nameless_at_the_same_venue_matches(self):
+    def test_bare_venue_anchor_without_primary_does_not_score(self):
         a = self._sig(id=1, poster=7, date=date(2026, 9, 4), name='bazar',
                       venue='tonala 308, roma sur')
         b = self._sig(id=2, poster=7, date=date(2026, 9, 4),
                       venue='tonala 308, roma sur')
-        self.assertGreaterEqual(score_pair(a, b), FUZZY_THRESHOLD)
+        self.assertEqual(score_pair(a, b), 0.0)
 
     def test_different_accounts_do_not_anchor(self):
         # identical venue AND number: only the account gate can reject this
@@ -788,11 +801,13 @@ class NamelessVenueAnchorTests(TestCase):
 
     def test_a_stray_postcode_does_not_block_a_true_match(self):
         # numbers are compared by intersection: one side keeping the postcode
-        # must not lose the match
+        # must not lose the match. Lineups supply the required primary.
         a = self._sig(id=1, poster=7, date=date(2026, 9, 4),
-                      venue_name='renate', venue='renate, alt-stralau 70, 10245 berlin')
+                      artist='ben klock', venue_name='renate',
+                      venue='renate, alt-stralau 70, 10245 berlin')
         b = self._sig(id=2, poster=7, date=date(2026, 9, 4),
-                      venue_name='renate', venue='renate, alt-stralau 70, berlin')
+                      artist='ben klock', venue_name='renate',
+                      venue='renate, alt-stralau 70, berlin')
         self.assertGreaterEqual(score_pair(a, b), FUZZY_THRESHOLD)
 
     def test_street_numbers_filters_and_normalises(self):
@@ -823,50 +838,53 @@ class VenueAnchorKeeperTests(TestCase):
 
 
 class AnchorAmbiguityGuardTests(TestCase):
-    """One untitled row matching SEVERAL events at one venue on one night is
-    ambiguous — Zinco Jazz Club, Motolinía 20, 2025-02-01, six concerts and one
-    untitled row that anchored to every one of them, so merging it would have
-    picked a concert by id order. Only a 1:1 anchor may merge itself; the rest
-    go to the owner."""
+    """Untitled venue-anchor merges need primary evidence (owner 2026-12-02).
+    Matching lineups at one place may still queue/merge; bare account+place
+    does not. A star of distinct titled concerts stays untouched."""
 
-    def _row(self, name, day, addr='motolinia 20, centro', poster=None):
+    def _row(self, name, day, addr='motolinia 20, centro', poster=None,
+             artist=None, image_dhash=None):
         return Event.objects.create(
             name=name, start_date=timezone.now() + timedelta(days=day),
-            poster=poster, venue=Venue.objects.create(address=addr),
+            poster=poster, artist=artist, image_dhash=image_dhash,
+            venue=Venue.objects.create(address=addr),
             is_event=True, is_duplicate=False, suppressed=False)
 
     def _run(self):
         call_command('detect_duplicates', '--fuzzy',
                      '--auto-merge-threshold', '95')
 
-    def test_untitled_row_matching_two_events_is_queued_not_merged(self):
+    def test_untitled_row_without_primary_does_not_attach_to_concerts(self):
         acct = Account.objects.create(user='zincojazz')
         self._row('bravo brubeck', 3, poster=acct)
         self._row('bossa e foda', 3, poster=acct)
         self._row(None, 3, poster=acct)
         self._run()
         self.assertFalse(Event.objects.filter(suppressed=True).exists())
-        self.assertGreaterEqual(
-            EventMatch.objects.filter(status='pending').count(), 2)
+        self.assertEqual(EventMatch.objects.filter(status='pending').count(), 0)
 
-    def test_untitled_row_matching_exactly_one_event_is_merged(self):
+    def test_untitled_twin_with_same_flyer_merges_into_titled_row(self):
         acct = Account.objects.create(user='adiosclosetbazar')
-        keeper = self._row('bazar', 3, addr='tonala 308, roma sur', poster=acct)
+        h = 'a1b2c3d4e5f60718'
+        keeper = self._row('bazar', 3, addr='tonala 308, roma sur', poster=acct,
+                           image_dhash=h)
         loser = self._row(None, 3, addr='tonala 308, roma sur, mexico',
-                          poster=acct)
+                          poster=acct, image_dhash=h)
         self._run()
         loser.refresh_from_db(); keeper.refresh_from_db()
         self.assertTrue(loser.suppressed)
         self.assertEqual(loser.canonical_id, keeper.id)
         self.assertFalse(keeper.suppressed)
 
-    def test_two_untitled_rows_alone_at_a_venue_merge(self):
-        # the owner's bazaar shape: both sides untitled, nothing else there
+    def test_two_untitled_rows_with_matching_lineups_merge(self):
         acct = Account.objects.create(user='adiosclosetbazar')
-        a = self._row(None, 3, addr='tonala 308, roma sur', poster=acct)
-        b = self._row(None, 3, addr='tonala 308 roma sur, cdmx', poster=acct)
+        a = self._row(None, 3, addr='tonala 308, roma sur', poster=acct,
+                      artist='diplo, four tet')
+        b = self._row(None, 3, addr='tonala 308 roma sur, cdmx', poster=acct,
+                      artist='four tet, diplo')
         self._run()
         a.refresh_from_db(); b.refresh_from_db()
+        # Lineup+place queues at 90; clique merge with matching artists collapses.
         self.assertEqual([a.suppressed, b.suppressed].count(True), 1)
 
     def test_titled_pairs_are_unaffected_by_the_guard(self):
@@ -880,15 +898,16 @@ class AnchorAmbiguityGuardTests(TestCase):
 
 
 class AnchorCliqueTests(TestCase):
-    """Review 2026-09-01 proved the first guard got both cases backwards: it
-    BLOCKED the owner's bazaar (four mutually-anchored posts, so every row had
-    three partners) while merging the isolated pairs that carry the least
-    evidence — including 14 production pairs whose start times disagreed."""
+    """Bazaar-style clique collapse still works when primary evidence exists
+    (shared flyer or matching lineups). Bare account+place no longer merges
+    (owner 2026-12-02)."""
 
-    def _row(self, name, day, addr, poster, start_time=None):
+    def _row(self, name, day, addr, poster, start_time=None, artist=None,
+             image_dhash=None):
         return Event.objects.create(
             name=name, start_date=timezone.now() + timedelta(days=day),
-            start_time=start_time, poster=poster,
+            start_time=start_time, poster=poster, artist=artist,
+            image_dhash=image_dhash,
             venue=Venue.objects.create(address=addr),
             is_event=True, is_duplicate=False, suppressed=False)
 
@@ -897,10 +916,10 @@ class AnchorCliqueTests(TestCase):
                      '--auto-merge-threshold', '95')
 
     def test_the_owners_bazaar_clique_collapses_to_one(self):
-        # four posts of one market, every row untitled: the case in his
-        # screenshot, and the case the previous guard refused to merge
+        # four posts of one market, every row untitled, same flyer (primary).
         acct = Account.objects.create(user='adiosclosetbazar')
-        rows = [self._row(None, 3, a, acct) for a in (
+        h = 'a1b2c3d4e5f60718'
+        rows = [self._row(None, 3, a, acct, image_dhash=h) for a in (
             'tonala 308 eoma sur',
             'tonala 308, roma sur, mexico',
             'tonala 308 roma sur, mexico city, mexico',
@@ -911,10 +930,17 @@ class AnchorCliqueTests(TestCase):
         self.assertEqual([r.suppressed for r in rows].count(False), 1,
                          'exactly one bazaar row should remain visible')
 
+    def test_bare_bazaar_without_flyer_or_lineup_does_not_collapse(self):
+        acct = Account.objects.create(user='adiosclosetbazar2')
+        rows = [self._row(None, 3, a, acct) for a in (
+            'tonala 308 eoma sur',
+            'tonala 308, roma sur, mexico')]
+        self._run()
+        for r in rows:
+            r.refresh_from_db()
+        self.assertEqual([r.suppressed for r in rows].count(True), 0)
+
     def test_a_star_of_distinct_concerts_is_never_merged(self):
-        # Zinco Jazz Club, Motolinia 20: six titled concerts one night plus an
-        # untitled row that anchors to all of them. The concerts are titled so
-        # they do not anchor to each other -> star, not clique -> ambiguous.
         acct = Account.objects.create(user='zincojazz')
         titled = [self._row(n, 3, 'motolinia 20, centro', acct) for n in
                   ('bravo brubeck', 'bossa e foda', 'la gran locumbia')]
@@ -927,23 +953,27 @@ class AnchorCliqueTests(TestCase):
         self.assertFalse(any(t.suppressed for t in titled))
 
     def test_contradicting_start_times_block_a_merge(self):
-        # a 5pm football screening and a 10pm party at one venue are two
-        # events, whatever else they share
         acct = Account.objects.create(user='homagebrewing')
-        a = self._row('Colombia vs Ghana', 3, 'homage brewing, 100 chestnut st, pomona', acct,
-                      start_time='05:00 PM')
-        b = self._row(None, 3, 'homage brewing, 100 chestnut st, pomona, la', acct,
-                      start_time='10:00 PM')
+        h = 'a1b2c3d4e5f60718'
+        a = self._row('Colombia vs Ghana', 3,
+                      'homage brewing, 100 chestnut st, pomona', acct,
+                      start_time='05:00 PM', image_dhash=h)
+        b = self._row(None, 3,
+                      'homage brewing, 100 chestnut st, pomona, la', acct,
+                      start_time='10:00 PM', image_dhash=h)
         self._run()
         a.refresh_from_db(); b.refresh_from_db()
         self.assertFalse(a.suppressed or b.suppressed)
 
     def test_agreeing_times_still_merge(self):
         acct = Account.objects.create(user='somebar')
-        a = self._row('Cumbia Night', 3, 'bar sonora, calle orizaba 55, roma norte', acct,
-                      start_time='10:00 PM')
-        b = self._row(None, 3, 'bar sonora, calle orizaba 55, roma norte, cdmx', acct,
-                      start_time='10:00 PM')
+        h = 'a1b2c3d4e5f60718'
+        a = self._row('Cumbia Night', 3,
+                      'bar sonora, calle orizaba 55, roma norte', acct,
+                      start_time='10:00 PM', image_dhash=h)
+        b = self._row(None, 3,
+                      'bar sonora, calle orizaba 55, roma norte, cdmx', acct,
+                      start_time='10:00 PM', image_dhash=h)
         self._run()
         a.refresh_from_db(); b.refresh_from_db()
         self.assertTrue(b.suppressed)
@@ -951,10 +981,13 @@ class AnchorCliqueTests(TestCase):
 
     def test_one_sided_time_is_not_a_contradiction(self):
         acct = Account.objects.create(user='somebar')
-        a = self._row('Cumbia Night', 3, 'bar sonora, calle orizaba 55, roma norte', acct,
-                      start_time='10:00 PM')
-        b = self._row(None, 3, 'bar sonora, calle orizaba 55, roma norte, cdmx', acct,
-                      start_time=None)
+        h = 'a1b2c3d4e5f60718'
+        a = self._row('Cumbia Night', 3,
+                      'bar sonora, calle orizaba 55, roma norte', acct,
+                      start_time='10:00 PM', image_dhash=h)
+        b = self._row(None, 3,
+                      'bar sonora, calle orizaba 55, roma norte, cdmx', acct,
+                      start_time=None, image_dhash=h)
         self._run()
         b.refresh_from_db()
         self.assertTrue(b.suppressed)

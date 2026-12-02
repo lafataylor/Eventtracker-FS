@@ -1,0 +1,180 @@
+"""Precision-over-recall duplicate criteria (owner 2026-12-02).
+
+City + overlapping dates filter candidates only. A pair needs primary
+evidence (similar flyer, distinctive titles, or matching artist lineups).
+Venue / start time / genre / Instagram account only support — several of
+those alone never qualify. Blank or solid flyer hashes are ignored.
+"""
+from datetime import date, datetime, time, timedelta
+
+from django.core.management import call_command
+from django.test import TestCase
+from django.utils import timezone
+
+from c_admin.models import Account
+from event.dedupe import (
+    FUZZY_THRESHOLD,
+    candidate_pair_score,
+    event_signature,
+    matching_artists,
+    pair_reason,
+    pair_reason_chips,
+    primary_signals,
+    score_pair,
+    usable_dhash,
+    wide_net_reason,
+)
+from event.models import Event, EventMatch, Venue
+
+
+class UsableDhashTests(TestCase):
+    def test_solid_blank_hashes_are_unusable(self):
+        self.assertFalse(usable_dhash(None))
+        self.assertFalse(usable_dhash(''))
+        self.assertFalse(usable_dhash('0000000000000000'))
+        self.assertFalse(usable_dhash('ffffffffffffffff'))
+        self.assertFalse(usable_dhash('abc'))  # wrong length
+
+    def test_patterned_hash_is_usable(self):
+        self.assertTrue(usable_dhash('0123456789abcdef'))
+        self.assertTrue(usable_dhash('a1b2c3d4e5f60718'))
+
+
+class PrimaryEvidenceUnitTests(TestCase):
+    def _sig(self, **kw):
+        base = dict(
+            id=1, name='', artist='', venue='', venue_name='',
+            date=date(2026, 12, 5), local_date=date(2026, 12, 5),
+            poster=7, start_time='', image_dhash=None,
+            city_metros=frozenset({'Los Angeles'}), is_event=True,
+        )
+        base.update(kw)
+        return base
+
+    def test_place_and_time_alone_are_not_primary(self):
+        a = self._sig(id=1, name='kids of immigrants', venue_name='koi flagship',
+                      venue='koi flagship 1201 s broadway', start_time='')
+        b = self._sig(id=2, name='small business saturday', venue_name='koi flagship',
+                      venue='koi flagship 1201 s broadway', start_time='')
+        self.assertEqual(primary_signals(a, b), frozenset())
+        self.assertIsNone(wide_net_reason(a, b))
+        self.assertIsNone(candidate_pair_score(a, b))
+
+    def test_same_place_same_clock_with_unrelated_titles_is_not_a_candidate(self):
+        a = self._sig(id=1, name='this week', venue_name='high fidelity',
+                      venue='high fidelity sound bar', start_time='07:00 pm')
+        b = self._sig(id=2, name='menu at high fidelity', venue_name='high fidelity',
+                      venue='high fidelity sound bar', start_time='07:00 pm')
+        self.assertIsNone(wide_net_reason(a, b))
+        self.assertIsNone(candidate_pair_score(a, b))
+
+    def test_venue_anchor_without_lineup_or_flyer_does_not_score(self):
+        a = self._sig(id=1, name='', venue='tonala 308 eoma sur',
+                      venue_name='bazaar', poster=7)
+        b = self._sig(id=2, name='', venue='tonala 308, roma sur, mexico',
+                      venue_name='bazaar', poster=7)
+        self.assertEqual(score_pair(a, b), 0.0)
+
+    def test_matching_artists_at_one_place_are_primary(self):
+        a = self._sig(id=1, name='', artist='diplo, four tet',
+                      venue_name='savaya', venue='savaya bali')
+        b = self._sig(id=2, name='', artist='four tet, diplo',
+                      venue_name='savaya', venue='savaya bali')
+        self.assertTrue(matching_artists(a, b))
+        self.assertIn('artists', primary_signals(a, b))
+        self.assertGreaterEqual(score_pair(a, b), FUZZY_THRESHOLD)
+        code, chips = pair_reason_chips('fuzzy', a, b)
+        self.assertEqual(code, 'same_artists_same_place')
+        self.assertEqual([c['id'] for c in chips], ['title', 'place'])
+
+    def test_blank_flyer_hashes_do_not_count_as_similar(self):
+        a = self._sig(id=1, name='alpha night', venue_name='club uno',
+                      venue='club uno', image_dhash='0000000000000000')
+        b = self._sig(id=2, name='beta party', venue_name='club dos',
+                      venue='club dos two 2', image_dhash='0000000000000000')
+        self.assertNotIn('flyer', primary_signals(a, b))
+        self.assertIsNone(wide_net_reason(a, b))
+
+    def test_conflicting_artists_cut_fused_score_below_threshold(self):
+        # Perfect titles + venue would clear 82; disagreeing lineups must cut.
+        a = self._sig(id=1, name='friday social', artist='phase one',
+                      venue_name='lokschuppen', venue='lokschuppen berlin')
+        b = self._sig(id=2, name='friday social', artist='signals crew',
+                      venue_name='lokschuppen', venue='lokschuppen berlin')
+        self.assertLess(score_pair(a, b), FUZZY_THRESHOLD)
+
+    def test_distinctive_titles_remain_primary_across_rooms(self):
+        a = self._sig(id=1, name='pinata pop vol. 5', venue_name='pinata pop',
+                      venue='pinata pop')
+        b = self._sig(id=2, name='pinata pop vol. 5', venue_name='main hall',
+                      venue='main hall guapa')
+        self.assertIn('title', primary_signals(a, b))
+        self.assertEqual(wide_net_reason(a, b), 'same_title')
+        self.assertIsNotNone(candidate_pair_score(a, b))
+
+
+class PrecisionWideNetIntegrationTests(TestCase):
+    def setUp(self):
+        self.day = timezone.localdate() + timedelta(days=6)
+        self.acct = Account.objects.create(user='prec_acct', forLocation='Los Angeles')
+
+    def _ev(self, name, post, venue=None, address=None, city='Los Angeles',
+            start_time=None, artist=None, image_dhash=None, **kw):
+        when = timezone.make_aware(datetime.combine(self.day, time(21, 0)))
+        return Event.objects.create(
+            name=name, shortcode=post, start_date=when, start_time=start_time,
+            artist=artist, image_dhash=image_dhash,
+            orig_link='https://www.instagram.com/p/%s/' % post,
+            poster=self.acct, is_event=True, is_duplicate=False, suppressed=False,
+            forLocation='Los Angeles',
+            venue=Venue.objects.create(name=venue, address=address, city=city),
+            **kw)
+
+    def _run(self):
+        call_command('detect_duplicates', '--fuzzy', '--auto-merge-threshold', '95')
+
+    def test_koi_untimed_unrelated_titles_are_not_queued(self):
+        a = self._ev('Kids of Immigrants', 'KOI1', venue='KOI Flagship',
+                     address='1201 S Broadway')
+        b = self._ev('Small Business Saturday', 'KOI2', venue='KOI Flagship',
+                     address='1201 S Broadway')
+        self._run()
+        self.assertEqual(EventMatch.objects.count(), 0)
+
+    def test_place_plus_clock_without_title_agreement_does_not_merge(self):
+        a = self._ev('This Week', 'HF1', venue='High Fidelity Sound Bar',
+                     start_time='07:00 PM')
+        b = self._ev('Menu at High Fidelity', 'HF2', venue='High Fidelity Sound Bar',
+                     start_time='07:00 PM')
+        self._run()
+        self.assertEqual(Event.objects.filter(suppressed=True).count(), 0)
+        self.assertEqual(EventMatch.objects.count(), 0)
+
+    def test_matching_lineups_at_one_room_still_queue(self):
+        a = self._ev(None, 'DIP1', venue='Savaya', artist='Diplo, Four Tet')
+        b = self._ev(None, 'DIP2', venue='Savaya Bali', artist='Four Tet, Diplo')
+        self._run()
+        self.assertTrue(
+            EventMatch.objects.filter(
+                event_a__in=[a, b], event_b__in=[a, b], status='pending').exists())
+
+    def test_patterned_same_flyer_still_flags(self):
+        h = 'a1b2c3d4e5f60718'
+        a = self._ev('Workshop One', 'FLY1', venue='Studio A', image_dhash=h)
+        b = self._ev('Something Else Entirely', 'FLY2', venue='Hall B',
+                     address='Insurgentes 1391', city='CDMX', image_dhash=h)
+        self._run()
+        self.assertTrue(
+            EventMatch.objects.filter(
+                event_a__in=[a, b], event_b__in=[a, b], status='pending').exists())
+
+    def test_rejected_verdict_is_not_reopened_when_score_would_still_match(self):
+        a = self._ev('Happy Hour', 'HA', venue='Bar Uno', address='Tonalá 23')
+        b = self._ev('Happy Hour', 'HB', venue='Cantina Dos', address='Juárez 70')
+        lo, hi = sorted((a, b), key=lambda e: e.id)
+        EventMatch.objects.create(
+            event_a=lo, event_b=hi, score=85, match_type='fuzzy',
+            status='rejected', reviewed_at=timezone.now())
+        self._run()
+        self.assertEqual(
+            EventMatch.objects.get(event_a=lo, event_b=hi).status, 'rejected')
