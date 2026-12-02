@@ -148,4 +148,8 @@ test('chip style uses the owner-picked hex colors', () => {
     color: '#FB7185',
   });
   assert.match(dupeReasonChipClass(), /inline-flex/);
+  // LAF-132: collapse text-xs line-height so the label centers in the pill.
+  assert.match(dupeReasonChipClass(), /leading-none/);
+  assert.match(dupeReasonChipClass(), /items-center/);
+  assert.match(dupeReasonChipClass(), /justify-center/);
 });
