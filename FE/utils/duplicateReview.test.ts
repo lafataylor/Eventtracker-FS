@@ -92,6 +92,23 @@ test('weak pairs do not claim one event or up to the max percent', () => {
   );
 });
 
+test('mixed overlapping clusters stay unlabeled as one event', () => {
+  // Owner 2026-12-01: collapse A≈B≈C into one card, but a 91 fused edge
+  // glued to 80 venue flags must not say "one event · up to 91%".
+  assert.deepEqual(
+    groupHeaderLabels({
+      eventCount: 5,
+      strong: false,
+      pairs: [
+        { score: 91, match_type: 'fuzzy' },
+        { score: 80, match_type: 'fuzzy' },
+        { score: 80, match_type: 'fuzzy' },
+      ],
+    }),
+    { title: '5 listings', match: '91% match' },
+  );
+});
+
 test('atomic chips dedupe across pairs and keep first-seen order', () => {
   assert.deepEqual(
     groupReasonChips([

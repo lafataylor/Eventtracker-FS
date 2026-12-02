@@ -1661,12 +1661,12 @@ def _collapse_later_weeks(ordered, events):
 def get_event_match_groups(request):
     """The review page as GROUPS.
 
-    Strong pending edges (exact same Instagram post, or score at/above
-    STRONG_GROUP_SCORE) connected through shared events form one card, plus
-    identical flyer URL on that local day among those strong members.
-    Weak review edges (same_place_day / mid-flyer / wide-net 80–85) stay
-    their own pair so they cannot transitive-glue a busy night into one
-    giant "one event" blob (owner 2026-11-29, 36@91% case).
+    Pending pairs connected through shared events form one card (plus
+    identical flyer URL on that local day), so one flyer is not re-decided
+    across many pair rows — similar_flyer / wide_net are all-pairs on a day
+    (owner 2026-12-01). strong=True only when every edge in the card is
+    exact_link or score >= STRONG_GROUP_SCORE; mixed / weak clusters stay
+    unlabeled as "one event" (owner 2026-11-29, 36@91% case).
 
     Later weeks of the SAME posts are not listed: a verdict already carries
     (Toledo Rooftop / Ololo / Saint-Jacques, owner 2026-11-14). Different
@@ -1689,9 +1689,8 @@ def get_event_match_groups(request):
         def soonest(g):
             days = [_local_day(events[i]) for i in g['ids']]
             upcoming = [d for d in days if d and d >= today]
-            # Prefer soonest day; break ties by smallest match id so a weak
-            # pair that shares an event with a strong cluster still has a
-            # stable, unique order key.
+            # Prefer soonest day; break ties by smallest match id for a
+            # stable order key across otherwise equal groups.
             return (not upcoming, min(upcoming) if upcoming else today,
                     min(m.id for m in g['pairs']))
 
@@ -1702,8 +1701,7 @@ def get_event_match_groups(request):
         for idx, g in enumerate(page):
             # Fuller extracted text wins a field-count tie (owner 2026-11-14).
             suggested = max(g['ids'], key=lambda eid: (completeness(events[eid]), -eid))
-            # Match id, not event id: one event can sit in a strong cluster
-            # and a separate weak pair, and those cards need distinct keys.
+            # Match id, not event id: stable unique key per connected component.
             data.append({
                 "key": min(m.id for m in g['pairs']),
                 "strong": bool(g.get('strong')),
