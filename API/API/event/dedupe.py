@@ -701,6 +701,26 @@ def _without_venue_words(title, a, b):
     return ' '.join(kept)
 
 
+def candidate_pair_score(a, b):
+    """Score if today's fuzzy / wide-net rules would queue this pair, else None.
+
+    Shared by find_fuzzy_pairs (nightly queue) and the one-shot
+    refresh_pending_duplicates command (re-score / clear stale pending).
+    None means the pair is not a candidate under current gates — city,
+    fused threshold, or wide-net reason.
+    """
+    if not cities_compatible(a, b):
+        return None
+    s = score_pair(a, b)
+    if s >= FUZZY_THRESHOLD:
+        return round(s, 1)
+    reason = wide_net_reason(a, b)
+    if not reason:
+        return None
+    return (wide_net_merge_score(reason, a, b)
+            or wide_net_flag_score(reason, a, b))
+
+
 def find_fuzzy_pairs(signatures):
     """Yield (id_a, id_b, score) for cross-shortcode fuzzy duplicates.
 
@@ -727,18 +747,8 @@ def find_fuzzy_pairs(signatures):
         for i in range(len(bucket)):
             for j in range(i + 1, len(neighbours)):
                 a, b = bucket[i], neighbours[j]
-                # Hard city gate before any score work: different known metros
-                # (and known×unknown without same place) never become pairs.
-                if not cities_compatible(a, b):
+                score = candidate_pair_score(a, b)
+                if score is None:
                     continue
-                s = score_pair(a, b)
-                if s >= FUZZY_THRESHOLD:
-                    lo, hi = sorted((a['id'], b['id']))
-                    yield lo, hi, round(s, 1)
-                else:
-                    reason = wide_net_reason(a, b)
-                    if not reason:
-                        continue
-                    lo, hi = sorted((a['id'], b['id']))
-                    yield lo, hi, (wide_net_merge_score(reason, a, b)
-                                   or wide_net_flag_score(reason, a, b))
+                lo, hi = sorted((a['id'], b['id']))
+                yield lo, hi, score
