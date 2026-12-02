@@ -387,10 +387,33 @@ class ArtistStyleTagTests(TestCase):
             r"tickets|free entry|generic.*(nightlife|dj|party)|nightlife.*/.*dj",
             msg="extrapolated must forbid tickets/free/generic nightlife tags",
         )
+        # LAF-138 (2026-12-02): owner — genres need flyer/caption grounding
+        # (named style, stated act style, explicit tags). Prefer null over
+        # inference; venue/promoter ban alone was not enough (100745).
         self.assertRegex(
             text,
-            r"prefer.*(informed|genre)|informed genre|house-leaning|empty",
-            msg="music nights should prefer an informed genre over empty",
+            r"GROUNDING REQUIRED|grounded in|flyer or caption",
+            msg="prompt must require flyer/caption grounding for genres",
+        )
+        self.assertRegex(
+            text,
+            r"named style|explicit printed|materials themselves state",
+            msg="prompt must list legit genre grounds (named/stated/explicit)",
+        )
+        self.assertRegex(
+            text,
+            r"Prefer null over inference|prefer null over inference",
+            msg="prompt must prefer null over inference",
+        )
+        self.assertRegex(
+            text,
+            r"venue reputation|promoter brand|vibe photos|visual mood",
+            msg="prompt must forbid venue/promoter/vibe inference",
+        )
+        self.assertRegex(
+            text,
+            r"training knowledge.*alone|never names or states a style|null is better than a guessed",
+            msg="prompt must prefer null over artist-knowledge-only guesses",
         )
         self.assertRegex(
             text,
@@ -405,10 +428,20 @@ class ArtistStyleTagTests(TestCase):
 
     def test_genres_field_description_is_extrapolated_style_tags(self):
         desc = ExtractedEvent.model_fields["genres"].description or ""
-        self.assertRegex(desc, r"extrapolat|infer|style|artist",
-                         msg="genres Field must describe extrapolated style tags")
+        self.assertRegex(desc, r"grounded|flyer or caption|style",
+                         msg="genres Field must require flyer/caption grounding")
         self.assertRegex(desc, r"3|three",
                          msg="genres Field must mention the ≤3 cap")
+        self.assertRegex(
+            desc,
+            r"Prefer null over inference|prefer null over inference",
+            msg="genres Field must prefer null over inference",
+        )
+        self.assertRegex(
+            desc,
+            r"venue|promoter|vibe|visual mood|training-knowledge",
+            msg="genres Field must forbid vibe/venue/knowledge-only guesses",
+        )
 
     def test_offerings_field_description_is_literal_printed_tags(self):
         desc = ExtractedEvent.model_fields["offerings"].description or ""
