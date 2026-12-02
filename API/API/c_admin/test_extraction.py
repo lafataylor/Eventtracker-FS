@@ -389,8 +389,26 @@ class ArtistStyleTagTests(TestCase):
         )
         self.assertRegex(
             text,
-            r"prefer.*(informed|genre)|informed genre|house-leaning|empty",
-            msg="music nights should prefer an informed genre over empty",
+            r"known artists|training knowledge|know the act",
+            msg="prompt must still fill genre from known-artist knowledge",
+        )
+        # LAF-138 (2026-12-02): event 100745 guitar-live at Gretchen got
+        # house-leaning from venue reputation after LAF-77 taught "prefer
+        # informed genre over empty / house-leaning". Prefer null over that.
+        self.assertRegex(
+            text,
+            r"venue.?/?promoter|promoter guess|reputation",
+            msg="prompt must forbid inventing dance genres from venue/promoter",
+        )
+        self.assertRegex(
+            text,
+            r"null is better|prefer null|leave genres null",
+            msg="prompt must prefer null over default house-leaning guesses",
+        )
+        self.assertRegex(
+            text,
+            r"guitar live|non-dance",
+            msg="prompt must call out non-dance formats vs club-genre defaults",
         )
         self.assertRegex(
             text,
@@ -409,6 +427,11 @@ class ArtistStyleTagTests(TestCase):
                          msg="genres Field must describe extrapolated style tags")
         self.assertRegex(desc, r"3|three",
                          msg="genres Field must mention the ≤3 cap")
+        self.assertRegex(
+            desc,
+            r"venue.?/?promoter|promoter reputation|venue/promoter",
+            msg="genres Field must forbid inventing dance genres from venue alone",
+        )
 
     def test_offerings_field_description_is_literal_printed_tags(self):
         desc = ExtractedEvent.model_fields["offerings"].description or ""

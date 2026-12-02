@@ -51,10 +51,12 @@ class ExtractedEvent(BaseModel):
     genres: Optional[str] = Field(
         description="Comma-separated extrapolated style tags (at most 3), "
                     "inferred from artists + flyer context + visual/scene "
-                    "cues — e.g. 'house-leaning, garage, underground' or "
-                    "'jazz' or 'natural wine, cold plunge'. Never artist/"
-                    "person names, event-title restates, tickets/free entry, "
-                    "or generic nightlife/dj/party. Null if none.")
+                    "cues — e.g. 'Afro House, amapiano' or 'jazz, guitar "
+                    "live' or 'natural wine, cold plunge'. Never invent "
+                    "dance genres from venue/promoter reputation alone. "
+                    "Never artist/person names, event-title restates, "
+                    "tickets/free entry, or generic nightlife/dj/party. "
+                    "Null if none.")
     start_date: Optional[str] = Field(description="MM-DD-YYYY, or null if not found.")
     end_date: Optional[str] = Field(description="MM-DD-YYYY, or null.")
     start_time: Optional[str] = Field(
@@ -262,16 +264,22 @@ region); if the location is absent or ambiguous use UNKNOWN.
 genres = extrapolated tags (≤3, listed first for the public UI):
 - Valuable search/excitement tags only. Cap at 3; pick the most distinctive.
 - MUSIC nights — front and center: specific genre/style tags (Afro House, hard \
-techno, dancehall, amapiano, bass music, funk carioca, house, techno, \
-house-leaning, garage, lofi, underground only when that specificity is real). \
+techno, dancehall, amapiano, bass music, funk carioca, house, techno, garage, \
+lofi, jazz, guitar live, underground only when that specificity is real). \
 Prefer sub-styles over umbrellas (baile funk / jersey club / plug over "hip hop"; \
 minneapolis / funk / r&b over a vague umbrella). When the flyer prints both an \
 umbrella and more specific styles, put the specific ones in genres.
 - Dig genre from artists + flyer context + visual/scene cues. Use training \
-knowledge of known artists/DJs. For music nights prefer an informed genre over \
-leaving genres null — including when the acts are local/unknown: pick a grounded \
-house-leaning / garage / lofi / similar style from visual + name + scene cues \
-rather than null. Grounded flare is OK when you understand the event.
+knowledge of known artists/DJs: when you know the act's style, fill it even if \
+the flyer does not print a genre word. Grounded flare is OK when you understand \
+the event.
+- Prefer null over a venue/promoter guess. Club or promoter reputation alone \
+(e.g. a house club hosting tonight → house-leaning) is NOT enough. If the flyer \
+shows a clear non-dance format (guitar live, jazz band, talk, film, market…), \
+tag that format or leave genres null — never invent house / techno / \
+underground / house-leaning from the venue or promoter.
+- For unknown local acts with no printed genre and no clear format cue, null is \
+better than a default house-leaning / garage / lofi guess.
 - NON-MUSIC: same bar for concrete scene tags (natural wine, kundalini, cold \
 plunge, cocktail experimentation, car audio / paredão, running club, wellness…).
 - NEVER put in genres: artist/person names (those go in artists/openers/hosts, \
