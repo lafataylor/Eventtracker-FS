@@ -167,6 +167,16 @@ recurring: "doors are open", "we're open", "we're here", "come by", business \
 hours, or a venue that is generally open do not count — use "single" (or \
 is_event=false if it is not a dated event at all). Bio hours alone never make \
 a post recurring.
+   Venue vibe / atmosphere promos are NOT events and NOT recurring \
+(2026-12-02, jupiter.cdmx): a room/band/crowd photo that sells the place's \
+general feel — "this is how our Saturdays are", "days that call for live \
+music", vibe / atmosphere language — with NO named show, NO flyer date for \
+a specific night, and NO lineup to attend must be is_event=false. \
+Day-of-week atmosphere phrases ("our Saturdays", "how our Fridays are", \
+"así son nuestros sábados") are NOT recurrence cadence; do not set \
+post_type "recurring" / weekly from them alone. A real weekly Saturday \
+series still needs explicit every-weekday language PLUS a named act and/or \
+a concrete flyer date for the next occurrence.
    Brand / venue feature / editorial posts are NOT events (2026-12-01, \
 velour.la / JIJI's Jazz Club share 82441): an "about this club/space/venue", \
 artist profile, or "highlighting" feature with no specific night to attend \
