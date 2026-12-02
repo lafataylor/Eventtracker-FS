@@ -31,8 +31,8 @@ from event.verdicts import decided_sibling_verdict, keep_over
 from rapidfuzz import fuzz
 
 from event.dedupe import (FUZZY_THRESHOLD, MIN_TITLE_SIM, VENUE_ANCHOR_SCORE,
-                          _times_aligned, event_signature, find_fuzzy_pairs,
-                          same_place, same_post_is_redundant,
+                          _times_aligned, cities_compatible, event_signature,
+                          find_fuzzy_pairs, same_place, same_post_is_redundant,
                           venue_anchor_applies, venue_text)
 
 COMPLETENESS_FIELDS = ('name', 'artist', 'start_date', 'start_time', 'price',
@@ -331,6 +331,40 @@ class Command(BaseCommand):
                 status='rejected', reviewed_at=timezone.now())
         return len(stale)
 
+    def _close_cross_city_pending(self, sig_by_id, dry):
+        """Reject pending fuzzy pairs that fail today's city gate (LAF-133).
+
+        Confirmed / rejected human (or machine) verdicts are never touched.
+        exact_link pairs stay: same Instagram post is one scrape identity,
+        not a cross-city lookalike. Returns how many were closed.
+        """
+        pending = (EventMatch.objects
+                   .filter(status='pending')
+                   .exclude(match_type='exact_link')
+                   .select_related('event_a__venue', 'event_a__poster',
+                                   'event_b__venue', 'event_b__poster'))
+        stale = []
+        for match in pending.iterator(chunk_size=500):
+            sa = sig_by_id.get(match.event_a_id)
+            sb = sig_by_id.get(match.event_b_id)
+            if sa is None and match.event_a_id:
+                sa = event_signature(match.event_a)
+            if sb is None and match.event_b_id:
+                sb = event_signature(match.event_b)
+            if not (sa and sb):
+                continue
+            if cities_compatible(sa, sb):
+                continue
+            stale.append(match.id)
+        if stale and not dry:
+            EventMatch.objects.filter(id__in=stale).update(
+                status='rejected', reviewed_at=timezone.now())
+        if stale:
+            verb = 'would close' if dry else 'closed'
+            self.stdout.write(self.style.SUCCESS(
+                f'[fuzzy] {verb} {len(stale)} pending cross-city pairs'))
+        return len(stale)
+
     # --- pass 2: fuzzy cross-post duplicates ------------------------------
     def _fuzzy(self, dry, limit, auto_threshold=0.0):
         # order_by('id') so the run is reproducible: without it SQLite row
@@ -338,7 +372,7 @@ class Command(BaseCommand):
         # suppressed_now first.
         qs = (Event.objects.filter(is_event=True, suppressed=False,
                                    start_date__isnull=False)
-              .select_related('venue').order_by('id'))
+              .select_related('venue', 'poster').order_by('id'))
         if limit:
             qs = qs[:limit]
         # Collect the shortcode while iterating: a follow-up
@@ -352,6 +386,10 @@ class Command(BaseCommand):
             sc[event.id] = event.shortcode
             dates[event.id] = sig['date']
         self.stdout.write(f'[fuzzy] scanning {len(signatures)} dated events')
+
+        # Close stale pending fuzzy pairs that today's city gate forbids
+        # (owner 2026-12-01: cross-city pairs must not sit on the review page).
+        closed_city = self._close_cross_city_pending(sig_by_id, dry)
 
         # Materialise the candidates so the anchor graph can be built BEFORE
         # any decision is made.
