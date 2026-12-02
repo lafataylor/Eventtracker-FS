@@ -85,7 +85,10 @@ class ExtractedEvent(BaseModel):
                     "or null for a single-image post.")
     recurrence: Optional[str] = Field(
         description="For a repeating series, how often it repeats: 'weekly', "
-                    "'biweekly', or 'monthly'. Null for a one-off event.")
+                    "'biweekly', or 'monthly'. 'daily' only for explicit "
+                    "every-day / tous-les-jours language (rare); the server "
+                    "keeps that as ONE spanning listing and does not expand "
+                    "day-by-day. Null for a one-off or month-lineup flyer.")
     # 2026-12-01 (vibew.losangeles / event 87173): bio "Last Sundays" must not
     # expand via calendar-month day hops (Aug 30 → Nov 30 Monday). When the
     # post states an nth-weekday monthly cadence, set these so expand_recurring
@@ -161,6 +164,27 @@ recurring: "doors are open", "we're open", "we're here", "come by", business \
 hours, or a venue that is generally open do not count — use "single" (or \
 is_event=false if it is not a dated event at all). Bio hours alone never make \
 a post recurring.
+   Brand / venue feature / editorial posts are NOT events (2026-12-01, \
+velour.la / JIJI's Jazz Club share 82441): an "about this club/space/venue", \
+artist profile, or "highlighting" feature with no specific night to attend \
+must be is_event=false — even when the flyer shows a band and the caption \
+mentions "monthly live jazz performances", "open jams", or similar as a \
+general description of what the place does. Descriptive "monthly \
+performances" language is NOT recurrence cadence; only a concrete schedule \
+for a next occurrence counts.
+   Venue month lineup / month flyer / Selects (2026-12-01, lodgeroom share \
+87923 "LODGE ROOM SELECTS / OCTOBER '26"): a poster that lists many acts for \
+a named month ("October Sounds", "acts throughout October", cartelera del \
+mes, month Selects) WITHOUT per-night dates and WITHOUT every-weekday cadence \
+is ONE listing — use post_type "single", is_event=true, one event. A bare \
+month name / month header / month title alone is NOT recurrence cadence; do \
+not set recurring/monthly/weekly/daily from "October" or "Octobre" on a \
+venue calendar flyer. Prefer one listing over expanding.
+   Daily / every day / "tous les jours" through a month is a rare French edge \
+case: still prefer one listing (start_date = first day, end_date = last day \
+of the stated window). Do not expand into daily events; if you must mark \
+cadence use recurrence="daily" with recurrence_until, knowing the server \
+keeps a single spanning card.
    Monthly weekday cadence (2026-12-01, vibew "Last Sundays" bio): when the \
 flyer, caption, or bio says an nth weekday of each month — "Last Sundays", \
 "last Sunday of the month", "first Friday", "second Saturday" — set \
@@ -188,8 +212,10 @@ per-slide, use the slide that best depicts each, else null.
 
 Date rules (apply strictly):
 - {date_context}
-- NEVER default to October. If no date is found, return null for start_date. The \
-only acceptable forced fallback is January 1 of the current year.
+- NEVER default to October. If no date is found, return null for start_date. Do \
+not invent or default to January 1 / 01-01 — a missing date stays null \
+(is_event=false when there is no attendable night). Never use a forced \
+fallback date to seed a recurring series.
 - Spanish months: enero=Jan, febrero=Feb, marzo=Mar, abril=Apr, mayo=May, junio=Jun, \
 julio=Jul, agosto=Aug, septiembre/setiembre=Sep, octubre=Oct, noviembre=Nov, \
 diciembre=Dec. "9 de abril" = April 9.
@@ -624,6 +650,84 @@ def _monthly_weekday_occurrences(start, ordinal, weekday_name, horizon,
     return dates
 
 
+def _is_sentinel_mmddyyyy(value):
+    """True when the extractor used its Jan-1 'no date found' fallback.
+
+    Same rule as event.dedupe.is_sentinel_date, for MM-DD-YYYY strings before
+    they become datetimes. Kept here so expand_recurring can refuse to clone
+    a fake seed without importing Django models.
+    """
+    if not value:
+        return False
+    try:
+        from datetime import datetime
+        parsed = datetime.strptime(str(value).strip(), '%m-%d-%Y')
+    except (TypeError, ValueError):
+        return False
+    return parsed.month == 1 and parsed.day == 1
+
+
+# 2026-12-01 / event 87923: venue month flyers ("October Sounds", "Selects")
+# mislabeled recurring. Match calendar month words (EN/ES/FR) in the title.
+_MONTH_NAME_RE = None
+_MONTH_LINEUP_CUE_RE = None
+
+
+def _month_name_re():
+    global _MONTH_NAME_RE
+    if _MONTH_NAME_RE is None:
+        import re
+        _MONTH_NAME_RE = re.compile(
+            r"\b("
+            r"january|february|march|april|may|june|july|august|september|"
+            r"october|november|december|"
+            r"janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|"
+            r"septembre|octobre|novembre|d[eé]cembre|"
+            r"enero|febrero|marzo|abril|mayo|junio|julio|agosto|"
+            r"septi?embre|octubre|noviembre|diciembre|"
+            r"jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec"
+            r")\b",
+            re.IGNORECASE,
+        )
+    return _MONTH_NAME_RE
+
+
+def _month_lineup_cue_re():
+    global _MONTH_LINEUP_CUE_RE
+    if _MONTH_LINEUP_CUE_RE is None:
+        import re
+        _MONTH_LINEUP_CUE_RE = re.compile(
+            r"\b(selects|sounds|line[\s-]?ups?|cartelera|throughout|"
+            r"agenda|programmation)\b",
+            re.IGNORECASE,
+        )
+    return _MONTH_LINEUP_CUE_RE
+
+
+def _looks_like_venue_month_lineup(event):
+    """True for Lodge Room Selects / October Sounds style month flyers.
+
+    A calendar month in the title plus Selects/Sounds/lineup cues, or a long
+    act list, without an nth-weekday cadence — one listing, not clones.
+    """
+    name = getattr(event, 'event_name', None) or ''
+    if not name or not _month_name_re().search(name):
+        return False
+    if _month_lineup_cue_re().search(name):
+        return True
+    artists = getattr(event, 'artists', None) or []
+    return len(artists) >= 8
+
+
+def _one_listing_with_until(event, until):
+    """Keep a single card; fold recurrence_until into end_date when useful."""
+    if until is None or getattr(event, 'end_date', None):
+        return event
+    return event.model_copy(update={
+        'end_date': until.strftime('%m-%d-%Y'),
+    })
+
+
 def expand_recurring(events, max_occurrences=MAX_OCCURRENCES):
     """Expand a recurring series into one event per date.
 
@@ -635,6 +739,14 @@ def expand_recurring(events, max_occurrences=MAX_OCCURRENCES):
 
     Open-ended series are capped at max_occurrences so "every Thursday" cannot
     generate rows forever.
+
+    A Jan-1 seed is never expanded (2026-12-01 / event 82441): that date is the
+    prompt's historical "no date" sentinel, not a real first occurrence. Cloning
+    it produced a year of public cards from a brand feature with no night.
+
+    Daily cadence and venue month-lineup shapes stay ONE listing (2026-12-01 /
+    event 87923 Lodge Room Selects October): do not mint day-per-row or
+    month-cloned cards from a month flyer / tous-les-jours window.
     """
     from datetime import datetime, timedelta
 
@@ -643,12 +755,44 @@ def expand_recurring(events, max_occurrences=MAX_OCCURRENCES):
     expanded = []
     for event in events:
         recurrence = (event.recurrence or '').lower()
-        if recurrence not in RECURRENCE_STEPS or not event.start_date:
+        if not event.start_date:
+            expanded.append(event)
+            continue
+        # Sentinel seed: keep the single row; post_ingest hides it as not-an-event.
+        if _is_sentinel_mmddyyyy(event.start_date):
             expanded.append(event)
             continue
         try:
             start = datetime.strptime(event.start_date, '%m-%d-%Y')
         except ValueError:
+            expanded.append(event)
+            continue
+
+        until = None
+        if event.recurrence_until:
+            try:
+                until = datetime.strptime(event.recurrence_until, '%m-%d-%Y')
+            except ValueError:
+                until = None
+
+        # Daily (rare French "tous les jours" / every-day-through-a-month):
+        # never expand into N day rows — one spanning listing.
+        if recurrence == 'daily':
+            expanded.append(_one_listing_with_until(event, until))
+            continue
+
+        # Venue month lineup misread as weekly/monthly (87923): keep one card
+        # unless an nth-weekday monthly cadence is explicitly set.
+        has_weekday_cadence = (
+            getattr(event, 'recurrence_ordinal', None)
+            and getattr(event, 'recurrence_weekday', None))
+        if (recurrence in RECURRENCE_STEPS
+                and not has_weekday_cadence
+                and _looks_like_venue_month_lineup(event)):
+            expanded.append(_one_listing_with_until(event, until))
+            continue
+
+        if recurrence not in RECURRENCE_STEPS:
             expanded.append(event)
             continue
 
@@ -660,13 +804,6 @@ def expand_recurring(events, max_occurrences=MAX_OCCURRENCES):
                 end_delta = datetime.strptime(event.end_date, '%m-%d-%Y') - start
             except ValueError:
                 end_delta = None
-
-        until = None
-        if event.recurrence_until:
-            try:
-                until = datetime.strptime(event.recurrence_until, '%m-%d-%Y')
-            except ValueError:
-                until = None
 
         # A bad recurrence_until (before start_date) must not silently delete
         # the event: every other failure branch above falls through to keeping
