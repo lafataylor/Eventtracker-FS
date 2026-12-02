@@ -54,6 +54,7 @@ class PairReasonTests(TestCase):
         self.assertEqual(ATOMIC_CHIPS['flyer']['color'], '#FB7185')
         self.assertEqual(ATOMIC_CHIPS['instagram']['color'], '#34D399')
         self.assertEqual(ATOMIC_CHIPS['poster']['color'], '#94A3B8')
+        self.assertEqual(ATOMIC_CHIPS['poster']['label'], 'Same account')
 
     def test_twelve_combo_codes_expand_to_atomics(self):
         # 9 wide-net + exact_link + fused + venue_anchor.

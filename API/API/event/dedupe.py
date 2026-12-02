@@ -543,7 +543,7 @@ ATOMIC_CHIPS = {
     'time': {'label': 'Time/day', 'color': '#A78BFA'},        # violet
     'flyer': {'label': 'Flyer', 'color': '#FB7185'},          # rose
     'instagram': {'label': 'Instagram link', 'color': '#34D399'},  # emerald
-    'poster': {'label': 'Same poster', 'color': '#94A3B8'},   # slate
+    'poster': {'label': 'Same account', 'color': '#94A3B8'},  # slate
 }
 
 # Which atomic chips each internal reason code expands to.
