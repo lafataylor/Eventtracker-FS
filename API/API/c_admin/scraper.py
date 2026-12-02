@@ -2290,7 +2290,8 @@ def clean_label_and_save_structured(account: str, exec_id: str, output_file_path
                 extraction, shortcode=shortcode,
                 post_link=post_link or f"https://www.instagram.com/p/{shortcode}/",
                 slide_urls=hosted_urls, for_location=for_location,
-                poster=account, real_slide_indexes=real_slides)
+                poster=account, real_slide_indexes=real_slides,
+                caption=caption)
             for payload in payloads:
                 payload['exec_id'] = exec_id
 

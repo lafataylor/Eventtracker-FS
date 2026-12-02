@@ -174,6 +174,14 @@ the ordinal+weekday, not by hopping the same calendar day.
 recurrence_ordinal and recurrence_weekday null.
    Do NOT split a single event into multiple events just because it spans slides.
 
+   Non-event posts — venue recaps / lookbacks (2026-12-01, sound_nightclub / \
+share 101143): a recap, lookback, "leftovers", throwback, aftermovie, photo \
+dump, or "thanks for coming / what a night" post that only shows atmosphere \
+from a past night — with no specific upcoming night to attend — must be \
+is_event=false. An atmospheric club photo plus a backward-looking caption is \
+not a listing, even when the venue and age restriction are obvious. Do not \
+invent a start_date for these.
+
 2) For each event set source_slide_index to the 0-based slide it came from \
 (null for a single-image post). If a roundup lists events in the caption rather than \
 per-slide, use the slide that best depicts each, else null.

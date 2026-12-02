@@ -329,6 +329,37 @@ class TonightPostDayTests(TestCase):
         self.assertEqual(result.events[0].start_date, "11-30-2026")
 
 
+class VenueRecapPromptTests(TestCase):
+    """2026-12-01 / event 101143: Sound Nightclub "Thanksgiving leftovers"
+    was a venue lookback photo, not a night to attend. The prompt must name
+    recap/lookback non-events so the model sets is_event=false."""
+
+    def test_prompt_marks_recap_lookbacks_as_non_events(self):
+        from c_admin.extraction import build_messages
+        text = build_messages(
+            ["http://img/1.jpg"],
+            "Thanksgiving leftovers",
+            "Sound Nightclub",
+            "",
+        )[-1]["content"][0]["text"]
+        self.assertRegex(
+            text,
+            r"recap|lookback|leftovers?|throwback|aftermovie|photo\s*dump",
+            msg="prompt should name venue recap/lookback non-events",
+        )
+        self.assertRegex(
+            text,
+            r"is_event\s*=\s*false|is_event=false",
+            msg="prompt must tell the model to set is_event=false",
+        )
+        self.assertRegex(
+            text,
+            r"no specific (upcoming )?night|not a listing|past night|"
+            r"atmosphere|backward[- ]looking",
+            msg="prompt should contrast atmosphere/past night vs a listing",
+        )
+
+
 class ArtistStyleTagTests(TestCase):
     """LAF-77: fold extrapolated (≤3) + literal tags into genres/offerings.
 

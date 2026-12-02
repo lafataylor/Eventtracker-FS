@@ -199,7 +199,8 @@ def mirror_slides(urls, *, exec_id, user, output_file_path, downloader, uploader
 
 
 def build_payloads(extraction, *, shortcode, post_link, slide_urls,
-                   for_location=None, poster=None, real_slide_indexes=None):
+                   for_location=None, poster=None, real_slide_indexes=None,
+                   caption=None):
     """Map a PostExtraction to AdminEvent.post payloads, one per event.
 
     Each payload carries shortcode + sourceSlideIndex + sourceOrdinal, from
@@ -216,6 +217,9 @@ def build_payloads(extraction, *, shortcode, post_link, slide_urls,
     every key and the next ingest of the post inserts duplicates. The remap
     lives HERE, not in callers: a caller-side copy already diverged once and
     broke the manual add path with a NameError.
+
+    caption: Instagram caption for the post. Used only by the recap/lookback
+    safety net (event 101143); optional so older callers stay compatible.
     """
     from .extraction import expand_recurring, to_api_payload
 
@@ -301,7 +305,8 @@ def build_payloads(extraction, *, shortcode, post_link, slide_urls,
     # later payload onto the wrong event.
     kept_ids = {id(pl) for pl in kept}
     kept_events = [ev for pl, ev in zip(payloads, kept_expanded) if id(pl) in kept_ids]
-    return _hide_undated_events(kept, kept_events, shortcode)
+    dated = _hide_undated_events(kept, kept_events, shortcode)
+    return _hide_recap_lookbacks(dated, kept_events, shortcode, caption=caption)
 
 
 def _hide_undated_events(payloads, events, shortcode):
@@ -325,6 +330,64 @@ def _hide_undated_events(payloads, events, shortcode):
             continue
         logger.info("[NODATE] %s: %r has no start or end date; stored as not an event",
                     shortcode, getattr(event, "event_name", None))
+        payload["isEvent"] = False
+    return payloads
+
+
+# Venue recap / lookback markers (2026-12-01 / event 101143). Matched against
+# the Instagram caption and the extracted title. Kept tight so a quiet
+# "Saturday. Doors open." announcement is not hidden.
+_RECAP_LOOKBACK_RE = re.compile(
+    r"\b("
+    r"leftovers?|lookbacks?|recaps?|throwbacks?|aftermovies?|"
+    r"photo\s*dumps?|weekend\s+wrap|"
+    r"last\s+night|last\s+weekend|"
+    r"thanks?\s+for\s+(coming|an\s+amazing)|"
+    r"what\s+a\s+(night|weekend)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _text_looks_like_recap(value):
+    return bool(value and _RECAP_LOOKBACK_RE.search(str(value)))
+
+
+def _hide_recap_lookbacks(payloads, events, shortcode, caption=None):
+    """Hide hollow venue-recap / lookback shells so they never list publicly.
+
+    Owner case (2026-12-01 / https://lafaslist.com/event/share/101143/):
+    Sound Nightclub posted an atmosphere photo captioned "Thanksgiving
+    leftovers". The model still set is_event=true and invented Dec 1 with
+    null name/artists/time. The undated rule did not fire because Dec 1 is
+    a real calendar day.
+
+    Safety net (prompt is the primary fix): when the caption or title looks
+    like a recap/lookback AND the row has no lineup (artists/openers/hosts)
+    AND no start_time AND no recurrence, store as not-an-event. Real nights
+    that name a lineup or a clock still list; recurring "Throwback Thursdays"
+    series keep listing via the recurrence escape. Hidden, not dropped, so
+    the post still counts as processed.
+    """
+    caption_is_recap = _text_looks_like_recap(caption)
+    for payload, event in zip(payloads, events):
+        if not payload.get("isEvent"):
+            continue
+        if getattr(event, "recurrence", None):
+            continue
+        if (getattr(event, "artists", None)
+                or getattr(event, "openers", None)
+                or getattr(event, "hosts", None)):
+            continue
+        if getattr(event, "start_time", None):
+            continue
+        name = getattr(event, "event_name", None)
+        if not (caption_is_recap or _text_looks_like_recap(name)):
+            continue
+        logger.info(
+            "[RECAP] %s: %r looks like a venue recap/lookback "
+            "(caption_recap=%s); stored as not an event",
+            shortcode, name, caption_is_recap)
         payload["isEvent"] = False
     return payloads
 
