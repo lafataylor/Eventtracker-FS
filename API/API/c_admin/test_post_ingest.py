@@ -526,3 +526,68 @@ class NoDateNoListingTests(SimpleTestCase):
         # post counts as processed and is not re-billed every night.
         p = self._payloads([mk_event(event_name="Mystery Night", start_date=None)])
         self.assertTrue(p[0].get("shortcode"))
+
+
+class VenueRecapLookbackTests(SimpleTestCase):
+    """Owner case https://lafaslist.com/event/share/101143/ (DgYu06Xku0N):
+    Sound Nightclub posted an atmosphere photo with caption "Thanksgiving
+    leftovers" — a venue lookback, not a night to attend. The model still
+    set is_event=true and invented Dec 1 with null name/artists/time.
+    Caption-aware post_ingest must hide hollow recap shells without killing
+    real nights that name a lineup or a clock."""
+
+    def _payloads(self, events, *, caption="", post_type="single"):
+        return build_payloads(
+            PostExtraction(post_type=post_type, events=events),
+            shortcode="DgYu06Xku0N", post_link="L", slide_urls=["s0"],
+            caption=caption)
+
+    def test_thanksgiving_leftovers_hollow_shell_is_not_an_event(self):
+        p = self._payloads([mk_event(
+            event_name=None, artists=[], start_date="12-01-2026",
+            start_time=None, venue="Sound Nightclub")],
+            caption="Thanksgiving leftovers")
+        self.assertEqual(len(p), 1)
+        self.assertFalse(p[0]["isEvent"])
+
+    def test_lookback_title_without_lineup_or_clock_is_hidden(self):
+        p = self._payloads([mk_event(
+            event_name="Weekend lookback", artists=[], start_date="11-30-2026",
+            start_time=None)],
+            caption="photos from the floor")
+        self.assertFalse(p[0]["isEvent"])
+
+    def test_recap_caption_with_lineup_and_clock_still_lists(self):
+        # Mixed caption: looking back AND announcing a next night. Keep the
+        # attendable extraction (artists + start_time).
+        p = self._payloads([mk_event(
+            event_name="Friday at Sound", artists=["DJ X"],
+            start_date="12-05-2026", start_time="10:00 PM")],
+            caption="Thanksgiving leftovers — and this Friday DJ X at 10pm")
+        self.assertTrue(p[0]["isEvent"])
+
+    def test_dated_venue_night_without_recap_language_still_lists(self):
+        # Hollow-ish flyer (venue + date, no artists/time) but NOT a recap
+        # caption — do not over-hide real quiet announcements.
+        p = self._payloads([mk_event(
+            event_name=None, artists=[], start_date="12-06-2026",
+            start_time=None, venue="Sound Nightclub")],
+            caption="Saturday. Doors open.")
+        self.assertTrue(p[0]["isEvent"])
+
+    def test_recurring_throwback_series_with_cadence_still_lists(self):
+        # "Throwback Thursdays" as a real weekly series must not be killed
+        # just because the title contains throwback.
+        p = self._payloads([mk_event(
+            event_name="Throwback Thursdays", artists=[],
+            start_date="12-04-2026", start_time=None, recurrence="weekly")],
+            caption="Throwback Thursdays every week",
+            post_type="recurring")
+        self.assertTrue(p[0]["isEvent"])
+
+    def test_hidden_recap_row_still_carries_its_key(self):
+        p = self._payloads([mk_event(
+            event_name=None, start_date="12-01-2026", start_time=None)],
+            caption="aftermovie from last night")
+        self.assertFalse(p[0]["isEvent"])
+        self.assertTrue(p[0].get("shortcode"))

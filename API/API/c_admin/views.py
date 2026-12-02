@@ -609,7 +609,8 @@ def create_event_from_instagram_link(request):
         payloads = build_payloads(
             extraction, shortcode=shortcode, post_link=instagram_url,
             slide_urls=hosted_urls, for_location=for_location,
-            poster=owner_username, real_slide_indexes=real_slide_indexes)
+            poster=owner_username, real_slide_indexes=real_slide_indexes,
+            caption=caption)
 
         payloads = [p for p in payloads if p.get("isEvent")]
         for p in payloads:
