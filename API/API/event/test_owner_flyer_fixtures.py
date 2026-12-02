@@ -55,27 +55,24 @@ class OwnerFlyerFixtureTests(TestCase):
         self.assertGreater(distance, 6)
         self.assertLessEqual(distance, 34)
 
-    def test_jazz_night_real_hashes_queue_at_one_room(self):
+    def test_jazz_night_real_hashes_without_title_do_not_queue(self):
+        # Near-band (~34) at one room is not enough without title/lineup
+        # primary (owner 2026-12-02 / LAF-140 precision).
         left = dhash(_jpeg_bytes('jazz-left.jpg'))
         right = dhash(_jpeg_bytes('jazz-right.jpg'))
-        a = self._ev('Jazz Nights', 'JAZZ1', 'Zulua', left)
-        b = self._ev('Zulua Group, David Cultura', 'JAZZ2', 'Zulua', right)
+        self._ev('Jazz Nights', 'JAZZ1', 'Zulua', left)
+        self._ev('Zulua Group, David Cultura', 'JAZZ2', 'Zulua', right)
         call_command('detect_duplicates', '--fuzzy', '--auto-merge-threshold', '95')
-        self.assertTrue(
-            EventMatch.objects.filter(
-                event_a__in=[a, b], event_b__in=[a, b], status='pending').exists())
-        self.assertEqual(Event.objects.filter(suppressed=True).count(), 0)
+        self.assertEqual(EventMatch.objects.count(), 0)
 
-    def test_wegood_real_hashes_queue_without_merging(self):
+    def test_wegood_real_hashes_without_title_do_not_queue(self):
+        # Near-band (~28) + same yard + soft slogans (~44) must not EventMatch.
         left = dhash(_jpeg_bytes('wegood-left.jpg'))
         right = dhash(_jpeg_bytes('wegood-right.jpg'))
-        a = self._ev('Care without a cover charge', 'WG1', 'The Walkgood Yard', left)
-        b = self._ev('Room to breathe at the yard', 'WG2', 'The Walkgood Yard', right)
+        self._ev('Care without a cover charge', 'WG1', 'The Walkgood Yard', left)
+        self._ev('Room to breathe at the yard', 'WG2', 'The Walkgood Yard', right)
         call_command('detect_duplicates', '--fuzzy', '--auto-merge-threshold', '95')
-        self.assertTrue(
-            EventMatch.objects.filter(
-                event_a__in=[a, b], event_b__in=[a, b], status='pending').exists())
-        self.assertEqual(Event.objects.filter(suppressed=True).count(), 0)
+        self.assertEqual(EventMatch.objects.count(), 0)
 
     def test_lodge_room_identical_thumb_is_one_feed_card(self):
         thumb = 'https://img.example/lodge-room-november-calendar.jpg'

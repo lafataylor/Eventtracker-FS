@@ -431,27 +431,22 @@ WIDE_MERGE_SCORE = 96.0
 # 24-33). Sits in the wide net as FLAG only: a shared template at two
 # venues is a human decision, and the same image a week later is a series.
 DHASH_MATCH_BITS = 6
-# Mid-band: obvious crops / brand-cousin flyers that look "similar enough"
-# to a human without agreeing on title or place. Synthetic 5–10% edge
-# trims land ~10–20 bits (2026-11-17 crop probe); owner 2026-11-28 said
-# KOI Flagship SBS flyers sit in this band. NO second signal — review
-# only (SIMILAR_FLYER_REVIEW_SCORE). Stays well under the ~32 random
-# centre; do not raise DHASH_NEAR_BITS alone instead.
+# Mid-band Hamming (MATCH < d ≤ MID). Synthetic obvious crops ~10–20 bits
+# (2026-11-17). Kept as a label for measurements / comments; mid no longer
+# shortcuts similar_flyer alone (owner 2026-12-02 / LAF-140).
 DHASH_MID_BITS = 18
-# Outer near-flyer band for story-frame / brand-template cousins
-# (2026-11-17: Jazz Night pair ~34 bits, WeGood template ~28). Random
-# 64-bit dhashes centre near 32, so anything above MID_BITS ALSO needs
-# a second signal (title overlap or same place) — see similar_flyer().
+# Outer near-flyer ceiling (2026-11-17: Jazz Night ~34, WeGood ~28).
+# Random 64-bit dhashes centre near 32, so mid AND near need title or
+# lineup support — see similar_flyer(). Do not raise this bar alone.
 DHASH_NEAR_BITS = 34
-# token_set floor for that second signal when titles exist. Soft on
-# purpose: brand words / shared slogans ("jazz"/"monday", "yard") should
-# count; unrelated Alpha Night / Beta Party at two rooms must not.
-NEAR_FLYER_TITLE_SIM = 40.0
-# Place-only near-hash pairs (and mid-band pairs with disagreeing titles)
-# sit UNDER FUZZY_THRESHOLD so the nightly same_room auto-merge
-# (score >= 82 at one place) does not hide two different yoga sessions
-# that reuse one brand template. Similar titles still get WIDE_NET_SCORE
-# and may merge when place + times agree.
+# Retired soft title floor for mid/near flyer (was 40). Owner examples
+# 2026-12-02 (WeGood slogans ~44, Glasper vs Tee Gee, Kinison vs Stolen
+# Nova, Bossa vs Reggae Love, …) still collided under that bar. Mid/near
+# now requires distinctive_titles / matching_artists — same primary bar
+# as the rest of scoring. Constant kept so older notes/tests can import.
+NEAR_FLYER_TITLE_SIM = MIN_TITLE_SIM
+# Mid/near flyer + primary title/lineup that is still under the fused
+# merge path. Review only; never auto-merge on this score alone.
 SIMILAR_FLYER_REVIEW_SCORE = 80.0
 # same_place_day used to queue KOI-style untimed brand nights on place+day
 # alone (80). Owner 2026-12-02: place/time are supporting only — that path
@@ -499,26 +494,22 @@ def same_flyer(a, b):
 
 
 def similar_flyer(a, b):
-    """Near artwork (≤ DHASH_NEAR_BITS), with a mid-band shortcut.
+    """Mid/near artwork that also has real title or lineup primary.
 
-    - Mid-band (MATCH_BITS < d ≤ DHASH_MID_BITS): flag with no second
-      signal. Owner 2026-11-28: KOI SBS flyers are "similar enough";
-      synthetic obvious crops cluster here (~10–20 bits).
-    - Outer near band (MID_BITS < d ≤ DHASH_NEAR_BITS): still needs
-      title overlap ≥ NEAR_FLYER_TITLE_SIM or same_place — Jazz Night
-      (~34) / WeGood (~28) fixtures. Random hashes centre ~32, so the
-      outer band cannot stand alone.
-    Exact same_flyer (≤ MATCH_BITS) is handled separately.
+    Hamming in (MATCH_BITS, NEAR_BITS] is weak on its own — dark club
+    layouts collide here (owner false 80% Flyer pairs 2026-12-02 /
+    LAF-140: Glasper vs Tee Gee, Kinison vs Stolen Nova, Bossa vs Reggae
+    Love, Reggae Love vs Two Step Tuesday, Mamma Ricotta vs Hot Cakes).
+    Mid used to shortcut with no second signal; near used to accept
+    same_place or a soft title floor (40). Place is supporting only;
+    soft titles (~44 WeGood slogans) still false-fired. Require
+    distinctive_titles or matching_artists. Exact same_flyer
+    (≤ MATCH_BITS) stays a stand-alone primary on the same local day.
     """
     d = _flyer_hamming(a, b)
     if d is None or d <= DHASH_MATCH_BITS or d > DHASH_NEAR_BITS:
         return False
-    if d <= DHASH_MID_BITS:
-        return True
-    if a.get('name') and b.get('name'):
-        if fuzz.token_set_ratio(a['name'], b['name']) >= NEAR_FLYER_TITLE_SIM:
-            return True
-    return same_place(a, b)
+    return matching_artists(a, b) or distinctive_titles(a, b)
 
 
 def matching_artists(a, b):
@@ -547,14 +538,20 @@ def distinctive_titles(a, b):
 def primary_signals(a, b):
     """Which primary evidence kinds hold for this pair.
 
-    Owner 2026-12-02: similar flyers, distinctive titles, matching artist
-    lineups. Venue / time / account / genre never appear here.
+    Owner 2026-12-02: distinctive titles, matching artist lineups, or a
+    usable same_flyer. Mid/near similar_flyer only counts when title or
+    lineup already supports it (see similar_flyer), so it never adds
+    flyer-only primary by itself. Venue / time / account / genre never
+    appear here.
     """
     out = set()
     if distinctive_titles(a, b):
         out.add('title')
     if matching_artists(a, b):
         out.add('artists')
+    # same_flyer alone is primary; similar_flyer already gated on title
+    # or lineup, so listing it here only adds the flyer chip kind when
+    # that soft band actually fired with support.
     if same_flyer(a, b) or similar_flyer(a, b):
         out.add('flyer')
     return frozenset(out)
@@ -748,10 +745,7 @@ def pair_reason(match_type, a, b):
     return 'fuzzy'
 
 
-def pair_reason_chips(match_type, a, b):
-    """Atomic chip dicts (id/label/color) for one pair, combo → many chips."""
-    code = pair_reason(match_type, a, b)
-    ids = REASON_TO_CHIPS.get(code) or REASON_TO_CHIPS['fuzzy']
+def _chips_for_ids(ids):
     chips = []
     for chip_id in ids:
         meta = ATOMIC_CHIPS[chip_id]
@@ -760,7 +754,46 @@ def pair_reason_chips(match_type, a, b):
             'label': meta['label'],
             'color': meta['color'],
         })
-    return code, chips
+    return chips
+
+
+def _driver_chip_ids(a, b, *, include_flyer=False):
+    """Atomic chip ids for signals that actually hold on this pair.
+
+    Owner 2026-12-02: a lone Flyer chip must mean flyer was the sole
+    qualifier (same_flyer / phash). When title, lineup, place, or clock
+    also drove the match, show those chips too — do not hide them behind
+    a static REASON_TO_CHIPS row.
+    """
+    ids = []
+    if include_flyer:
+        ids.append('flyer')
+    if distinctive_titles(a, b) or matching_artists(a, b):
+        ids.append('title')
+    if same_place(a, b):
+        ids.append('place')
+    if (a.get('start_time') and b.get('start_time') and _times_aligned(a, b)):
+        ids.append('time')
+    return ids
+
+
+def pair_reason_chips(match_type, a, b):
+    """Atomic chip dicts (id/label/color) for one pair, combo → many chips.
+
+    Flyer / fused reasons build chips from live drivers so the UI matches
+    what scoring used. Other combo codes keep REASON_TO_CHIPS.
+    """
+    code = pair_reason(match_type, a, b)
+    if code in ('same_flyer', 'similar_flyer', 'phash'):
+        ids = _driver_chip_ids(a, b, include_flyer=True) or ['flyer']
+    elif code == 'fused':
+        ids = _driver_chip_ids(a, b, include_flyer=bool(
+            same_flyer(a, b) or similar_flyer(a, b)))
+        if 'title' not in ids:
+            ids = ['title'] + ids
+    else:
+        ids = list(REASON_TO_CHIPS.get(code) or REASON_TO_CHIPS['fuzzy'])
+    return code, _chips_for_ids(ids)
 
 
 def pair_reason_payload(match_type, a, b):

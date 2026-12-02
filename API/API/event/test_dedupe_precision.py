@@ -1,9 +1,10 @@
 """Precision-over-recall duplicate criteria (owner 2026-12-02).
 
 City + overlapping dates filter candidates only. A pair needs primary
-evidence (similar flyer, distinctive titles, or matching artist lineups).
-Venue / start time / genre / Instagram account only support — several of
-those alone never qualify. Blank or solid flyer hashes are ignored.
+evidence (same flyer within MATCH bits, distinctive titles, or matching
+artist lineups). Mid/near flyer similarity alone is not enough — title
+or lineup must support it (LAF-140). Venue / start time / genre /
+Instagram account only support. Blank or solid flyer hashes are ignored.
 """
 from datetime import date, datetime, time, timedelta
 
@@ -21,10 +22,18 @@ from event.dedupe import (
     pair_reason_chips,
     primary_signals,
     score_pair,
+    similar_flyer,
     usable_dhash,
     wide_net_reason,
 )
 from event.models import Event, EventMatch, Venue
+
+
+def _flip_bits(hex_hash, n):
+    value = int(hex_hash, 16)
+    for i in range(n):
+        value ^= (1 << i)
+    return f'{value:016x}'
 
 
 class UsableDhashTests(TestCase):
@@ -95,6 +104,20 @@ class PrimaryEvidenceUnitTests(TestCase):
         self.assertNotIn('flyer', primary_signals(a, b))
         self.assertIsNone(wide_net_reason(a, b))
 
+    def test_midband_flyer_alone_is_not_primary(self):
+        # LAF-140: mid Hamming without title/lineup must not light flyer
+        # primary or wide-net similar_flyer.
+        base = '0123456789abcdef'
+        a = self._sig(id=1, name='robert glasper', venue_name='blue note',
+                      venue='blue note los angeles', image_dhash=base)
+        b = self._sig(id=2, name='machine club tee gee', venue_name='club tee gee',
+                      venue='club tee gee eagle rock',
+                      image_dhash=_flip_bits(base, 14))
+        self.assertFalse(similar_flyer(a, b))
+        self.assertNotIn('flyer', primary_signals(a, b))
+        self.assertIsNone(wide_net_reason(a, b))
+        self.assertIsNone(candidate_pair_score(a, b))
+
     def test_conflicting_artists_cut_fused_score_below_threshold(self):
         # Perfect titles + venue would clear 82; disagreeing lineups must cut.
         a = self._sig(id=1, name='friday social', artist='phase one',
@@ -163,6 +186,60 @@ class PrecisionWideNetIntegrationTests(TestCase):
         a = self._ev('Workshop One', 'FLY1', venue='Studio A', image_dhash=h)
         b = self._ev('Something Else Entirely', 'FLY2', venue='Hall B',
                      address='Insurgentes 1391', city='CDMX', image_dhash=h)
+        self._run()
+        self.assertTrue(
+            EventMatch.objects.filter(
+                event_a__in=[a, b], event_b__in=[a, b], status='pending').exists())
+
+    def test_glasper_vs_machine_club_midband_flyer_does_not_queue(self):
+        # Owner screenshot false 80% Flyer pair (LAF-140): Robert Glasper
+        # Blue Note LA vs MACHINE Club Tee Gee (flyer says Thu Nov 5).
+        # Mid-band Hamming + unrelated titles/venues must not EventMatch.
+        base = '0123456789abcdef'
+        a = self._ev('Robert Glasper', 'GLAS1', venue='Blue Note Los Angeles',
+                     address='1031 N Vine St', city='Los Angeles',
+                     artist='Robert Glasper', image_dhash=base)
+        b = self._ev('MACHINE Club Tee Gee', 'MACH1', venue='Club Tee Gee',
+                     address='1720 N Vermont Ave', city='Los Angeles',
+                     artist='Tee Gee', image_dhash=_flip_bits(base, 14))
+        self._run()
+        self.assertEqual(EventMatch.objects.count(), 0)
+
+    def test_owner_false_flyer_pairs_do_not_queue(self):
+        # More owner 80% Flyer falses (2026-12-02): unrelated titles/rooms
+        # with only mid/near artwork collision.
+        cases = [
+            ('Sam Kinison', 'Zebulon', 'Stolen Nova', 'Zebulon Annex',
+             'KIN1', 'NOV1', 16),
+            ('Bossa Nova Sundays', 'Cafe One', 'Reggae Love Sundays',
+             'Cafe Two', 'BOS1', 'REG1', 22),
+            ('Reggae Love Sundays', 'Cafe One', 'Two Step Tuesday',
+             'Club Tee Gee', 'REG2', 'TST1', 18),
+            ('Mamma Ricotta Bloody Mary Brunch', 'Mamma Ricotta',
+             'Hot Cakes Brunch', 'Hot Cakes', 'MAM1', 'HOT1', 20),
+        ]
+        base = '0123456789abcdef'
+        for i, (na, va, nb, vb, pa, pb, bits) in enumerate(cases):
+            with self.subTest(pair='%s vs %s' % (na, nb)):
+                EventMatch.objects.all().delete()
+                Event.objects.all().delete()
+                Venue.objects.all().delete()
+                a = self._ev(na, pa, venue=va, address='%s %s' % (va, i + 1),
+                             image_dhash=base)
+                b = self._ev(nb, pb, venue=vb,
+                             address='%s %s' % (vb, i + 50),
+                             image_dhash=_flip_bits(base, bits))
+                self._run()
+                self.assertEqual(EventMatch.objects.count(), 0)
+
+    def test_midband_flyer_with_matching_lineup_still_queues(self):
+        base = '0123456789abcdef'
+        a = self._ev('Friday Social', 'LIN1', venue='Hall One',
+                     address='One 1', artist='Phase One, Signals',
+                     image_dhash=base)
+        b = self._ev('Signals Night', 'LIN2', venue='Hall Two',
+                     address='Two 2', artist='Signals, Phase One',
+                     image_dhash=_flip_bits(base, 12))
         self._run()
         self.assertTrue(
             EventMatch.objects.filter(
