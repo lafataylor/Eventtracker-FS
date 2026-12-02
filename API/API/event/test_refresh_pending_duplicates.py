@@ -95,6 +95,44 @@ class RefreshPendingDuplicatesTests(TestCase):
         m.refresh_from_db()
         self.assertEqual(m.status, 'rejected')
 
+    def test_apply_rejects_non_event_side_and_clears_queue(self):
+        # Owner 2026-12-01: non-events in Manage Events / dupe queue —
+        # reject (or same-post collapse via --exact) drops status=pending so
+        # reviewable_matches no longer lists the pair.
+        from event.visibility import reviewable_matches
+
+        a = self._ev('Real Show', 'POSTA', for_location='Los Angeles',
+                     poster=self.la)
+        b = self._ev('Not An Event', 'POSTB', for_location='Los Angeles',
+                     poster=self.la)
+        b.is_event = False
+        b.save(update_fields=['is_event'])
+        fuzzy = self._pair(a, b, match_type='fuzzy')
+
+        # Cross-post exact_link is unusual but must still leave the queue when
+        # one side is a non-event (same-post cases are collapsed by --exact).
+        c = self._ev('Keep Me', 'POSTC', for_location='Berlin',
+                     poster=self.berlin)
+        d = self._ev('Junk Slide', 'POSTD', for_location='Berlin',
+                     poster=self.berlin)
+        d.is_event = False
+        d.save(update_fields=['is_event'])
+        exact = self._pair(c, d, score=0.0, match_type='exact_link')
+
+        out = StringIO()
+        call_command('refresh_pending_duplicates', '--apply', stdout=out)
+        fuzzy.refresh_from_db()
+        exact.refresh_from_db()
+        self.assertEqual(fuzzy.status, 'rejected')
+        self.assertEqual(exact.status, 'rejected')
+        self.assertIn('non-event-side', out.getvalue())
+        today = timezone.localdate()
+        pending_ids = set(
+            reviewable_matches(today).filter(status='pending')
+            .values_list('id', flat=True))
+        self.assertNotIn(fuzzy.id, pending_ids)
+        self.assertNotIn(exact.id, pending_ids)
+
     def test_apply_rejects_pair_that_no_longer_scores(self):
         # Same city but unrelated titles / rooms / times: old pending junk.
         a = self._ev('Totally Different One', 'POSTA',

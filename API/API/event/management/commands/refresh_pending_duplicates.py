@@ -7,10 +7,12 @@ spending OpenAI/Apify credits and without a permanent admin button.
 What this does:
   1. Runs detect_duplicates --exact so same-post clusters collapse / close
      stale exact_link pending pairs whose rows are distinct events today.
-  2. Rejects pending non-exact_link pairs that fail cities_compatible
+  2. Rejects ANY pending pair (fuzzy / phash / exact_link) whose side is
+     is_event=False or suppressed — those drop out of the duplicates
+     review queue (status=rejected) and are already excluded from Manage
+     Events (admin inbox filters is_duplicate / is_event=False).
+  3. Rejects pending non-exact_link pairs that fail cities_compatible
      (cross-city, or known×unknown without same place).
-  3. Rejects pending non-exact_link pairs whose sides are suppressed or
-     classified not-an-event (nothing left to review).
   4. Re-scores remaining pending non-exact_link pairs with today's
      candidate_pair_score; rejects any that no longer clear the bar.
 
@@ -64,12 +66,13 @@ class Command(BaseCommand):
             exact_args.append('--dry-run')
         call_command(*exact_args)
 
-        closed_city = closed_stale = rescored = kept = 0
+        closed_city = closed_nonevent = closed_stale = rescored = kept = 0
         now = timezone.now()
 
+        # All pending types: exact_link pairs with a non-event side must leave
+        # the queue too (owner 2026-12-01: Manage Events / dupe queue junk).
         pending = (EventMatch.objects
                    .filter(status='pending')
-                   .exclude(match_type='exact_link')
                    .select_related('event_a__venue', 'event_a__poster',
                                    'event_b__venue', 'event_b__poster')
                    .order_by('id'))
@@ -79,12 +82,22 @@ class Command(BaseCommand):
 
         for match in pending.iterator(chunk_size=500):
             a, b = match.event_a, match.event_b
-            # Sides that left the public / reviewable set under later rules.
+            # Sides that left the reviewable set. Reject clears status=pending
+            # so /admin/duplicates (and reviewable_matches) drop them.
             if (a is None or b is None
                     or a.suppressed or b.suppressed
                     or a.is_event is False or b.is_event is False):
                 to_reject_ids.append(match.id)
-                closed_stale += 1
+                if (a is not None and b is not None
+                        and (a.is_event is False or b.is_event is False)):
+                    closed_nonevent += 1
+                else:
+                    closed_stale += 1
+                continue
+            # exact_link pairs only need the non-event / suppressed gate above;
+            # scoring and city gates belong to the fuzzy / wide-net path.
+            if match.match_type == 'exact_link':
+                kept += 1
                 continue
             sa = event_signature(a)
             sb = event_signature(b)
@@ -115,5 +128,6 @@ class Command(BaseCommand):
         verb = 'would reject' if dry else 'rejected'
         sverb = 'would re-score' if dry else 're-scored'
         self.stdout.write(self.style.SUCCESS(
-            f'[pending] {verb} {closed_city} cross-city + {closed_stale} other '
-            f'stale pairs; {sverb} {rescored}; left {kept} unchanged'))
+            f'[pending] {verb} {closed_city} cross-city + {closed_nonevent} '
+            f'non-event-side + {closed_stale} other stale pairs; '
+            f'{sverb} {rescored}; left {kept} unchanged'))
