@@ -89,11 +89,12 @@ function pairLooksStrong(p: { score: number; match_type: string }): boolean {
   return p.match_type === 'exact_link' || (p.score || 0) >= STRONG_GROUP_SCORE;
 }
 
-/** Header chips for one review group (owner 2026-11-29).
+/** Header chips for one review group (owner 2026-11-29 / 2026-12-01).
 
-Strong clusters (same Instagram post, or fused score ~90+) may say
-"N listings, one event" and "up to X%". Weak review pairs must not imply
-every card is the max match — pair-level score, no "one event".
+Strong clusters (every edge is same Instagram post or fused score ~90+)
+may say "N listings, one event" and "up to X%". Weak or mixed clusters
+(overlapping similar_flyer / wide-net pairs collapsed into one card) must
+not imply every listing is the max match — no "one event".
 */
 export function groupHeaderLabels(input: {
   eventCount: number;

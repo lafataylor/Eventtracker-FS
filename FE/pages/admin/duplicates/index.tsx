@@ -51,10 +51,11 @@ type FlaggedEvent = Event & {
                    orig_link: string | null } | null;
 };
 
-// The review page as GROUPS (owner 2026-09-18). Strong pending edges
-// (same Instagram post / ~90+ score) still transitive-group; weak
-// review flags (80–85) stay their own pair so they cannot glue a busy
-// night into one "one event" blob (owner 2026-11-29).
+// The review page as GROUPS (owner 2026-09-18). Overlapping pending
+// pairs collapse to one card so a flyer is not re-decided across many
+// rows (owner 2026-12-01). strong is true only when every edge is
+// same-post / ~90+ — mixed / weak clusters never claim "one event"
+// (owner 2026-11-29).
 interface GroupPair {
   match_id: number;
   event_a_id: number;
