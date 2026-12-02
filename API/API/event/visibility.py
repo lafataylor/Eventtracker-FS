@@ -38,15 +38,18 @@ def _local_day(event):
 def partition_pending_match_groups(matches):
     """Split pending matches into review groups (shared with the groups API).
 
-    Every pending pair is union-find'd through shared events so overlapping
-    pairs collapse to one card (owner 2026-12-01: similar_flyer / wide_net
-    are all-pairs on a day — isolating each weak edge put the same flyer on
-    many rows). Identical orig_thumb on the same local day also joins.
+    Strong edges (exact_link or score >= STRONG_GROUP_SCORE) union-find
+    transitively, and identical orig_thumb on the same local day still joins
+    those strong clusters. Weak review edges never union with other pending
+    pairs: each is its own group, unless both ends already sit in the same
+    strong component (extra evidence inside that cluster).
 
-    strong=True only when EVERY pair in the group is a strong edge
-    (exact_link or score >= STRONG_GROUP_SCORE). Mixed / weak clusters stay
-    strong=False so the UI never claims "one event" for a venue-night clique
-    glued onto one fused lookalike (owner 2026-11-29, 36@91% case).
+    Owner 2026-12-02 (17 Dec 5 CDMX listings @85% with Flyer+Title+Place+
+    Time/day lit while venues/titles/flyers differ): #115 collapsed every
+    overlapping weak pair again so similar_flyer all-pairs would not flood
+    rows; that re-glued unrelated same-day events into one card and the
+    header chips became a union of different pairwise reasons. Prefer
+    honest pairwise weak cards over transitive blobs (overrides 2026-12-01).
 
     Returns (events_by_id, groups) where each group is
     {'pairs': [EventMatch...], 'ids': set(event_id), 'strong': bool}.
@@ -64,50 +67,77 @@ def partition_pending_match_groups(matches):
         parent[find(a)] = find(b)
 
     events = {}
+    strong_matches = []
+    weak_matches = []
     for m in matches:
         events[m.event_a_id] = m.event_a
         events[m.event_b_id] = m.event_b
-        union(m.event_a_id, m.event_b_id)
+        if is_strong_group_edge(m.match_type, m.score):
+            strong_matches.append(m)
+            union(m.event_a_id, m.event_b_id)
+        else:
+            weak_matches.append(m)
 
-    # Same artwork URL on the same local day joins components even when no
-    # scored pair links them (two strong lookalikes that share a Firebase
-    # thumb; also weak flyer cousins that only share orig_thumb).
+    # Identical flyer URL on the same local day joins STRONG clusters only.
+    # Applying it across weak-only rows would re-glue the venue-night clique
+    # the strong/weak split is meant to break (owner 2026-11-29 / 2026-12-02).
+    strong_ids = set()
+    for m in strong_matches:
+        strong_ids.add(m.event_a_id)
+        strong_ids.add(m.event_b_id)
     by_flyer = {}
-    for e in events.values():
+    for eid in strong_ids:
+        e = events[eid]
         if e.orig_thumb and e.start_date:
-            by_flyer.setdefault((e.orig_thumb, _local_day(e)), []).append(e.id)
+            by_flyer.setdefault((e.orig_thumb, _local_day(e)), []).append(eid)
     for ids in by_flyer.values():
         for other in ids[1:]:
             union(ids[0], other)
 
     groups = {}
-    for m in matches:
+    for m in strong_matches:
         root = find(m.event_a_id)
-        slot = groups.setdefault(root, {'pairs': [], 'ids': set()})
-        slot['pairs'].append(m)
-        slot['ids'].update((m.event_a_id, m.event_b_id))
+        groups.setdefault(root, {'pairs': [], 'ids': set(), 'strong': True})
+        g = groups[root]
+        g['pairs'].append(m)
+        g['ids'].update((m.event_a_id, m.event_b_id))
 
-    # Thumb join can merge roots that never shared a pair; refresh from find.
-    refreshed = {}
-    for g in groups.values():
-        root = find(next(iter(g['ids'])))
-        slot = refreshed.setdefault(root, {'pairs': [], 'ids': set()})
-        slot['pairs'].extend(g['pairs'])
-        slot['ids'].update(g['ids'])
+    # Thumb join can put two strong roots together; refresh ids from find.
+    if groups:
+        refreshed = {}
+        for g in groups.values():
+            root = find(next(iter(g['ids'])))
+            slot = refreshed.setdefault(
+                root, {'pairs': [], 'ids': set(), 'strong': True})
+            slot['pairs'].extend(g['pairs'])
+            slot['ids'].update(g['ids'])
+        groups = refreshed
 
-    out = []
-    for g in refreshed.values():
-        g['strong'] = bool(g['pairs']) and all(
-            is_strong_group_edge(m.match_type, m.score) for m in g['pairs'])
-        out.append(g)
+    out = list(groups.values())
+    for m in weak_matches:
+        # find() may register weak-only ids into parent as singletons; that
+        # is fine — they only join a strong card when both ends already
+        # share a strong-component root.
+        ra, rb = find(m.event_a_id), find(m.event_b_id)
+        if ra == rb and ra in groups:
+            g = groups[ra]
+            g['pairs'].append(m)
+            g['ids'].update((m.event_a_id, m.event_b_id))
+            continue
+        out.append({
+            'pairs': [m],
+            'ids': {m.event_a_id, m.event_b_id},
+            'strong': False,
+        })
     return events, out
 
 
 def pending_duplicate_loser_ids():
     """Ids in a pending review group that are not the provisional keeper.
 
-    Same partition as get_event_match_groups: connected pending pairs form
-    one group. Keeper = completeness, then oldest id — the auto-merge sort.
+    Same partition as get_event_match_groups: strong edges transitively,
+    weak pairs alone. Keeper = completeness, then oldest id — the
+    auto-merge sort.
     """
     today = timezone.localdate()
     matches = list(reviewable_matches(today).filter(status='pending')

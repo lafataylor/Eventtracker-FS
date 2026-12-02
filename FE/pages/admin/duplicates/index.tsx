@@ -51,11 +51,10 @@ type FlaggedEvent = Event & {
                    orig_link: string | null } | null;
 };
 
-// The review page as GROUPS (owner 2026-09-18). Overlapping pending
-// pairs collapse to one card so a flyer is not re-decided across many
-// rows (owner 2026-12-01). strong is true only when every edge is
-// same-post / ~90+ — mixed / weak clusters never claim "one event"
-// (owner 2026-11-29).
+// The review page as GROUPS (owner 2026-09-18). Strong edges (~90+ /
+// same Instagram post) still transitive-union; weak wide-net pairs stay
+// pairwise so unrelated same-day events do not glue into one card with
+// a union of reason chips (owner 2026-12-02).
 interface GroupPair {
   match_id: number;
   event_a_id: number;

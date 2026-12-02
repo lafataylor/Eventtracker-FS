@@ -71,24 +71,22 @@ DISTINCT_ARTIST_SIM = 70.0
 VENUE_ANCHOR_SIM = 80.0
 VENUE_ANCHOR_NAME_SIM = 75.0
 VENUE_ANCHOR_SCORE = 90.0
-# Review-group labeling: a connected component is strong=True (and may say
-# "N listings, one event") only when EVERY pending edge clears this bar or
-# is exact_link. Overlapping weak pairs still collapse into one card
-# (owner 2026-12-01 — same flyer must not flood many rows); mixed clusters
-# stay strong=False so a venue-night clique glued to one fused lookalike
-# cannot claim "one event · up to 91%" (owner 2026-11-29). Sits at the
-# venue-anchor score: auto-merge is 95, fused mid-band lookalikes like 91
-# still count as strong edges.
+# Admin review groups only transitive-union edges at or above this score
+# (or exact_link). Wide-net review flags (same_place_day / mid-flyer /
+# same_title at 80–85) stay as their own pair so a busy same-day clique
+# cannot glue into "N listings @85%" with a union of unrelated reason
+# chips (owner 2026-11-29 36@91%; again 2026-12-02 Dec 5 CDMX 17@85%).
+# Sits at the venue-anchor score: auto-merge is 95, fused mid-band
+# lookalikes like 91 still cluster.
 STRONG_GROUP_SCORE = VENUE_ANCHOR_SCORE
 
 
 def is_strong_group_edge(match_type, score):
-    """True when a pending pair counts as a strong edge for group labeling.
+    """True when a pending pair may join a transitive review group.
 
     exact_link is always strong (same Instagram post / multi-repost).
     Otherwise the fused or wide-net score must clear STRONG_GROUP_SCORE.
-    Grouping itself unions every pending edge; this gate only decides
-    whether the resulting card may say "one event".
+    Weak edges stay their own review card (owner 2026-12-02).
     """
     if match_type == 'exact_link':
         return True
