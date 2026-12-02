@@ -587,6 +587,99 @@ class CarouselIngestTests(TestCase):
             msg="prompt must prefer null over inventing Jan 1",
         )
 
+    def test_prompt_treats_venue_month_lineup_as_one_listing(self):
+        # 2026-12-01 / event 87923: lodgeroom "LODGE ROOM SELECTS / OCTOBER '26"
+        # is a venue month flyer (acts throughout October, no per-night dates).
+        # Model set recurring/monthly from the month header and expand cloned
+        # Nov/Dec/Jan. Prompt must prefer post_type single / one listing, and
+        # say a bare month name is not cadence. Read PROMPT directly so a
+        # fixture caption cannot fake the match.
+        from c_admin.extraction import PROMPT
+        self.assertRegex(
+            PROMPT,
+            r"month (lineup|flyer)|acts throughout|Selects|"
+            r"throughout (the )?month|venue month",
+            msg="prompt should name venue month-lineup / Selects flyers",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"one listing|ONE listing|keep .{0,20}single|use \"single\"",
+            msg="prompt should prefer one listing over expanding",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"month (name|header|title).{0,100}not .{0,60}cadence|"
+            r"not .{0,40}(recurrence |cadence).{0,60}month|"
+            r"bare month|month name alone",
+            msg="prompt must say a month header alone is not cadence",
+        )
+
+    def test_prompt_prefers_one_listing_for_daily_month_span(self):
+        # Daily "every day / tous les jours" through a month is a rare French
+        # edge case; still prefer one spanning listing, not N daily clones.
+        from c_admin.extraction import PROMPT
+        self.assertRegex(
+            PROMPT,
+            r"tous les jours|every day",
+            msg="prompt should mention the daily / tous-les-jours edge case",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"one (listing|event|card).{0,80}(daily|every day|tous)|"
+            r"(daily|every day|tous les jours).{0,120}"
+            r"(one (listing|event|card)|do not expand|without expanding|"
+            r"not expand)",
+            msg="prompt should prefer one listing over daily expansion",
+        )
+
+    def test_daily_recurrence_stays_one_listing(self):
+        # Expand must never mint a day-per-row series. Fold recurrence_until
+        # into end_date so the one card spans the stated window.
+        from c_admin.extraction import expand_recurring
+        series = mk_event(
+            event_name="Programmation Octobre",
+            start_date="10-01-2026",
+            recurrence="daily",
+            recurrence_until="10-31-2026",
+            artists=["A", "B", "C"],
+        )
+        out = expand_recurring([series])
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0].start_date, "10-01-2026")
+        self.assertEqual(out[0].end_date, "10-31-2026")
+
+    def test_october_selects_month_lineup_is_not_expanded_monthly(self):
+        # Regression for https://lafaslist.com/event/share/87923/ : if the
+        # model still returns monthly for a Selects / October Sounds flyer,
+        # expand must keep one listing (not Oct/Nov/Dec/Jan clones).
+        from c_admin.extraction import expand_recurring
+        series = mk_event(
+            event_name="October Sounds at Lodge Room",
+            start_date="10-01-2026",
+            recurrence="monthly",
+            artists=[
+                "Darkside", "Charlie Burg", "Mama's Broke", "Nick Hakim",
+                "Balkans", "Yhwh Nailgun", "Y La Bamba", "The Blasting Company",
+                "Giraffe", "Tyler Ballgame", "Automatic", "Los Retros",
+            ],
+        )
+        out = expand_recurring([series])
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0].start_date, "10-01-2026")
+
+    def test_real_monthly_without_month_lineup_name_still_expands(self):
+        # Plain monthly studio classes must keep expanding — do not let the
+        # month-lineup guard swallow every monthly series.
+        from c_admin.extraction import expand_recurring
+        series = mk_event(
+            event_name="Sound Bath",
+            start_date="09-04-2026",
+            recurrence="monthly",
+        )
+        dates = [e.start_date for e in expand_recurring([series])]
+        self.assertEqual(
+            dates, ["09-04-2026", "10-04-2026", "11-04-2026", "12-04-2026"])
+
     def test_recurrence_until_before_start_keeps_the_event(self):
         # A backwards recurrence_until used to break at n=0 having appended
         # nothing, silently deleting the event instead of degrading to one.
