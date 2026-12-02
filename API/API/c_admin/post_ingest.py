@@ -322,14 +322,27 @@ def _hide_undated_events(payloads, events, shortcode):
     the post counts as processed (not re-billed), the row is still there if
     the post is re-read with a date, and purge_past_events removes it after
     90 days like every other non-event.
+
+    Jan 1 is the same class of missing date (2026-12-01 / event 82441): the
+    extractor's forced fallback, already treated as undated by purge/dedupe
+    (is_sentinel_date; thousands of production rows). A start or end that is
+    only that sentinel does not keep the row on the public list.
     """
+    from .extraction import _is_sentinel_mmddyyyy
+
     for payload, event in zip(payloads, events):
         if not payload.get("isEvent"):
             continue
-        if getattr(event, "start_date", None) or getattr(event, "end_date", None):
+        start = getattr(event, "start_date", None)
+        end = getattr(event, "end_date", None)
+        start_real = start and not _is_sentinel_mmddyyyy(start)
+        end_real = end and not _is_sentinel_mmddyyyy(end)
+        if start_real or end_real:
             continue
-        logger.info("[NODATE] %s: %r has no start or end date; stored as not an event",
-                    shortcode, getattr(event, "event_name", None))
+        logger.info(
+            "[NODATE] %s: %r has no real start or end date "
+            "(start=%r end=%r); stored as not an event",
+            shortcode, getattr(event, "event_name", None), start, end)
         payload["isEvent"] = False
     return payloads
 

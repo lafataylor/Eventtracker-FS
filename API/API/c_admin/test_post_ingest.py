@@ -527,6 +527,41 @@ class NoDateNoListingTests(SimpleTestCase):
         p = self._payloads([mk_event(event_name="Mystery Night", start_date=None)])
         self.assertTrue(p[0].get("shortcode"))
 
+    def test_jan1_sentinel_is_stored_as_not_an_event(self):
+        # Same owner undated rule: Jan 1 is the extractor's "could not read a
+        # date" fallback (event.dedupe.is_sentinel_date; 3,319 prod rows), not
+        # a real night. Treat it like a missing date so it never lists.
+        p = self._payloads([mk_event(
+            event_name="Fallback Night", start_date="01-01-2026",
+            end_date=None, start_time=None)])
+        self.assertEqual(len(p), 1)
+        self.assertFalse(p[0]["isEvent"])
+
+    def test_jiji_brand_monthly_jan1_seed_does_not_list(self):
+        # Regression for https://lafaslist.com/event/share/82441/ (DdRsXcNmuXI):
+        # a Velour brand feature (no flyer date/time) became a monthly series
+        # seeded on Jan 1 and expanded into public cards. Seed must stay a
+        # single hidden non-event — no Dec/Feb clones on the site.
+        p = self._payloads([mk_event(
+            event_name="JIJI’s Jazz Club Monthly Live Jazz Performances "
+                       "and Open Jams",
+            start_date="01-01-2026", end_date=None, start_time=None,
+            recurrence="monthly", source_slide_index=0)],
+            post_type="recurring")
+        self.assertEqual(len(p), 1)
+        self.assertFalse(p[0]["isEvent"])
+        self.assertEqual(p[0]["startDate"], "01-01-2026")
+
+    def test_real_dated_january_night_with_a_clock_still_lists(self):
+        # A real Jan 2 (or any non-sentinel) night is untouched. Jan 1 WITH a
+        # start_time is rare; still hide the sentinel day itself — NYE on
+        # Dec 31 / parties on Jan 2 keep listing. Purge already treats every
+        # Jan 1 as undated.
+        p = self._payloads([mk_event(
+            event_name="First Friday Jazz", start_date="01-02-2026",
+            start_time="08:00 PM")])
+        self.assertTrue(p[0]["isEvent"])
+
 
 class VenueRecapLookbackTests(SimpleTestCase):
     """Owner case https://lafaslist.com/event/share/101143/ (DgYu06Xku0N):

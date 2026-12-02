@@ -539,6 +539,54 @@ class CarouselIngestTests(TestCase):
         bad = mk_event(event_name="Weekly", start_date=None, recurrence="weekly")
         self.assertEqual(len(expand_recurring([bad])), 1)
 
+    def test_jan1_sentinel_recurring_is_not_expanded(self):
+        # 2026-12-01 / event 82441: velour.la brand feature about JIJI's Jazz
+        # Club had no attendable date. The model still set recurring/monthly
+        # from descriptive "monthly live jazz performances", then used the
+        # prompt's Jan-1 fallback as the seed. expand_recurring minted a year
+        # of clones (source_key …__0__11 = Dec 1). Never expand a Jan-1 seed —
+        # that date is the extractor's "no date" sentinel (see is_sentinel_date
+        # / the 3,319-row production cluster), not a real first occurrence.
+        from c_admin.extraction import expand_recurring
+        seed = mk_event(
+            event_name="JIJI’s Jazz Club Monthly Live Jazz Performances",
+            start_date="01-01-2026", recurrence="monthly",
+            start_time=None)
+        out = expand_recurring([seed])
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0].start_date, "01-01-2026")
+
+    def test_prompt_marks_venue_brand_features_as_non_events(self):
+        # Soft guard for the same 82441 path: a "about this club/space"
+        # editorial with no specific night must be is_event=false, and
+        # descriptive "monthly performances" must not count as cadence.
+        from c_admin.extraction import build_messages
+        text = build_messages(
+            ["http://img/1.jpg"],
+            "JIJI’s Jazz Club is much more than a place to hear live music… "
+            "Through monthly live jazz performances, open jams and artist "
+            "markets… We look forward to highlighting more this week.",
+            "Velour",
+            "",
+        )[-1]["content"][0]["text"]
+        self.assertRegex(
+            text,
+            r"brand|venue feature|about (this |the )?(club|space|venue)|"
+            r"profile|editorial|highlighting",
+            msg="prompt should name brand/venue-feature non-events",
+        )
+        self.assertRegex(
+            text,
+            r"is_event\s*=\s*false|is_event=false",
+            msg="prompt must tell the model to set is_event=false",
+        )
+        self.assertRegex(
+            text,
+            r"null.*start_date|start_date.*null|never .+Jan(uary)?\s*1|"
+            r"do not (use|invent|default to) .+01-01|forced fallback",
+            msg="prompt must prefer null over inventing Jan 1",
+        )
+
     def test_recurrence_until_before_start_keeps_the_event(self):
         # A backwards recurrence_until used to break at n=0 having appended
         # nothing, silently deleting the event instead of degrading to one.

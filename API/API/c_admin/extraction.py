@@ -161,6 +161,14 @@ recurring: "doors are open", "we're open", "we're here", "come by", business \
 hours, or a venue that is generally open do not count — use "single" (or \
 is_event=false if it is not a dated event at all). Bio hours alone never make \
 a post recurring.
+   Brand / venue feature / editorial posts are NOT events (2026-12-01, \
+velour.la / JIJI's Jazz Club share 82441): an "about this club/space/venue", \
+artist profile, or "highlighting" feature with no specific night to attend \
+must be is_event=false — even when the flyer shows a band and the caption \
+mentions "monthly live jazz performances", "open jams", or similar as a \
+general description of what the place does. Descriptive "monthly \
+performances" language is NOT recurrence cadence; only a concrete schedule \
+for a next occurrence counts.
    Monthly weekday cadence (2026-12-01, vibew "Last Sundays" bio): when the \
 flyer, caption, or bio says an nth weekday of each month — "Last Sundays", \
 "last Sunday of the month", "first Friday", "second Saturday" — set \
@@ -188,8 +196,10 @@ per-slide, use the slide that best depicts each, else null.
 
 Date rules (apply strictly):
 - {date_context}
-- NEVER default to October. If no date is found, return null for start_date. The \
-only acceptable forced fallback is January 1 of the current year.
+- NEVER default to October. If no date is found, return null for start_date. Do \
+not invent or default to January 1 / 01-01 — a missing date stays null \
+(is_event=false when there is no attendable night). Never use a forced \
+fallback date to seed a recurring series.
 - Spanish months: enero=Jan, febrero=Feb, marzo=Mar, abril=Apr, mayo=May, junio=Jun, \
 julio=Jul, agosto=Aug, septiembre/setiembre=Sep, octubre=Oct, noviembre=Nov, \
 diciembre=Dec. "9 de abril" = April 9.
@@ -624,6 +634,23 @@ def _monthly_weekday_occurrences(start, ordinal, weekday_name, horizon,
     return dates
 
 
+def _is_sentinel_mmddyyyy(value):
+    """True when the extractor used its Jan-1 'no date found' fallback.
+
+    Same rule as event.dedupe.is_sentinel_date, for MM-DD-YYYY strings before
+    they become datetimes. Kept here so expand_recurring can refuse to clone
+    a fake seed without importing Django models.
+    """
+    if not value:
+        return False
+    try:
+        from datetime import datetime
+        parsed = datetime.strptime(str(value).strip(), '%m-%d-%Y')
+    except (TypeError, ValueError):
+        return False
+    return parsed.month == 1 and parsed.day == 1
+
+
 def expand_recurring(events, max_occurrences=MAX_OCCURRENCES):
     """Expand a recurring series into one event per date.
 
@@ -635,6 +662,10 @@ def expand_recurring(events, max_occurrences=MAX_OCCURRENCES):
 
     Open-ended series are capped at max_occurrences so "every Thursday" cannot
     generate rows forever.
+
+    A Jan-1 seed is never expanded (2026-12-01 / event 82441): that date is the
+    prompt's historical "no date" sentinel, not a real first occurrence. Cloning
+    it produced a year of public cards from a brand feature with no night.
     """
     from datetime import datetime, timedelta
 
@@ -644,6 +675,10 @@ def expand_recurring(events, max_occurrences=MAX_OCCURRENCES):
     for event in events:
         recurrence = (event.recurrence or '').lower()
         if recurrence not in RECURRENCE_STEPS or not event.start_date:
+            expanded.append(event)
+            continue
+        # Sentinel seed: keep the single row; post_ingest hides it as not-an-event.
+        if _is_sentinel_mmddyyyy(event.start_date):
             expanded.append(event)
             continue
         try:
