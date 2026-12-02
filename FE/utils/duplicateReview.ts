@@ -135,11 +135,14 @@ const FALLBACK_ATOMIC: Record<string, DupeReasonChip> = {
   poster: { id: 'poster', label: 'Same account', color: '#94A3B8' },
 };
 
-/** Shared chip shell; color comes from inline style (hex from API). */
+/** Shared chip shell; color comes from inline style (hex from API).
+ * leading-none + justify-center: text-xs default line-height (1rem) made
+ * the label sit high in the pill (owner 2026-12-01 / LAF-132).
+ */
 export function dupeReasonChipClass(): string {
   return (
-    'inline-flex items-center rounded-md border px-2 py-0.5 text-xs ' +
-    'font-medium bg-transparent'
+    'inline-flex items-center justify-center rounded-md border px-2 py-1 ' +
+    'text-xs font-medium leading-none bg-transparent'
   );
 }
 
