@@ -32,7 +32,8 @@ from rapidfuzz import fuzz
 
 from event.dedupe import (FUZZY_THRESHOLD, MIN_TITLE_SIM, VENUE_ANCHOR_SCORE,
                           _times_aligned, cities_compatible, event_signature,
-                          find_fuzzy_pairs, same_place, same_post_is_redundant,
+                          find_fuzzy_pairs, matching_artists, same_flyer,
+                          same_place, same_post_is_redundant,
                           venue_anchor_applies, venue_text)
 
 COMPLETENESS_FIELDS = ('name', 'artist', 'start_date', 'start_time', 'price',
@@ -422,7 +423,12 @@ class Command(BaseCommand):
         anchor_edges = set()
         anchor_adj = defaultdict(set)
         for lo, hi, _ in all_pairs:
-            if venue_anchor_applies(sig_by_id[lo], sig_by_id[hi]):
+            # Bare account+place+date is no longer a candidate (owner
+            # 2026-12-02). Only pairs that already cleared primary evidence
+            # AND still fit the old anchor shape may collapse as a clique.
+            sa, sb = sig_by_id[lo], sig_by_id[hi]
+            if venue_anchor_applies(sa, sb) and (
+                    matching_artists(sa, sb) or same_flyer(sa, sb)):
                 anchor_edges.add((lo, hi))
                 anchor_adj[lo].add(hi)
                 anchor_adj[hi].add(lo)
@@ -558,11 +564,17 @@ class Command(BaseCommand):
             sa, sb = sig_by_id.get(lo), sig_by_id.get(hi)
             # Both sides must be titled: an untitled row at the same room
             # is the Zinco / "Diplo at Savaya" case and stays on review.
+            # Conflicting lineups also block (owner 2026-12-02): place+title
+            # support must not hide two different bills unattended.
+            artists_ok = not (
+                sa and sb and sa.get('artist') and sb.get('artist')
+                and not matching_artists(sa, sb))
             same_room = bool(
                 sa and sb
                 and sa.get('name') and sb.get('name')
                 and same_place(sa, sb)
                 and _times_aligned(sa, sb)
+                and artists_ok
                 and score >= FUZZY_THRESHOLD)
             auto = (auto_threshold
                     and dates.get(lo) == dates.get(hi)
