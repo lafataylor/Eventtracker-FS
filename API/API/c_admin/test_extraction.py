@@ -360,6 +360,38 @@ class VenueRecapPromptTests(TestCase):
         )
 
 
+class VenueVibePromptTests(TestCase):
+    """2026-12-02 / jupiter.cdmx: drummer atmosphere photo captioned
+    "this is how our Saturdays are" is a vibe promo, not a weekly series.
+    Soft guard: the prompt must mark vibe/atmosphere posts is_event=false
+    and say day-of-week vibe language is not recurrence cadence."""
+
+    def test_prompt_marks_venue_vibe_posts_as_non_events(self):
+        from c_admin.extraction import PROMPT
+        self.assertRegex(
+            PROMPT,
+            r"venue vibe|atmosphere promo|how our Saturdays are|"
+            r"days that call for live music",
+            msg="prompt should name venue vibe / atmosphere non-events",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"is_event\s*=\s*false|is_event=false",
+            msg="prompt must tell the model to set is_event=false",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"NOT recurrence cadence|not recurrence cadence|"
+            r"are NOT recurrence|day-of-week atmosphere",
+            msg="prompt must reject day-of-week vibe phrases as cadence",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"named act|every-weekday|concrete flyer date|real weekly",
+            msg="prompt must preserve real Saturday series with act/date",
+        )
+
+
 class ArtistStyleTagTests(TestCase):
     """LAF-77: fold extrapolated (≤3) + literal tags into genres/offerings.
 

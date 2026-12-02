@@ -218,8 +218,9 @@ def build_payloads(extraction, *, shortcode, post_link, slide_urls,
     lives HERE, not in callers: a caller-side copy already diverged once and
     broke the manual add path with a NameError.
 
-    caption: Instagram caption for the post. Used only by the recap/lookback
-    safety net (event 101143); optional so older callers stay compatible.
+    caption: Instagram caption for the post. Used by the recap/lookback
+    safety net (event 101143) and the venue-vibe demote (jupiter.cdmx /
+    2026-12-02); optional so older callers stay compatible.
     """
     from .extraction import expand_recurring, to_api_payload
 
@@ -235,7 +236,11 @@ def build_payloads(extraction, *, shortcode, post_link, slide_urls,
 
     payloads = []
     per_slide_counter = {}
-    expanded = list(expand_recurring(extraction.events))
+    # Demote hollow venue-vibe shells BEFORE expand so a wrongly labeled
+    # weekly seed cannot mint ~12 public cards from an atmosphere promo.
+    seed_events = _demote_venue_vibe_shells(
+        extraction.events, shortcode, caption=caption)
+    expanded = list(expand_recurring(seed_events))
     # Identity for MULTI-event posts is content-derived (normalised title +
     # date), not positional. The extractor does not return a roundup's events
     # in a stable order or count: re-extracting "This week at RENATE" gave 4
@@ -361,9 +366,78 @@ _RECAP_LOOKBACK_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Venue vibe / atmosphere promo markers (2026-12-02 / jupiter.cdmx). Day-of-
+# week atmosphere language is NOT weekly cadence. Kept tight so a real
+# "every Saturday — DJ X" flyer still expands.
+_WEEKDAY = (
+    r"monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+    r"lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bados?|domingos?"
+)
+_VENUE_VIBE_RE = re.compile(
+    r"("
+    r"\bhow\s+our\s+(?:" + _WEEKDAY + r")s?\s+are\b|"
+    r"\bthis\s+is\s+how\s+our\b|"
+    r"\bdays?\s+that\s+call\s+for\b|"
+    r"\b(?:our|the)\s+(?:weekend\s+)?vibes?\b|"
+    r"\bvenue\s+vibe\b|"
+    r"\batmosphere\s+(?:promo|shot|photo|post)\b|"
+    r"\bas[ií]\s+son\s+nuestr[oa]s\b|"
+    r"\bc[oó]mo\s+son\s+nuestr[oa]s\b"
+    r")",
+    re.IGNORECASE,
+)
+
 
 def _text_looks_like_recap(value):
     return bool(value and _RECAP_LOOKBACK_RE.search(str(value)))
+
+
+def _text_looks_like_venue_vibe(value):
+    return bool(value and _VENUE_VIBE_RE.search(str(value)))
+
+
+def _demote_venue_vibe_shells(events, shortcode, caption=None):
+    """Clear hollow venue-vibe shells before recurring expansion.
+
+    Owner case (2026-12-02 / jupiter.cdmx): drummer atmosphere photo captioned
+    "There are days that call for live music, this is how our Saturdays
+    are…". No named show / flyer date. The model can still treat "Saturdays"
+    as weekly cadence and expand_recurring would mint ~12 cards. The
+    recap/lookback hide skips rows that still carry recurrence, so vibe
+    shells need this earlier pass.
+
+    When the caption or title looks like a vibe/atmosphere promo AND the
+    row has no lineup and no start_time, force is_event=false and clear
+    recurrence fields. Real Saturday series with a named act or a clock
+    still expand. Prompt remains the primary fix; this is the safety net.
+    """
+    caption_is_vibe = _text_looks_like_venue_vibe(caption)
+    demoted = []
+    for event in events:
+        name = getattr(event, "event_name", None)
+        if not (caption_is_vibe or _text_looks_like_venue_vibe(name)):
+            demoted.append(event)
+            continue
+        if (getattr(event, "artists", None)
+                or getattr(event, "openers", None)
+                or getattr(event, "hosts", None)):
+            demoted.append(event)
+            continue
+        if getattr(event, "start_time", None):
+            demoted.append(event)
+            continue
+        logger.info(
+            "[VIBE] %s: %r looks like a venue vibe/atmosphere promo "
+            "(caption_vibe=%s); stored as not an event, recurrence cleared",
+            shortcode, name, caption_is_vibe)
+        demoted.append(event.model_copy(update={
+            "is_event": False,
+            "recurrence": None,
+            "recurrence_until": None,
+            "recurrence_ordinal": None,
+            "recurrence_weekday": None,
+        }))
+    return demoted
 
 
 def _hide_recap_lookbacks(payloads, events, shortcode, caption=None):

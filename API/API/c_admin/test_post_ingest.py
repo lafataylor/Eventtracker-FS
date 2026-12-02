@@ -626,3 +626,81 @@ class VenueRecapLookbackTests(SimpleTestCase):
             caption="aftermovie from last night")
         self.assertFalse(p[0]["isEvent"])
         self.assertTrue(p[0].get("shortcode"))
+
+
+class VenueVibeNonEventTests(SimpleTestCase):
+    """Owner case jupiter.cdmx (2026-12-02): atmosphere drummer photo with
+    caption "There are days that call for live music, this is how our
+    Saturdays are…" — not a flyer, not a weekly series. Safety net must
+    demote hollow vibe shells BEFORE expand_recurring so a wrongly labeled
+    weekly seed cannot mint ~12 cards. Real Saturday series with a named
+    act or a clock still expand."""
+
+    JUPITER_CAPTION = (
+        "There are days that call for live music, "
+        "this is how our Saturdays are…"
+    )
+
+    def _payloads(self, events, *, caption="", post_type="single"):
+        return build_payloads(
+            PostExtraction(post_type=post_type, events=events),
+            shortcode="jupiterVibe", post_link="L", slide_urls=["s0"],
+            caption=caption)
+
+    def test_jupiter_saturday_vibe_weekly_shell_is_not_expanded(self):
+        # Model treats "our Saturdays" as weekly + invents a seed date.
+        # Must stay ONE non-event row — not a quarter of Saturdays.
+        p = self._payloads([mk_event(
+            event_name=None, artists=[], start_date="10-04-2026",
+            start_time=None, venue="Jupiter", recurrence="weekly",
+            source_slide_index=0)],
+            caption=self.JUPITER_CAPTION,
+            post_type="recurring")
+        self.assertEqual(len(p), 1)
+        self.assertFalse(p[0]["isEvent"])
+
+    def test_vibe_caption_without_recurrence_still_hidden(self):
+        p = self._payloads([mk_event(
+            event_name=None, artists=[], start_date="10-01-2026",
+            start_time=None, venue="Jupiter")],
+            caption=self.JUPITER_CAPTION)
+        self.assertEqual(len(p), 1)
+        self.assertFalse(p[0]["isEvent"])
+
+    def test_real_saturday_series_with_named_act_still_expands(self):
+        p = self._payloads([mk_event(
+            event_name="Saturday Live", artists=["House Band"],
+            start_date="10-04-2026", start_time="09:00 PM",
+            recurrence="weekly", source_slide_index=0)],
+            caption="Every Saturday — House Band live at Jupiter",
+            post_type="recurring")
+        self.assertGreater(len(p), 1)
+        self.assertTrue(all(row["isEvent"] for row in p))
+
+    def test_vibe_caption_with_lineup_and_clock_still_lists(self):
+        # Mixed caption: vibe language AND a real night. Keep the
+        # attendable extraction (artists + start_time).
+        p = self._payloads([mk_event(
+            event_name="Saturday Live", artists=["DJ X"],
+            start_date="10-04-2026", start_time="10:00 PM")],
+            caption=self.JUPITER_CAPTION + " this Saturday DJ X at 10pm")
+        self.assertEqual(len(p), 1)
+        self.assertTrue(p[0]["isEvent"])
+
+    def test_quiet_saturday_doors_open_without_vibe_language_still_lists(self):
+        # Regression: do not over-hide quiet announcements that merely
+        # mention Saturday without vibe/atmosphere promo language.
+        p = self._payloads([mk_event(
+            event_name=None, artists=[], start_date="10-04-2026",
+            start_time=None, venue="Jupiter")],
+            caption="Saturday. Doors open.")
+        self.assertTrue(p[0]["isEvent"])
+
+    def test_hidden_vibe_row_still_carries_its_key(self):
+        p = self._payloads([mk_event(
+            event_name=None, start_date="10-04-2026", start_time=None,
+            recurrence="weekly")],
+            caption=self.JUPITER_CAPTION,
+            post_type="recurring")
+        self.assertFalse(p[0]["isEvent"])
+        self.assertTrue(p[0].get("shortcode"))
