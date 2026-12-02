@@ -31,7 +31,10 @@ import { Event } from '../../../interface/objects/simpleObject';
 import { pageChunks } from '../../../utils/pageChunks';
 import {
   arrowPicks,
+  dupeReasonChipClass,
+  dupeReasonChipStyle,
   groupHeaderLabels,
+  groupReasonChips,
   idsToKeep,
   initialKeepId,
   reviewKeyAction,
@@ -58,6 +61,9 @@ interface GroupPair {
   event_b_id: number;
   score: number;
   match_type: string;
+  // Why this pair matched (LAF-128). Atomic chips; combo reasons expand to several.
+  reason?: string;
+  chips?: { id: string; label: string; color: string }[];
 }
 interface Group {
   key: number;
@@ -670,6 +676,7 @@ const Index = () => {
                   pairs: g.pairs,
                   strong: g.strong,
                 });
+                const reasonChips = groupReasonChips(g.pairs);
                 const isActive = g.key === activeGroupKey;
                 return (
                   <div
@@ -680,7 +687,7 @@ const Index = () => {
                       if (!isActive) activateGroup(g);
                     }}
                   >
-                    <div className="flex items-center gap-3 mb-4 flex-wrap">
+                    <div className="flex items-center gap-3 mb-2 md:mb-3 flex-wrap">
                       <input
                         type="checkbox"
                         checked={selectedGroups.has(g.key)}
@@ -710,6 +717,19 @@ const Index = () => {
                         Delete all ]
                       </button>
                     </div>
+                    {reasonChips.length > 0 && (
+                      <div className="flex flex-wrap gap-2 mb-4" aria-label="Why these look like duplicates">
+                        {reasonChips.map((chip) => (
+                          <span
+                            key={chip.id}
+                            className={dupeReasonChipClass()}
+                            style={dupeReasonChipStyle(chip.color)}
+                          >
+                            {chip.label}
+                          </span>
+                        ))}
+                      </div>
+                    )}
 
                     <div className={adminDupesEventRowClass()}>
                       {g.events.map((ev) => {

@@ -1,0 +1,118 @@
+"""Why a pending pair matched — atomic owner-facing chips (LAF-128).
+
+EventMatch only stores match_type + score. pair_reason re-derives an
+internal combo code; pair_reason_chips expands it to the 6 easy-to-tell-
+apart chips the duplicates UI shows (owner 2026-12-01).
+"""
+from datetime import datetime, time, timedelta
+
+from django.test import TestCase
+from django.utils import timezone
+
+from c_admin.models import Account
+from event.dedupe import (
+    ATOMIC_CHIPS,
+    REASON_TO_CHIPS,
+    event_signature,
+    pair_reason,
+    pair_reason_chips,
+    pair_reason_payload,
+    wide_net_reason,
+)
+from event.models import Event, Venue
+
+
+class PairReasonTests(TestCase):
+    def setUp(self):
+        self.day = timezone.localdate() + timedelta(days=4)
+        self.acct = Account.objects.create(user='reason_acct', forLocation='LA')
+
+    def _ev(self, name, post, venue='Room', address='Main 1', city='LA',
+            day=None, start_time=None, poster=None, image_dhash=None, **kw):
+        when = timezone.make_aware(
+            datetime.combine(day or self.day, time(21, 0)))
+        return Event.objects.create(
+            name=name, shortcode=post, start_date=when, start_time=start_time,
+            orig_link='https://www.instagram.com/p/%s/' % post,
+            poster=poster or self.acct, is_event=True, is_duplicate=False,
+            suppressed=False, image_dhash=image_dhash,
+            venue=Venue.objects.create(name=venue, address=address, city=city),
+            **kw)
+
+    def _sigs(self, a, b):
+        a = Event.objects.select_related('venue').get(id=a.id)
+        b = Event.objects.select_related('venue').get(id=b.id)
+        return event_signature(a), event_signature(b)
+
+    def test_six_atomic_chips_with_owner_colors(self):
+        self.assertEqual(set(ATOMIC_CHIPS), {
+            'title', 'place', 'time', 'flyer', 'instagram', 'poster',
+        })
+        self.assertEqual(ATOMIC_CHIPS['title']['color'], '#38BDF8')
+        self.assertEqual(ATOMIC_CHIPS['place']['color'], '#F59E0B')
+        self.assertEqual(ATOMIC_CHIPS['time']['color'], '#A78BFA')
+        self.assertEqual(ATOMIC_CHIPS['flyer']['color'], '#FB7185')
+        self.assertEqual(ATOMIC_CHIPS['instagram']['color'], '#34D399')
+        self.assertEqual(ATOMIC_CHIPS['poster']['color'], '#94A3B8')
+
+    def test_twelve_combo_codes_expand_to_atomics(self):
+        # 9 wide-net + exact_link + fused + venue_anchor.
+        live = {
+            'same_title_same_place', 'same_title', 'same_place_untitled',
+            'same_place_same_time', 'same_place_near_title',
+            'same_place_similar_title', 'same_flyer', 'similar_flyer',
+            'same_place_day', 'exact_link', 'fused', 'venue_anchor',
+        }
+        self.assertEqual(len(live), 12)
+        self.assertTrue(live.issubset(REASON_TO_CHIPS))
+        # Combo example: title + place, not one mashed label.
+        self.assertEqual(
+            REASON_TO_CHIPS['same_title_same_place'], ('title', 'place'))
+        self.assertEqual(
+            REASON_TO_CHIPS['venue_anchor'], ('poster', 'place', 'time'))
+
+    def test_exact_link_is_instagram_chip(self):
+        a = self._ev('Same Show', 'POSTA', venue='Club')
+        b = self._ev('Same Show', 'POSTB', venue='Club')
+        sa, sb = self._sigs(a, b)
+        self.assertEqual(pair_reason('exact_link', sa, sb), 'exact_link')
+        payload = pair_reason_payload('exact_link', sa, sb)
+        self.assertEqual(
+            [c['id'] for c in payload['chips']], ['instagram'])
+        self.assertEqual(payload['chips'][0]['label'], 'Instagram link')
+
+    def test_same_title_different_rooms_is_title_only(self):
+        a = self._ev('Happy Hour', 'POSTA', venue='Bar Uno', address='Tonalá 23')
+        b = self._ev('Happy Hour', 'POSTB', venue='Cantina Dos', address='Juárez 70')
+        sa, sb = self._sigs(a, b)
+        self.assertEqual(wide_net_reason(sa, sb), 'same_title')
+        _code, chips = pair_reason_chips('fuzzy', sa, sb)
+        self.assertEqual([c['id'] for c in chips], ['title'])
+
+    def test_venue_anchor_shows_poster_place_and_time(self):
+        a = self._ev(None, 'POSTA', venue='Bazaar', address='Tonala 308 Roma')
+        b = self._ev(None, 'POSTB', venue='Bazaar', address='Tonala 308 Roma Sur')
+        sa, sb = self._sigs(a, b)
+        self.assertEqual(pair_reason('fuzzy', sa, sb), 'venue_anchor')
+        _code, chips = pair_reason_chips('fuzzy', sa, sb)
+        self.assertEqual([c['id'] for c in chips], ['poster', 'place', 'time'])
+
+    def test_same_flyer_is_flyer_chip(self):
+        dhash = '0123456789abcdef'
+        a = self._ev('Alpha Night', 'POSTA', venue='Room A', image_dhash=dhash)
+        b = self._ev('Beta Party', 'POSTB', venue='Room B', address='Other 9',
+                     image_dhash=dhash)
+        sa, sb = self._sigs(a, b)
+        _code, chips = pair_reason_chips('fuzzy', sa, sb)
+        self.assertEqual([c['id'] for c in chips], ['flyer'])
+        self.assertEqual(chips[0]['color'], '#FB7185')
+
+    def test_fused_across_adjacent_days_is_title_chip(self):
+        a = self._ev('Sunset Rave', 'POSTA', venue='Foro', day=self.day)
+        b = self._ev('Sunset Rave', 'POSTB', venue='Foro',
+                     day=self.day + timedelta(days=1))
+        sa, sb = self._sigs(a, b)
+        self.assertIsNone(wide_net_reason(sa, sb))
+        self.assertEqual(pair_reason('fuzzy', sa, sb), 'fused')
+        _code, chips = pair_reason_chips('fuzzy', sa, sb)
+        self.assertEqual([c['id'] for c in chips], ['title'])

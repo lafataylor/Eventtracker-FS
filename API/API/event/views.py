@@ -10,6 +10,7 @@ from .visibility import (hide_pending_duplicate_extras,
                          partition_pending_match_groups,
                          pending_duplicate_loser_ids, reviewable_matches)
 from .management.commands.detect_duplicates import completeness
+from .dedupe import event_signature, pair_reason_payload
 from .ingest import (build_source_key, coerce_int, normalize_poster_name,
                      normalize_text, resolve_venue, upsert_event)
 from django.db import transaction
@@ -1564,13 +1565,20 @@ def get_event_matches(request):
                        Coalesce('_a_upcoming', '_b_upcoming'),
                        Coalesce('_b_upcoming', '_a_upcoming')))
                    .order_by(F('_soonest').asc(nulls_last=True), 'id')[:limit])
-        data = [{
-            "match_id": m.id,
-            "score": m.score,
-            "match_type": m.match_type,
-            "event_a": EventSerializer(m.event_a).data,
-            "event_b": EventSerializer(m.event_b).data,
-        } for m in matches]
+        data = []
+        for m in matches:
+            row = {
+                "match_id": m.id,
+                "score": m.score,
+                "match_type": m.match_type,
+                "event_a": EventSerializer(m.event_a).data,
+                "event_b": EventSerializer(m.event_b).data,
+            }
+            row.update(pair_reason_payload(
+                m.match_type,
+                event_signature(m.event_a),
+                event_signature(m.event_b)))
+            data.append(row)
         pending_total = visible.filter(status='pending').count()
         return Success({"matches": data, "pending_total": pending_total})
     except Exception as e:
@@ -1604,6 +1612,22 @@ def _group_posts(g, events):
         e = events[i]
         posts.add(e.shortcode or e.orig_link or ('id', e.id))
     return frozenset(posts)
+
+
+def _pair_row_with_reason(m):
+    """One pending pair for the groups API, with why-it-matched chips."""
+    row = {
+        "match_id": m.id,
+        "event_a_id": m.event_a_id,
+        "event_b_id": m.event_b_id,
+        "score": m.score,
+        "match_type": m.match_type,
+    }
+    row.update(pair_reason_payload(
+        m.match_type,
+        event_signature(m.event_a),
+        event_signature(m.event_b)))
+    return row
 
 
 def _collapse_later_weeks(ordered, events):
@@ -1689,8 +1713,7 @@ def get_event_match_groups(request):
                 "events": [EventSerializer(events[i]).data
                            for i in sorted(g['ids'], key=lambda i: (events[i].start_date is None,
                                                                     events[i].start_date or timezone.now(), i))],
-                "pairs": [{"match_id": m.id, "event_a_id": m.event_a_id, "event_b_id": m.event_b_id,
-                           "score": m.score, "match_type": m.match_type} for m in g['pairs']],
+                "pairs": [_pair_row_with_reason(m) for m in g['pairs']],
             })
         return Success({"groups": data, "total_groups": len(ordered),
                         "pending_total": len(matches), "offset": offset, "limit": limit})

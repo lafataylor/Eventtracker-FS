@@ -524,6 +524,86 @@ def wide_net_flag_score(reason, a, b):
     return WIDE_NET_SCORE
 
 
+# Owner-facing why-this-pair chips (LAF-128 / 2026-12-01). EventMatch only
+# stores match_type + score; the nightly pass drops the wide-net code once
+# the fused bar clears. Re-derive at read time so /admin/duplicates can say
+# why, not only "85% match".
+#
+# Internally there are 12 combo reason codes (9 wide_net + exact_link +
+# fused + venue_anchor). The UI shows at most these 6 atomic chips; a combo
+# expands to several. Colors picked for dark admin UI / mist-white text
+# (owner 2026-12-01).
+ATOMIC_CHIPS = {
+    'title': {'label': 'Title', 'color': '#38BDF8'},          # sky
+    'place': {'label': 'Place', 'color': '#F59E0B'},          # amber
+    'time': {'label': 'Time/day', 'color': '#A78BFA'},        # violet
+    'flyer': {'label': 'Flyer', 'color': '#FB7185'},          # rose
+    'instagram': {'label': 'Instagram link', 'color': '#34D399'},  # emerald
+    'poster': {'label': 'Same poster', 'color': '#94A3B8'},   # slate
+}
+
+# Which atomic chips each internal reason code expands to.
+REASON_TO_CHIPS = {
+    'exact_link': ('instagram',),
+    'venue_anchor': ('poster', 'place', 'time'),
+    'fused': ('title',),
+    'same_title_same_place': ('title', 'place'),
+    'same_title': ('title',),
+    'same_place_untitled': ('place', 'time'),
+    'same_place_same_time': ('place', 'time'),
+    'same_place_near_title': ('title', 'place'),
+    'same_place_similar_title': ('title', 'place'),
+    'same_flyer': ('flyer',),
+    'similar_flyer': ('flyer',),
+    'same_place_day': ('place', 'time'),
+    'phash': ('flyer',),
+    'fuzzy': ('title',),
+}
+
+
+def pair_reason(match_type, a, b):
+    """Stable internal reason code for one EventMatch (not shown alone).
+
+    Prefer the most specific cause. exact_link / phash come from the stored
+    match_type. Untitled venue-anchor is checked before the wide net so
+    "same account, place & date" is not flattened to same_place_untitled.
+    Wide-net codes beat a bare fused score when both apply.
+    """
+    if match_type == 'exact_link':
+        return 'exact_link'
+    if match_type == 'phash':
+        return 'phash'
+    if venue_anchor_applies(a, b):
+        return 'venue_anchor'
+    wide = wide_net_reason(a, b)
+    if wide:
+        return wide
+    if score_pair(a, b) >= FUZZY_THRESHOLD:
+        return 'fused'
+    return 'fuzzy'
+
+
+def pair_reason_chips(match_type, a, b):
+    """Atomic chip dicts (id/label/color) for one pair, combo → many chips."""
+    code = pair_reason(match_type, a, b)
+    ids = REASON_TO_CHIPS.get(code) or REASON_TO_CHIPS['fuzzy']
+    chips = []
+    for chip_id in ids:
+        meta = ATOMIC_CHIPS[chip_id]
+        chips.append({
+            'id': chip_id,
+            'label': meta['label'],
+            'color': meta['color'],
+        })
+    return code, chips
+
+
+def pair_reason_payload(match_type, a, b):
+    """reason (internal) + chips (owner-facing) for match API rows."""
+    code, chips = pair_reason_chips(match_type, a, b)
+    return {'reason': code, 'chips': chips}
+
+
 _TITLE_FILLER = {'at', 'en', 'im', 'in', 'the', 'el', 'la', 'de', 'del', 'x', 'w', 'with'}
 
 

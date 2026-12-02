@@ -108,6 +108,17 @@ class GroupingTests(GroupFixtureMixin, TestCase):
         self.assertEqual({p['match_id'] for p in g['pairs']}, {p1.id, p2.id})
         self.assertTrue(g['strong'])
 
+    def test_each_pair_carries_atomic_why_matched_chips(self):
+        # Owner 2026-12-01 / LAF-128: six atomic chips, not one mashed label.
+        a, b = self._ev('Same Post A'), self._ev('Same Post B')
+        self._pair(a, b, score=100.0, match_type='exact_link')
+        g = self._groups()['groups'][0]
+        pair = g['pairs'][0]
+        self.assertEqual(pair['reason'], 'exact_link')
+        self.assertEqual(
+            [(c['id'], c['label'], c['color']) for c in pair['chips']],
+            [('instagram', 'Instagram link', '#34D399')])
+
     def test_weak_pairs_sharing_an_event_stay_separate(self):
         # Owner 2026-11-29: same_place_day / mid-flyer at 80 must not
         # transitively glue into "N listings, one event". A-B @80 and B-C
