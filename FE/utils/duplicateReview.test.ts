@@ -92,24 +92,22 @@ test('weak pairs do not claim one event or up to the max percent', () => {
   );
 });
 
-test('mixed overlapping clusters stay unlabeled as one event', () => {
-  // Owner 2026-12-01: collapse A≈B≈C into one card, but a 91 fused edge
-  // glued to 80 venue flags must not say "one event · up to 91%".
+test('weak pairs do not claim one event even if a high score sits nearby', () => {
+  // Partition keeps weak edges pairwise; a lone weak card never says
+  // "one event". Header still shows that pair's own score.
   assert.deepEqual(
     groupHeaderLabels({
-      eventCount: 5,
+      eventCount: 2,
       strong: false,
-      pairs: [
-        { score: 91, match_type: 'fuzzy' },
-        { score: 80, match_type: 'fuzzy' },
-        { score: 80, match_type: 'fuzzy' },
-      ],
+      pairs: [{ score: 85, match_type: 'fuzzy' }],
     }),
-    { title: '5 listings', match: '91% match' },
+    { title: '2 listings', match: '85% match' },
   );
 });
 
-test('atomic chips dedupe across pairs and keep first-seen order', () => {
+test('atomic chips are the intersection across pairs, not the union', () => {
+  // Owner 2026-12-02: Flyer from one edge + Place/Time from another must
+  // not light Flyer+Title+Place+Time on the group header.
   assert.deepEqual(
     groupReasonChips([
       {
@@ -125,11 +123,27 @@ test('atomic chips dedupe across pairs and keep first-seen order', () => {
         ],
       },
     ]),
-    [
-      { id: 'title', label: 'Title', color: '#38BDF8' },
-      { id: 'place', label: 'Place', color: '#F59E0B' },
-      { id: 'time', label: 'Time/day', color: '#A78BFA' },
-    ],
+    [{ id: 'place', label: 'Place', color: '#F59E0B' }],
+  );
+});
+
+test('heterogeneous pair reasons yield no shared chips', () => {
+  assert.deepEqual(
+    groupReasonChips([
+      {
+        chips: [{ id: 'flyer', label: 'Flyer', color: '#FB7185' }],
+      },
+      {
+        chips: [
+          { id: 'place', label: 'Place', color: '#F59E0B' },
+          { id: 'time', label: 'Time/day', color: '#A78BFA' },
+        ],
+      },
+      {
+        chips: [{ id: 'title', label: 'Title', color: '#38BDF8' }],
+      },
+    ]),
+    [],
   );
 });
 

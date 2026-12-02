@@ -1661,12 +1661,13 @@ def _collapse_later_weeks(ordered, events):
 def get_event_match_groups(request):
     """The review page as GROUPS.
 
-    Pending pairs connected through shared events form one card (plus
-    identical flyer URL on that local day), so one flyer is not re-decided
-    across many pair rows — similar_flyer / wide_net are all-pairs on a day
-    (owner 2026-12-01). strong=True only when every edge in the card is
-    exact_link or score >= STRONG_GROUP_SCORE; mixed / weak clusters stay
-    unlabeled as "one event" (owner 2026-11-29, 36@91% case).
+    Strong pending edges (exact same Instagram post, or score at/above
+    STRONG_GROUP_SCORE) connected through shared events form one card, plus
+    identical flyer URL on that local day among those strong members.
+    Weak review edges (same_place_day / mid-flyer / wide-net 80–85) stay
+    their own pair so they cannot transitive-glue unrelated same-day events
+    into one card with a union of reason chips (owner 2026-12-02 Dec 5
+    CDMX 17@85%; earlier 2026-11-29 36@91%).
 
     Later weeks of the SAME posts are not listed: a verdict already carries
     (Toledo Rooftop / Ololo / Saint-Jacques, owner 2026-11-14). Different

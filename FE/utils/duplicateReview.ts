@@ -89,12 +89,11 @@ function pairLooksStrong(p: { score: number; match_type: string }): boolean {
   return p.match_type === 'exact_link' || (p.score || 0) >= STRONG_GROUP_SCORE;
 }
 
-/** Header chips for one review group (owner 2026-11-29 / 2026-12-01).
+/** Header chips for one review group (owner 2026-11-29 / 2026-12-02).
 
-Strong clusters (every edge is same Instagram post or fused score ~90+)
-may say "N listings, one event" and "up to X%". Weak or mixed clusters
-(overlapping similar_flyer / wide-net pairs collapsed into one card) must
-not imply every listing is the max match — no "one event".
+Strong clusters (same Instagram post, or fused score ~90+) may say
+"N listings, one event" and "up to X%". Weak review pairs stay pairwise
+and must not imply every card is the max match — no "one event".
 */
 export function groupHeaderLabels(input: {
   eventCount: number;
@@ -155,8 +154,12 @@ export function dupeReasonChipStyle(color: string): {
 }
 
 /**
- * Unique atomic chips for a review group, first-seen order.
- * Combo reasons expand to several chips; duplicates across pairs collapse.
+ * Atomic chips that hold for EVERY pair in the group (intersection).
+ *
+ * Owner 2026-12-02: a transitive weak blob used to union Flyer from one
+ * edge with Title/Place/Time from others and light all four. Chips must
+ * reflect signals that are true for each pair, not the union across the
+ * card. Single-pair groups (the weak-edge default) keep that pair's chips.
  * Falls back to Instagram / Title when the API has not yet shipped chips.
  */
 export function groupReasonChips(
@@ -165,17 +168,29 @@ export function groupReasonChips(
     match_type?: string;
   }[],
 ): DupeReasonChip[] {
+  if (pairs.length === 0) return [];
+
+  const lists = pairs.map((p) => {
+    if (p.chips && p.chips.length > 0) return p.chips;
+    return p.match_type === 'exact_link'
+      ? [FALLBACK_ATOMIC.instagram]
+      : [FALLBACK_ATOMIC.title];
+  });
+
+  const sharedIds = new Set(lists[0].map((c) => c.id).filter(Boolean));
+  for (const list of lists.slice(1)) {
+    const ids = new Set(list.map((c) => c.id).filter(Boolean));
+    Array.from(sharedIds).forEach((id) => {
+      if (!ids.has(id)) sharedIds.delete(id);
+    });
+  }
+
   const out: DupeReasonChip[] = [];
   const seen = new Set<string>();
-  for (const p of pairs) {
-    const list =
-      p.chips && p.chips.length > 0
-        ? p.chips
-        : p.match_type === 'exact_link'
-          ? [FALLBACK_ATOMIC.instagram]
-          : [FALLBACK_ATOMIC.title];
+  // Preserve first-seen order from the first pair that carries each id.
+  for (const list of lists) {
     for (const chip of list) {
-      if (!chip?.id || seen.has(chip.id)) continue;
+      if (!chip?.id || !sharedIds.has(chip.id) || seen.has(chip.id)) continue;
       seen.add(chip.id);
       out.push({
         id: chip.id,

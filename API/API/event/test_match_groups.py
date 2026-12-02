@@ -13,20 +13,18 @@ Essex Club Thursday, five accounts, judged once per week for ten weeks).
 
 Owner 2026-11-29 (36 listings @ "up to 91%"): transitive union over every
 pending edge glued a busy venue night of weak same_place_day / mid-flyer
-flags (80–85) into one blob around a single strong lookalike and the UI
-said "one event". Owner 2026-12-01 flipped the other way: isolating every
-weak pair made the SAME flyer reappear across many pair rows (similar_flyer
-/ wide_net are all-pairs on a day — A≈B and A≈C are separate cards). Prefer
-one cluster per connected component again; only mark strong (and say
-"one event") when EVERY pending edge in the group is strong.
+flags (80–85) into one blob around a single strong lookalike. Owner
+2026-12-01 briefly collapsed weak pairs again so similar_flyer all-pairs
+would not flood rows; owner 2026-12-02 (17 Dec 5 CDMX @85%, Flyer+Title+
+Place+Time/day chips lit while venues/titles/flyers differ) restored the
+pairwise rule: weak edges must not transitive-union, and chips must reflect
+real pairwise reasons — not a union across unrelated edges.
 
 Rules pinned here:
-* every pending pair connected through shared events is ONE review group
-  (collapse overlapping pairs so one flyer is not re-decided across rows);
-* identical orig_thumb on the same local day also joins those groups;
-* strong=True only when every pair in the group is exact_link or score
-  >= STRONG_GROUP_SCORE — mixed / weak clusters stay strong=False so the
-  header never claims "one event" for a venue-night clique;
+* a STRONG group is every pending strong pair connected through shared
+  events, plus events on that day carrying the identical flyer image;
+* a WEAK review pair (score under the strong bar) is its own group and
+  must not transitively glue other pending pairs into one blob;
 * the same image on a different day from different posts does NOT join;
 * later weeks of the SAME posts are one review group (soonest), not a copy
   for every Thursday (Toledo Rooftop / Ololo, owner 2026-11-14);
@@ -124,9 +122,10 @@ class GroupingTests(GroupFixtureMixin, TestCase):
             [(c['id'], c['label'], c['color']) for c in pair['chips']],
             [('instagram', 'Instagram link', '#34D399')])
 
-    def test_weak_pairs_sharing_an_event_form_one_weak_group(self):
-        # Owner 2026-12-01: A-B @80 and B-C @80 must be ONE card so flyer B
-        # is not re-judged on two rows. Still strong=False — never "one event".
+    def test_weak_pairs_sharing_an_event_stay_separate(self):
+        # Owner 2026-11-29 / 2026-12-02: same_place_day / mid-flyer at 80
+        # must not transitively glue into one card. A-B @80 and B-C @80
+        # are two review cards, not one blob of three.
         from event.dedupe import SAME_PLACE_DAY_REVIEW_SCORE, STRONG_GROUP_SCORE
         self.assertLess(SAME_PLACE_DAY_REVIEW_SCORE, STRONG_GROUP_SCORE)
         a, b, c = (self._ev('Kids of Immigrants'),
@@ -135,15 +134,18 @@ class GroupingTests(GroupFixtureMixin, TestCase):
         p1 = self._pair(a, b, score=SAME_PLACE_DAY_REVIEW_SCORE)
         p2 = self._pair(b, c, score=SAME_PLACE_DAY_REVIEW_SCORE)
         data = self._groups()
-        self.assertEqual(data['total_groups'], 1)
-        g = data['groups'][0]
-        self.assertFalse(g['strong'])
-        self.assertEqual({e['id'] for e in g['events']}, {a.id, b.id, c.id})
-        self.assertEqual({p['match_id'] for p in g['pairs']}, {p1.id, p2.id})
+        self.assertEqual(data['total_groups'], 2)
+        by_pairs = {frozenset(p['match_id'] for p in g['pairs']): g
+                    for g in data['groups']}
+        self.assertEqual(set(by_pairs), {frozenset([p1.id]), frozenset([p2.id])})
+        for g in data['groups']:
+            self.assertFalse(g['strong'])
+            self.assertEqual(len(g['events']), 2)
 
-    def test_similar_flyer_star_collapses_to_one_group(self):
-        # similar_flyer / wide_net compare all-pairs on a day: A≈B, A≈C, A≈D
-        # used to be three review rows with flyer A on every one. One cluster.
+    def test_similar_flyer_star_stays_pairwise(self):
+        # similar_flyer / wide_net enqueue all-pairs on a day: A≈B, A≈C, A≈D.
+        # Prefer three honest pair cards over one transitive blob that then
+        # unions Flyer chips with unrelated Place/Title edges (owner 2026-12-02).
         from event.dedupe import SIMILAR_FLYER_REVIEW_SCORE
         hub = self._ev('Brand Template Hub')
         a = self._ev('Crop Cousin A')
@@ -155,18 +157,19 @@ class GroupingTests(GroupFixtureMixin, TestCase):
             self._pair(hub, c, score=SIMILAR_FLYER_REVIEW_SCORE),
         ]
         data = self._groups()
-        self.assertEqual(data['total_groups'], 1)
-        g = data['groups'][0]
-        self.assertFalse(g['strong'])
-        self.assertEqual({e['id'] for e in g['events']},
-                         {hub.id, a.id, b.id, c.id})
-        self.assertEqual({p['match_id'] for p in g['pairs']},
-                         {p.id for p in pairs})
+        self.assertEqual(data['total_groups'], 3)
+        for g in data['groups']:
+            self.assertFalse(g['strong'])
+            self.assertEqual(len(g['events']), 2)
+            self.assertEqual(len(g['pairs']), 1)
+        self.assertEqual(
+            {p['match_id'] for g in data['groups'] for p in g['pairs']},
+            {p.id for p in pairs})
 
-    def test_mixed_strong_and_weak_cluster_is_not_labeled_strong(self):
-        # The 36@91% shape: fused lookalike at 91 glued to venue-night 80s.
-        # Collapse to one card (owner 2026-12-01) but strong=False so the
-        # header cannot say "one event · up to 91%" for the whole clique.
+    def test_weak_edges_do_not_glue_onto_a_strong_cluster(self):
+        # The 36@91% shape: one fused lookalike at 91 next to a chain of
+        # venue-night flags at 80. The strong pair stays a cluster; each
+        # weak pair is its own card — the 80s must not pull into the 91.
         from event.dedupe import SAME_PLACE_DAY_REVIEW_SCORE, STRONG_GROUP_SCORE
         sunset_a = self._ev('Sunset Music Sessions')
         sunset_b = self._ev('Sunset Music Sessions at Terraza')
@@ -178,15 +181,52 @@ class GroupingTests(GroupFixtureMixin, TestCase):
         w1 = self._pair(other_a, other_b, score=SAME_PLACE_DAY_REVIEW_SCORE)
         w2 = self._pair(other_b, other_c, score=SAME_PLACE_DAY_REVIEW_SCORE)
         data = self._groups()
-        self.assertEqual(data['total_groups'], 1)
-        g = data['groups'][0]
-        self.assertFalse(g['strong'])
-        self.assertEqual({e['id'] for e in g['events']},
-                         {sunset_a.id, sunset_b.id, other_a.id, other_b.id,
-                          other_c.id})
-        self.assertEqual({p['match_id'] for p in g['pairs']},
-                         {strong.id, glue.id, w1.id, w2.id})
+        self.assertEqual(data['total_groups'], 4)
+        strong_groups = [g for g in data['groups'] if g['strong']]
+        weak_groups = [g for g in data['groups'] if not g['strong']]
+        self.assertEqual(len(strong_groups), 1)
+        self.assertEqual({e['id'] for e in strong_groups[0]['events']},
+                         {sunset_a.id, sunset_b.id})
+        self.assertEqual({p['match_id'] for p in strong_groups[0]['pairs']},
+                         {strong.id})
+        self.assertEqual(len(weak_groups), 3)
+        weak_pair_ids = {frozenset(p['match_id'] for p in g['pairs'])
+                         for g in weak_groups}
+        self.assertEqual(weak_pair_ids,
+                         {frozenset([glue.id]), frozenset([w1.id]),
+                          frozenset([w2.id])})
         self.assertGreaterEqual(STRONG_GROUP_SCORE, 90.0)
+
+    def test_dec5_cdmx_wide_net_clique_stays_pairwise(self):
+        # Owner 2026-12-02 screenshots: 17 Dec 5 CDMX listings @85% with
+        # Flyer+Title+Place+Time/day chips all lit while venues/titles/flyers
+        # clearly differ. A WIDE_NET_SCORE star/clique must not become one
+        # card; each weak edge is its own pair so chips stay pairwise.
+        from event.dedupe import WIDE_NET_SCORE
+        names = [
+            'Jazz at Zinco', 'Techno Warehouse', 'Rooftop Sunset',
+            'Vinyl Night Roma', 'Cumbia Social', 'Afterhours Warehouse',
+            'Gallery Opening', 'Comedy Club Set', 'Salsa Social',
+            'House Night Polanco', 'Indie Showcase', 'Poetry Slam',
+            'Drum Circle', 'Film Screening', 'Taco Pop-up',
+            'DJ Battle Finals', 'Acoustic Session',
+        ]
+        events = [self._ev(n) for n in names]
+        hub = events[0]
+        pairs = [self._pair(hub, other, score=WIDE_NET_SCORE)
+                 for other in events[1:]]
+        data = self._groups()
+        self.assertEqual(data['total_groups'], len(pairs))
+        for g in data['groups']:
+            self.assertFalse(g['strong'])
+            self.assertEqual(len(g['events']), 2)
+            self.assertEqual(len(g['pairs']), 1)
+            self.assertEqual(g['pairs'][0]['score'], WIDE_NET_SCORE)
+            # Chips on a lone weak pair must come from that pair only —
+            # never a transitive union of Flyer+Title+Place+Time.
+            chip_ids = {c['id'] for c in g['pairs'][0]['chips']}
+            self.assertTrue(chip_ids)
+            self.assertLessEqual(len(chip_ids), 3)
 
     def test_exact_link_chain_still_groups_regardless_of_score(self):
         # Same Instagram post re-scraped as several rows: score is 0 but
@@ -201,19 +241,14 @@ class GroupingTests(GroupFixtureMixin, TestCase):
         self.assertEqual({e['id'] for e in g['events']}, {a.id, b.id, c.id})
         self.assertEqual({p['match_id'] for p in g['pairs']}, {p1.id, p2.id})
 
-    def test_mid_band_wide_net_chain_is_one_weak_group(self):
+    def test_mid_band_wide_net_score_is_weak(self):
         # WIDE_NET_SCORE (85) and SIMILAR_FLYER_REVIEW_SCORE (80) sit under
-        # the strong bar; overlapping pairs still collapse, labeled weak.
+        # the strong bar; a chain of them must not become one component.
         from event.dedupe import SIMILAR_FLYER_REVIEW_SCORE, WIDE_NET_SCORE
         a, b, c = self._ev('Alpha Night'), self._ev('Beta Party'), self._ev('Gamma Set')
-        p1 = self._pair(a, b, score=SIMILAR_FLYER_REVIEW_SCORE)
-        p2 = self._pair(b, c, score=WIDE_NET_SCORE)
-        data = self._groups()
-        self.assertEqual(data['total_groups'], 1)
-        g = data['groups'][0]
-        self.assertFalse(g['strong'])
-        self.assertEqual({e['id'] for e in g['events']}, {a.id, b.id, c.id})
-        self.assertEqual({p['match_id'] for p in g['pairs']}, {p1.id, p2.id})
+        self._pair(a, b, score=SIMILAR_FLYER_REVIEW_SCORE)
+        self._pair(b, c, score=WIDE_NET_SCORE)
+        self.assertEqual(self._groups()['total_groups'], 2)
 
     def test_the_same_flyer_on_the_same_day_joins_two_pairs(self):
         a = self._ev('Thu Thu', thumb='https://img/same.jpg')
