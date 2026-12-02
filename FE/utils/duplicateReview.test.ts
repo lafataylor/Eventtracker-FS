@@ -153,3 +153,13 @@ test('chip style uses the owner-picked hex colors', () => {
   assert.match(dupeReasonChipClass(), /items-center/);
   assert.match(dupeReasonChipClass(), /justify-center/);
 });
+
+test('poster chip label is Same account (slate)', () => {
+  // Empty label forces FALLBACK_ATOMIC so a rename cannot drift unnoticed.
+  assert.deepEqual(
+    groupReasonChips([
+      { chips: [{ id: 'poster', label: '', color: '#94A3B8' }] },
+    ]),
+    [{ id: 'poster', label: 'Same account', color: '#94A3B8' }],
+  );
+});
