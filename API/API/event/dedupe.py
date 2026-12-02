@@ -136,6 +136,82 @@ def venue_text(venue):
     return ' '.join(p for p in (venue.name, venue.address, venue.city) if p)
 
 
+# --- city gate (LAF-133, 2026-12-01) ---------------------------------------
+# Owner: duplicates review must never pair events from different cities.
+# City of record is Event.forLocation (with poster.forLocation fallback), the
+# same assigned-metro field the admin city dropdown uses — not venue.city,
+# which is free-text neighbourhood noise ("Roma", "Kreuzberg").
+DEDUP_CITIES = ('Los Angeles', 'Mexico City', 'Berlin', 'Bali')
+
+
+def _city_token_key(value):
+    return re.sub(r'[^a-z0-9]+', '', (value or '').lower())
+
+
+# Canonical metros plus the short tags that show up on accounts / rows
+# (migration 0008: "unnormalised variants"). Keep this list short on purpose:
+# do NOT fold neighbourhood aliases in — "Centro" as a mistaken forLocation
+# must stay unknown, not silently become Mexico City.
+_CITY_KEY_TO_METRO = {_city_token_key(c): c for c in DEDUP_CITIES}
+_CITY_KEY_TO_METRO.update({
+    'la': 'Los Angeles',
+    'cdmx': 'Mexico City',
+    'ciudaddemexico': 'Mexico City',
+    'df': 'Mexico City',
+})
+
+
+def forlocation_metros(raw):
+    """Known metros named in a forLocation string (comma-separated ok).
+
+    Returns a frozenset of canonical city names. Empty means unknown / blank
+    / unrecognised — not "every city".
+    """
+    raw = (raw or '').strip()
+    if not raw:
+        return frozenset()
+    out = set()
+    for part in raw.split(','):
+        part = part.strip()
+        if not part or part.lower() == 'general':
+            continue
+        metro = _CITY_KEY_TO_METRO.get(_city_token_key(part))
+        if metro:
+            out.add(metro)
+    return frozenset(out)
+
+
+def event_city_metros(event):
+    """Assigned metros for one Event row (forLocation, else poster)."""
+    raw = getattr(event, 'forLocation', None)
+    metros = forlocation_metros(raw)
+    if metros:
+        return metros
+    poster = getattr(event, 'poster', None)
+    return forlocation_metros(getattr(poster, 'forLocation', None) if poster else None)
+
+
+def cities_compatible(a, b):
+    """True when a fuzzy / wide-net pair is allowed across city tags.
+
+    Rules (owner 2026-12-01: same city, or unknown carefully):
+      - both known and share a metro              -> ok
+      - both known and no shared metro            -> never
+      - both unknown/blank                        -> ok (legacy untagged rows;
+        existing fixtures and true same-city misses with blank tags)
+      - one known, one unknown                    -> only when same_place();
+        blocks flyer-only glue of a tagged Berlin card to an untagged
+        different room that reuses a template
+    """
+    ca = a.get('city_metros') or frozenset()
+    cb = b.get('city_metros') or frozenset()
+    if ca and cb:
+        return bool(ca & cb)
+    if not ca and not cb:
+        return True
+    return same_place(a, b)
+
+
 def event_signature(event):
     """Normalised comparison fields for one event (venue must be preloaded)."""
     d = event.start_date.date() if event.start_date else None
@@ -170,6 +246,9 @@ def event_signature(event):
         # Flyer fingerprint. Empty/None means never hashed; the wide net
         # ignores those rather than treating blank as a match.
         'image_dhash': (event.image_dhash or '').lower() or None,
+        # Assigned metros from forLocation (poster fallback). Empty frozenset
+        # = unknown. Hard-gates fuzzy / wide-net pairing — see cities_compatible.
+        'city_metros': event_city_metros(event),
     }
 
 
@@ -216,6 +295,7 @@ def score_pair(a, b):
     """Fused 0-100 similarity, or 0 if the pair fails a hard gate.
 
     Gates:
+      - different known cities (or known×unknown without same place) -> 0
       - both dates present and more than 1 day apart -> 0 (nightlife ±1 day)
       - titles present but dissimilar                -> 0 (no venue-only matches)
       - a title missing on either side               -> 0, UNLESS
@@ -223,6 +303,8 @@ def score_pair(a, b):
         it is QUEUED, and only detect_duplicates may promote an unambiguous
         one to a merge.
     """
+    if not cities_compatible(a, b):
+        return 0.0
     if a['date'] and b['date'] and abs((a['date'] - b['date']).days) > 1:
         return 0.0
 
@@ -449,6 +531,8 @@ def wide_net_reason(a, b):
     same_title at two different rooms, and two shows at one room with
     different clock times, only ever flag.
     """
+    if not cities_compatible(a, b):
+        return None
     if not a.get('local_date') or a.get('local_date') != b.get('local_date'):
         return None
     titled = bool(a['name'] and b['name'])
@@ -643,6 +727,10 @@ def find_fuzzy_pairs(signatures):
         for i in range(len(bucket)):
             for j in range(i + 1, len(neighbours)):
                 a, b = bucket[i], neighbours[j]
+                # Hard city gate before any score work: different known metros
+                # (and known×unknown without same place) never become pairs.
+                if not cities_compatible(a, b):
+                    continue
                 s = score_pair(a, b)
                 if s >= FUZZY_THRESHOLD:
                     lo, hi = sorted((a['id'], b['id']))
