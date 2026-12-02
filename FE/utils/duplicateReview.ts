@@ -116,3 +116,69 @@ export function groupHeaderLabels(input: {
     match: `${Math.round(best)}% match`,
   };
 }
+
+/** Six atomic why-matched chips (owner 2026-12-01). Colors for dark UI. */
+export type DupeReasonChip = {
+  id: string;
+  label: string;
+  color: string;
+};
+
+// Mirrors API/API/event/dedupe.py ATOMIC_CHIPS — used when the API omits chips.
+const FALLBACK_ATOMIC: Record<string, DupeReasonChip> = {
+  title: { id: 'title', label: 'Title', color: '#38BDF8' },
+  place: { id: 'place', label: 'Place', color: '#F59E0B' },
+  time: { id: 'time', label: 'Time/day', color: '#A78BFA' },
+  flyer: { id: 'flyer', label: 'Flyer', color: '#FB7185' },
+  instagram: { id: 'instagram', label: 'Instagram link', color: '#34D399' },
+  poster: { id: 'poster', label: 'Same poster', color: '#94A3B8' },
+};
+
+/** Shared chip shell; color comes from inline style (hex from API). */
+export function dupeReasonChipClass(): string {
+  return (
+    'inline-flex items-center rounded-md border px-2 py-0.5 text-xs ' +
+    'font-medium bg-transparent'
+  );
+}
+
+/** Inline border/text color for one atomic chip. */
+export function dupeReasonChipStyle(color: string): {
+  borderColor: string;
+  color: string;
+} {
+  return { borderColor: color, color };
+}
+
+/**
+ * Unique atomic chips for a review group, first-seen order.
+ * Combo reasons expand to several chips; duplicates across pairs collapse.
+ * Falls back to Instagram / Title when the API has not yet shipped chips.
+ */
+export function groupReasonChips(
+  pairs: {
+    chips?: { id: string; label: string; color: string }[];
+    match_type?: string;
+  }[],
+): DupeReasonChip[] {
+  const out: DupeReasonChip[] = [];
+  const seen = new Set<string>();
+  for (const p of pairs) {
+    const list =
+      p.chips && p.chips.length > 0
+        ? p.chips
+        : p.match_type === 'exact_link'
+          ? [FALLBACK_ATOMIC.instagram]
+          : [FALLBACK_ATOMIC.title];
+    for (const chip of list) {
+      if (!chip?.id || seen.has(chip.id)) continue;
+      seen.add(chip.id);
+      out.push({
+        id: chip.id,
+        label: chip.label || FALLBACK_ATOMIC[chip.id]?.label || chip.id,
+        color: chip.color || FALLBACK_ATOMIC[chip.id]?.color || '#94A3B8',
+      });
+    }
+  }
+  return out;
+}

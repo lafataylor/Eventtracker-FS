@@ -7,7 +7,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   arrowPicks,
+  dupeReasonChipClass,
+  dupeReasonChipStyle,
   groupHeaderLabels,
+  groupReasonChips,
   idsToKeep,
   initialKeepId,
   moveFocus,
@@ -87,4 +90,45 @@ test('weak pairs do not claim one event or up to the max percent', () => {
     }),
     { title: '2 listings', match: '80% match' },
   );
+});
+
+test('atomic chips dedupe across pairs and keep first-seen order', () => {
+  assert.deepEqual(
+    groupReasonChips([
+      {
+        chips: [
+          { id: 'title', label: 'Title', color: '#38BDF8' },
+          { id: 'place', label: 'Place', color: '#F59E0B' },
+        ],
+      },
+      {
+        chips: [
+          { id: 'place', label: 'Place', color: '#F59E0B' },
+          { id: 'time', label: 'Time/day', color: '#A78BFA' },
+        ],
+      },
+    ]),
+    [
+      { id: 'title', label: 'Title', color: '#38BDF8' },
+      { id: 'place', label: 'Place', color: '#F59E0B' },
+      { id: 'time', label: 'Time/day', color: '#A78BFA' },
+    ],
+  );
+});
+
+test('reason chips fall back when the API omits chips', () => {
+  assert.deepEqual(groupReasonChips([{ match_type: 'exact_link' }]), [
+    { id: 'instagram', label: 'Instagram link', color: '#34D399' },
+  ]);
+  assert.deepEqual(groupReasonChips([{ match_type: 'fuzzy' }]), [
+    { id: 'title', label: 'Title', color: '#38BDF8' },
+  ]);
+});
+
+test('chip style uses the owner-picked hex colors', () => {
+  assert.deepEqual(dupeReasonChipStyle('#FB7185'), {
+    borderColor: '#FB7185',
+    color: '#FB7185',
+  });
+  assert.match(dupeReasonChipClass(), /inline-flex/);
 });
