@@ -175,7 +175,7 @@ def _builtin_rows():
             'slug': city_slug(name),
             'center_lat': lat,
             'center_lng': lng,
-            'coverage_radius_miles': None,
+            'coverage_radius_miles': None,  # API miles; DB column is km
             'out_of_region_miles': DEFAULT_OUT_OF_REGION_MILES,
             'aliases': aliases,
             'sort_order': i,
@@ -183,6 +183,22 @@ def _builtin_rows():
             'source': 'builtin',
         })
     return rows
+
+
+def _miles_from_stored_km(km):
+    """DB coverage_radius_km → API miles. Null stays null."""
+    if km is None:
+        return None
+    from .gazetteer_suggest import km_to_miles
+    return km_to_miles(km)
+
+
+def _km_from_api_miles(miles):
+    """API miles → DB coverage_radius_km. Null/blank stays null."""
+    if miles is None or miles == '':
+        return None
+    from .gazetteer_suggest import miles_to_km
+    return miles_to_km(miles)
 
 
 def _row_from_db(obj):
@@ -195,7 +211,8 @@ def _row_from_db(obj):
         'slug': city_slug(name),
         'center_lat': obj.center_lat,
         'center_lng': obj.center_lng,
-        'coverage_radius_miles': obj.coverage_radius_miles,
+        # Storage is km (0016); API always exposes miles (LAF-149).
+        'coverage_radius_miles': _miles_from_stored_km(obj.coverage_radius_km),
         'out_of_region_miles': resolve_out_of_region_miles(
             obj.out_of_region_miles
         ),
@@ -359,7 +376,10 @@ def resolve_out_of_region_miles(value):
 def create_served_city(name, *, center_lat=None, center_lng=None, aliases=None,
                        sort_order=None, coverage_radius_miles=None,
                        out_of_region_miles=None):
-    """Create or update a ServedCity row. Returns the merged registry row."""
+    """Create or update a ServedCity row. Returns the merged registry row.
+
+    coverage_radius_miles is the API unit; persisted as coverage_radius_km.
+    """
     from .models import ServedCity
 
     name = normalize_city_name(name)
@@ -380,6 +400,7 @@ def create_served_city(name, *, center_lat=None, center_lng=None, aliases=None,
         coverage_radius_miles = _coerce_coverage_radius_miles(
             coverage_radius_miles
         )
+        coverage_radius_km = _km_from_api_miles(coverage_radius_miles)
     except (TypeError, ValueError) as e:
         raise ValueError('coverage_radius_miles must be a number') from e
     # Blank on create → default 20. On update of an existing row, leave the
@@ -422,7 +443,7 @@ def create_served_city(name, *, center_lat=None, center_lng=None, aliases=None,
             center_lat=center_lat,
             center_lng=center_lng,
             aliases_json=aliases_to_json(aliases),
-            coverage_radius_miles=coverage_radius_miles,
+            coverage_radius_km=coverage_radius_km,
             out_of_region_miles=out_of_region_miles,
             sort_order=sort_order,
         )
@@ -435,8 +456,8 @@ def create_served_city(name, *, center_lat=None, center_lng=None, aliases=None,
             obj.center_lng = center_lng
         if aliases is not None:
             obj.aliases_json = aliases_to_json(aliases)
-        if coverage_radius_miles is not None:
-            obj.coverage_radius_miles = coverage_radius_miles
+        if coverage_radius_km is not None:
+            obj.coverage_radius_km = coverage_radius_km
         if miles_provided:
             obj.out_of_region_miles = out_of_region_miles
         if sort_order is not None:
@@ -481,9 +502,10 @@ def update_served_city(city_id=None, name=None, *, center_lat=None,
         obj.aliases_json = aliases_to_json(parsed)
     if set_coverage_radius:
         try:
-            obj.coverage_radius_miles = _coerce_coverage_radius_miles(
+            coerced_miles = _coerce_coverage_radius_miles(
                 coverage_radius_miles
             )
+            obj.coverage_radius_km = _km_from_api_miles(coerced_miles)
         except (TypeError, ValueError) as e:
             raise ValueError('coverage_radius_miles must be a number') from e
     if set_out_of_region_miles:

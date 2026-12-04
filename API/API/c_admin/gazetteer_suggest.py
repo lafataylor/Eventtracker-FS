@@ -363,7 +363,8 @@ def merge_alias_suggestion_lists(*lists):
     return collected
 
 
-# Statute mile; same factor as migration 0018 km→miles conversion.
+# Statute mile. DB still stores coverage_radius_km; API/UI use miles and
+# convert here / in city_registry (LAF-149 redo — no RenameField).
 _METERS_PER_MILE = 1609.344
 _KM_PER_MILE = 1.609344
 # ~1–125 mi ≈ historical 1–200 km clamp for Suggest bias.
@@ -395,10 +396,15 @@ def radius_miles_from_m(radius_m):
 
 
 def km_to_miles(km):
-    """Legacy coverage_radius_km / radius_km → miles (LAF-149)."""
+    """DB / legacy coverage_radius_km → miles for API responses (LAF-149)."""
     return float(km) / _KM_PER_MILE
 
 
-# Back-compat alias for any lingering imports (removed after LAF-149).
+def miles_to_km(miles):
+    """API miles → coverage_radius_km storage (LAF-149)."""
+    return float(miles) * _KM_PER_MILE
+
+
+# Back-compat alias for any lingering imports.
 def radius_km_from_m(radius_m):
     return round(float(radius_m) / 1000.0, 3)

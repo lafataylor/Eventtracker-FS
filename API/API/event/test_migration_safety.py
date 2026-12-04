@@ -175,3 +175,33 @@ class ClassifySourceTests(SimpleTestCase):
         ok, reason = classify_source(text)
         self.assertTrue(ok, reason)
         self.assertEqual(reason, 'auto-apply')
+
+    def test_coverage_radius_miles_has_no_renamefield_migration(self):
+        # LAF-149 redo (2026-12-04): RenameField 0018 STOPPED autodeploy.
+        # Miles stay at the API/UI boundary; DB keeps coverage_radius_km from
+        # 0016. Production never applied 0018 — do not reintroduce it.
+        c_admin_migrations = (
+            HERE.parent / 'c_admin' / 'migrations'
+        )
+        self.assertFalse(
+            (c_admin_migrations /
+             '0018_servedcity_coverage_radius_miles.py').exists()
+        )
+        for path in sorted(c_admin_migrations.glob('*.py')):
+            if path.name.startswith('__'):
+                continue
+            text = path.read_text()
+            if 'RenameField' in text and 'coverage_radius' in text:
+                self.fail(
+                    '%s still renames coverage_radius (not AUTO_APPLY)'
+                    % path.name
+                )
+        # 0016 / 0017 remain the allowlisted additive path for ServedCity.
+        for name in (
+            '0016_servedcity_coverage_radius.py',
+            '0017_servedcity_out_of_region_miles.py',
+        ):
+            ok, reason = classify_source(
+                (c_admin_migrations / name).read_text()
+            )
+            self.assertTrue(ok, '%s: %s' % (name, reason))
