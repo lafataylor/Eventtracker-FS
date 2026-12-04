@@ -154,6 +154,39 @@ export function canAddWithSelectedCity(selectedCity: string): boolean {
   return Boolean(selectedCity) && selectedCity !== ALL_CITIES;
 }
 
+/**
+ * Edit aliases is available for a concrete metro (not All cities / New city…
+ * / the empty "general" bucket).
+ */
+export function canEditSelectedCityAliases(selectedCity: string): boolean {
+  return (
+    Boolean(selectedCity) &&
+    selectedCity !== ALL_CITIES &&
+    selectedCity !== NEW_CITY_OPTION &&
+    selectedCity !== 'general'
+  );
+}
+
+export type EditableCityRowLike = {
+  id?: number | null;
+  name?: string | null;
+  center_lat?: number | null;
+  center_lng?: number | null;
+  aliases?: string[] | null;
+};
+
+/** Match a registry row by name (case-insensitive) for Edit aliases…. */
+export function findEditableCityRow<T extends EditableCityRowLike>(
+  rows: readonly T[],
+  cityName: string
+): T | null {
+  const key = (cityName || '').trim().toLowerCase();
+  if (!key) return null;
+  return (
+    rows.find((row) => (row.name || '').trim().toLowerCase() === key) || null
+  );
+}
+
 export function accountCity(account: ManageAccountLike): string {
   const loc = (account.forLocation || '').trim();
   return loc || 'general';

@@ -7,6 +7,7 @@ import AdminSideBar from '../../components/Admin/AdminSideBar';
 import ManageAccountsCitySelect from '../../components/Admin/ManageAccountsCitySelect';
 import ManageAccountsRow from '../../components/Admin/ManageAccountsRow';
 import NewCityDialog, {
+  EditableCity,
   NewCityResult,
 } from '../../components/Admin/NewCityDialog';
 import DeletionConfirmationOverlay from '../../components/Admin/DeletionConfirmationOverlay';
@@ -26,6 +27,7 @@ import {
   readAdminAccounts,
   readAdminCities,
   requestMiddleware,
+  ServedCityPayload,
 } from '../../services/lib/admin';
 import { isSuperAdminEmail } from '../../utils/superAdmin';
 import {
@@ -43,9 +45,11 @@ import {
   accountExistsInCity,
   buildCityOptions,
   canAddWithSelectedCity,
+  canEditSelectedCityAliases,
   filterAccountsByCity,
   filterAccountsByKind,
   filterAccountsBySearch,
+  findEditableCityRow,
   igHandleInputAutofillProps,
   parseAccountUsernames,
   readRememberedCity,
@@ -81,7 +85,9 @@ const Index = () => {
   const [knownCities, setKnownCities] = useState<string[]>([
     ...KNOWN_MANAGE_CITIES,
   ]);
+  const [cityRows, setCityRows] = useState<ServedCityPayload[]>([]);
   const [showNewCity, setShowNewCity] = useState(false);
+  const [editingCity, setEditingCity] = useState<EditableCity | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterKind, setFilterKind] = useState<AccountFilterKind>('all');
   const [sortKey, setSortKey] = useState<AccountSortKey>(DEFAULT_ACCOUNT_SORT_KEY);
@@ -144,26 +150,22 @@ const Index = () => {
     if (!(await requestMiddleware(dispatch))) return;
     try {
       const res = await readAdminCities();
-      const rows = Array.isArray(res.data) ? res.data : res.data?.data ?? [];
+      const rows: ServedCityPayload[] = Array.isArray(res.data)
+        ? res.data
+        : res.data?.data ?? [];
       const names = rows
-        .map((row: { name?: string }) => (row?.name || '').trim())
+        .map((row) => (row?.name || '').trim())
         .filter(Boolean);
+      setCityRows(rows);
       if (names.length) {
         setKnownCities(names);
         mergeRegistryCityCenters(
-          rows.map(
-            (row: {
-              name?: string;
-              slug?: string;
-              center_lat?: number | null;
-              center_lng?: number | null;
-            }) => ({
-              name: row.name,
-              slug: row.slug,
-              lat: row.center_lat,
-              lng: row.center_lng,
-            })
-          ),
+          rows.map((row) => ({
+            name: row.name,
+            slug: row.slug,
+            lat: row.center_lat,
+            lng: row.center_lng,
+          })),
           { replace: true }
         );
       }
@@ -180,6 +182,7 @@ const Index = () => {
 
   const onCityChange = (city: string) => {
     if (city === NEW_CITY_OPTION) {
+      setEditingCity(null);
       setShowNewCity(true);
       return;
     }
@@ -187,7 +190,24 @@ const Index = () => {
     writeRememberedCity(city, localStorage);
   };
 
-  const onNewCityCreated = (city: NewCityResult) => {
+  const onEditAliases = () => {
+    if (!canEditSelectedCityAliases(selectedCity)) return;
+    const row = findEditableCityRow(cityRows, selectedCity);
+    setEditingCity(
+      row || {
+        name: selectedCity,
+        aliases: [],
+      }
+    );
+    setShowNewCity(true);
+  };
+
+  const onCityDialogClose = () => {
+    setShowNewCity(false);
+    setEditingCity(null);
+  };
+
+  const applyCityResult = (city: NewCityResult, selectIt: boolean) => {
     setKnownCities((prev) => {
       if (prev.some((c) => c.toLowerCase() === city.name.toLowerCase())) {
         return prev;
@@ -206,9 +226,19 @@ const Index = () => {
         },
       ]);
     }
-    setSelectedCity(city.name);
-    writeRememberedCity(city.name, localStorage);
+    if (selectIt) {
+      setSelectedCity(city.name);
+      writeRememberedCity(city.name, localStorage);
+    }
     void refreshKnownCities();
+  };
+
+  const onNewCityCreated = (city: NewCityResult) => {
+    applyCityResult(city, true);
+  };
+
+  const onCityUpdated = (city: NewCityResult) => {
+    applyCityResult(city, false);
   };
 
   const cityOptions = useMemo(
@@ -364,10 +394,23 @@ const Index = () => {
             value={selectedCity}
             onChange={onCityChange}
           />
+          {canEditSelectedCityAliases(selectedCity) ? (
+            <div className="mt-2 flex justify-end">
+              <button
+                type="button"
+                onClick={onEditAliases}
+                className="text-xs text-beaming-orange hover:underline"
+              >
+                Edit aliases…
+              </button>
+            </div>
+          ) : null}
           <NewCityDialog
             open={showNewCity}
-            onClose={() => setShowNewCity(false)}
+            onClose={onCityDialogClose}
             onCreated={onNewCityCreated}
+            onUpdated={onCityUpdated}
+            initialCity={editingCity}
           />
 
           <div className="mt-5">
