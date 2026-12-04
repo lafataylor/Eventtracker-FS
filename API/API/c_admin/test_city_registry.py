@@ -1,0 +1,111 @@
+"""Served-city registry + admin New city… API (LAF-141, 2026-12-04)."""
+import jwt
+from django.test import TestCase
+
+from c_admin.city_registry import (
+    create_served_city,
+    list_served_cities,
+    served_metro_areas,
+    served_city_names,
+)
+from c_admin.models import ServedCity
+from c_admin.post_ingest import served_metro_for
+from c_auth.models import User
+from event.admin_inbox import admin_events_cities, normalize_admin_city
+from event.dedupe import forlocation_metros
+
+
+class CityRegistryTests(TestCase):
+    def test_builtins_present_without_db_rows(self):
+        names = served_city_names()
+        self.assertEqual(
+            names,
+            ('Los Angeles', 'Mexico City', 'Berlin', 'Bali'),
+        )
+        self.assertEqual(ServedCity.objects.count(), 0)
+
+    def test_create_city_feeds_drop_filter_and_admin_lists(self):
+        create_served_city(
+            'Bogotá',
+            center_lat=4.711,
+            center_lng=-74.0721,
+            aliases=['Chapinero', 'Zona T'],
+        )
+        self.assertIn('Bogotá', served_city_names())
+        self.assertEqual(served_metro_for('Chapinero'), 'Bogotá')
+        self.assertEqual(served_metro_for('Bogotá'), 'Bogotá')
+        self.assertIn('Bogotá', admin_events_cities())
+        self.assertEqual(normalize_admin_city('bogota'), 'Bogotá')
+        self.assertEqual(
+            forlocation_metros('Bogotá'),
+            frozenset({'Bogotá'}),
+        )
+        areas = served_metro_areas()
+        self.assertIn('bogotá', [a.casefold() for a in areas['Bogotá']])
+
+    def test_empty_aliases_still_keep_city_name(self):
+        create_served_city('Lisbon', center_lat=38.72, center_lng=-9.14)
+        self.assertEqual(served_metro_for('Lisbon'), 'Lisbon')
+        self.assertIsNone(served_metro_for('Hamburg'))
+
+    def test_builtin_aliases_unchanged(self):
+        self.assertEqual(served_metro_for('Uluwatu'), 'Bali')
+        self.assertEqual(served_metro_for('CDMX'), 'Mexico City')
+
+
+class AdminCitiesApiTests(TestCase):
+    def setUp(self):
+        u = User.objects.create(email='cities@test.dev', usertype='admin')
+        self.tok = jwt.encode({'id': u.id}, 'secret', algorithm='HS256')
+
+    def _auth(self):
+        return {'HTTP_AUTHORIZATION': 'Token ' + self.tok}
+
+    def test_list_includes_builtins(self):
+        res = self.client.get('/v1/admin/cities/', **self._auth())
+        self.assertEqual(res.status_code, 200)
+        names = [row['name'] for row in res.json()]
+        self.assertEqual(
+            names[:4],
+            ['Los Angeles', 'Mexico City', 'Berlin', 'Bali'],
+        )
+        self.assertEqual(res.json()[0]['places_suggestions'], [])
+
+    def test_post_creates_city_and_public_centers(self):
+        res = self.client.post(
+            '/v1/admin/cities/',
+            data={
+                'name': 'New York',
+                'center_lat': 40.7128,
+                'center_lng': -74.006,
+                'aliases': ['Brooklyn', 'Williamsburg'],
+            },
+            content_type='application/json',
+            **self._auth(),
+        )
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(body['name'], 'New York')
+        self.assertAlmostEqual(body['center_lat'], 40.7128)
+        self.assertIn('Brooklyn', body['aliases'])
+
+        pub = self.client.get('/v1/event/served-cities/')
+        self.assertEqual(pub.status_code, 200)
+        by_slug = {row['slug']: row for row in pub.json()}
+        self.assertIn('newyork', by_slug)
+        self.assertAlmostEqual(by_slug['newyork']['lat'], 40.7128)
+
+    def test_put_updates_aliases(self):
+        created = create_served_city('Portland', center_lat=45.5, center_lng=-122.6)
+        res = self.client.put(
+            '/v1/admin/cities/',
+            data={
+                'id': created['id'],
+                'aliases': ['Pearl District', 'Alberta'],
+            },
+            content_type='application/json',
+            **self._auth(),
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertIn('Pearl District', res.json()['aliases'])
+        self.assertEqual(served_metro_for('Alberta'), 'Portland')

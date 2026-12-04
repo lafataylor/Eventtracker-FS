@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FiCheck, FiChevronDown, FiMapPin } from 'react-icons/fi';
-import { CityOption } from '../../utils/manageAccountsUi';
+import { FiCheck, FiChevronDown, FiMapPin, FiPlus } from 'react-icons/fi';
+import { CityOption, NEW_CITY_OPTION } from '../../utils/manageAccountsUi';
 
 interface ManageAccountsCitySelectProps {
   options: CityOption[];
@@ -11,6 +11,7 @@ interface ManageAccountsCitySelectProps {
 /**
  * Compact city filter matching the owner mock: pin + selected city + count,
  * dropdown with All cities and per-city counts, orange selected row.
+ * Bottom row: New city… opens the short setup dialog (LAF-141).
  */
 const ManageAccountsCitySelect = ({
   options,
@@ -70,9 +71,19 @@ const ManageAccountsCitySelect = ({
           className="absolute left-0 right-0 mt-2 max-h-72 overflow-y-auto rounded-xl bg-slate-black border border-stone-gray/40 shadow-[0_12px_40px_rgba(0,0,0,0.45)] py-1"
         >
           {options.map((opt) => {
-            const isSelected = opt.value === value;
+            const isNew = opt.value === NEW_CITY_OPTION;
+            const isSelected = !isNew && opt.value === value;
             return (
-              <li key={opt.value} role="option" aria-selected={isSelected}>
+              <li
+                key={opt.value}
+                role="option"
+                aria-selected={isSelected}
+                className={
+                  isNew
+                    ? 'border-t border-stone-gray/30 mt-1 pt-1'
+                    : undefined
+                }
+              >
                 <button
                   type="button"
                   onClick={() => {
@@ -81,26 +92,39 @@ const ManageAccountsCitySelect = ({
                   }}
                   className={
                     'w-full flex items-center gap-3 px-3.5 py-2.5 text-left text-sm ' +
-                    (isSelected
-                      ? 'bg-beaming-orange/15 text-beaming-orange'
-                      : 'text-off-white hover:bg-midnight')
+                    (isNew
+                      ? 'text-beaming-orange hover:bg-beaming-orange/10'
+                      : isSelected
+                        ? 'bg-beaming-orange/15 text-beaming-orange'
+                        : 'text-off-white hover:bg-midnight')
                   }
                 >
+                  {isNew ? (
+                    <FiPlus className="w-4 h-4 shrink-0" />
+                  ) : null}
                   <span className="min-w-0 flex-1 truncate font-medium">
                     {opt.label}
                   </span>
-                  <span
-                    className={
-                      'tabular-nums shrink-0 ' +
-                      (isSelected ? 'text-beaming-orange' : 'text-stone-gray')
-                    }
-                  >
-                    {opt.count}
-                  </span>
-                  {isSelected ? (
-                    <FiCheck className="w-4 h-4 text-beaming-orange shrink-0" />
-                  ) : (
+                  {isNew ? (
                     <span className="w-4 shrink-0" aria-hidden />
+                  ) : (
+                    <>
+                      <span
+                        className={
+                          'tabular-nums shrink-0 ' +
+                          (isSelected
+                            ? 'text-beaming-orange'
+                            : 'text-stone-gray')
+                        }
+                      >
+                        {opt.count}
+                      </span>
+                      {isSelected ? (
+                        <FiCheck className="w-4 h-4 text-beaming-orange shrink-0" />
+                      ) : (
+                        <span className="w-4 shrink-0" aria-hidden />
+                      )}
+                    </>
                   )}
                 </button>
               </li>

@@ -4,11 +4,20 @@
 // 2026-11-17: owner chose 20 miles and FE-side sort; no paid geocoding
 // for this path — only coords already on the venue (or from GeocodingCache).
 
-import { toLocationSlug } from './locationSlug';
-
 export const OUT_OF_REGION_MILES = 20;
 
 export type LatLng = { lat: number; lng: number };
+
+// Keep in lockstep with locationSlug.toLocationSlug (accents stripped).
+// Inlined so Node's test runner can load this module without a .ts/.js
+// import-extension fight that breaks either npm test or `tsc --noEmit`.
+function centerSlug(value?: string | null): string {
+  return (value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '');
+}
 
 // Downtown centers for the four city pages. Chosen as well-known civic /
 // tourist centers so "20 miles from here" matches how people think of the
@@ -24,6 +33,35 @@ export const CITY_CENTERS: Record<string, LatLng> = {
   // downtown, but Denpasar is the civic center the page maps to)
   bali: { lat: -8.6705, lng: 115.2126 },
 };
+
+// Admin-added metros from GET /event/served-cities/ (LAF-141).
+let _registryCenters: Record<string, LatLng> = {};
+
+export function mergeRegistryCityCenters(
+  rows: Array<{
+    slug?: string | null;
+    name?: string | null;
+    lat?: number | null;
+    lng?: number | null;
+  }> | null | undefined,
+  options?: { replace?: boolean }
+): void {
+  const next: Record<string, LatLng> = options?.replace
+    ? {}
+    : { ..._registryCenters };
+  for (const row of rows || []) {
+    const slug = centerSlug(row.slug || row.name || '');
+    if (!slug) continue;
+    if (typeof row.lat !== 'number' || typeof row.lng !== 'number') continue;
+    if (Number.isNaN(row.lat) || Number.isNaN(row.lng)) continue;
+    next[slug] = { lat: row.lat, lng: row.lng };
+  }
+  _registryCenters = next;
+}
+
+export function registryCityCenters(): Record<string, LatLng> {
+  return { ..._registryCenters };
+}
 
 /** Haversine distance in miles between two WGS84 points. */
 export function haversineMiles(a: LatLng, b: LatLng): number {
@@ -43,8 +81,8 @@ export function cityCenterForLocation(
   locationName?: string | null
 ): LatLng | null {
   if (!locationName) return null;
-  const slug = toLocationSlug(locationName);
-  return CITY_CENTERS[slug] ?? null;
+  const slug = centerSlug(locationName);
+  return CITY_CENTERS[slug] ?? _registryCenters[slug] ?? null;
 }
 
 export function isOutsideRegion(

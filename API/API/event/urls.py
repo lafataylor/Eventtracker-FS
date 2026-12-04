@@ -22,4 +22,5 @@ urlpatterns = [
     path("event/matches/groups/", get_event_match_groups),
     path("event/matches/groups/resolve/", resolve_event_match_group),
     path("event/locations/", list_locations),
+    path("event/served-cities/", list_served_cities_public),
 ]

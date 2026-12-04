@@ -53,21 +53,31 @@ const knownSlugs = new Set(
   ADMIN_EVENTS_CITIES.map((city) => citySlug(city))
 );
 
-export function isAdminEventsCitySection(value: string): boolean {
+export function isAdminEventsCitySection(
+  value: string,
+  extraCities: readonly string[] = []
+): boolean {
   if (value === ADMIN_EVENTS_ALL_CITIES) return true;
-  return knownSlugs.has(citySlug(value));
+  if (knownSlugs.has(citySlug(value))) return true;
+  const want = citySlug(value);
+  return extraCities.some((city) => citySlug(city) === want);
 }
 
 export function readRememberedAdminEventsCity(
   storage?: StorageLike | null,
-  fallback: string = ADMIN_EVENTS_ALL_CITIES
+  fallback: string = ADMIN_EVENTS_ALL_CITIES,
+  extraCities: readonly string[] = []
 ): string {
   if (!storage) return fallback;
   try {
     const raw = storage.getItem(ADMIN_EVENTS_CITY_KEY);
     if (!raw || !raw.trim()) return fallback;
     const city = raw.trim();
-    return isAdminEventsCitySection(city) ? city : fallback;
+    // Remember any concrete city string — registry may grow after save.
+    if (city === ADMIN_EVENTS_ALL_CITIES) return city;
+    if (isAdminEventsCitySection(city, extraCities)) return city;
+    if (city.trim()) return city;
+    return fallback;
   } catch {
     return fallback;
   }
@@ -79,10 +89,7 @@ export function writeRememberedAdminEventsCity(
 ): void {
   if (!storage) return;
   try {
-    const next =
-      city && isAdminEventsCitySection(city)
-        ? city
-        : ADMIN_EVENTS_ALL_CITIES;
+    const next = city && city.trim() ? city.trim() : ADMIN_EVENTS_ALL_CITIES;
     storage.setItem(ADMIN_EVENTS_CITY_KEY, next);
   } catch {
     // localStorage can throw in private mode — ignore.
@@ -135,22 +142,30 @@ export function adminEventsForExpandedCity<T extends CityEvent>(
   return filterAdminEventsByCity(events, expandedCity);
 }
 
-/** Merge API city counts into the fixed All + four-city option list. */
+/**
+ * Merge API city summary into dropdown options. Prefer the API row order
+ * (All + registry metros, including admin-added cities). Fall back to the
+ * builtin All + four when the summary is missing.
+ */
 export function buildAdminEventsCityOptions(
   cities?: Array<{ city?: string; label?: string; count?: number }> | null
 ): AdminEventsCityOption[] {
-  const byCity = new Map<string, number>();
-  for (const row of cities || []) {
-    const key = (row.city || '').trim();
-    if (!key) continue;
-    byCity.set(
-      key === ADMIN_EVENTS_ALL_CITIES ? ADMIN_EVENTS_ALL_CITIES : key,
-      Number(row.count) || 0
-    );
+  if (cities && cities.length > 0) {
+    return cities
+      .map((row) => {
+        const value = (row.city || '').trim();
+        if (!value) return null;
+        return {
+          value,
+          label: (row.label || value).trim() || value,
+          count: Number(row.count) || 0,
+        };
+      })
+      .filter((row): row is AdminEventsCityOption => row != null);
   }
   return ADMIN_EVENTS_CITY_SECTIONS.map((section) => ({
     ...section,
-    count: byCity.get(section.value) ?? 0,
+    count: 0,
   }));
 }
 

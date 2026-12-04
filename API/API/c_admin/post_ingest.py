@@ -22,6 +22,8 @@ import os
 import re
 import unicodedata
 
+from .city_registry import BUILTIN_ALIASES, served_metro_areas
+
 logger = logging.getLogger('django')
 
 # Per-slide network budget for the request path. The scraper's
@@ -537,79 +539,12 @@ def _drop_other_metro_events(payloads, events, shortcode):
     return kept
 
 
-# Code-level safety net under the metro classifier. The prompt lists these
-# areas too, and on 2026-09-05 the model STILL returned OTHER for a Uluwatu
-# post (Bali) during validation - which would have dropped a real Bali event.
-# A row whose city or state names a known area of a served metro is never
-# dropped, whatever the model said. Extend freely: a wrong entry here can only
-# keep an event (fail open), never hide one.
-SERVED_METRO_AREAS = {
-    "Mexico City": (
-        "mexico city", "cdmx", "ciudad de mexico", "df", "roma", "roma norte",
-        "roma sur", "condesa", "hipodromo", "polanco", "juarez",
-        "colonia juarez", "cuauhtemoc", "coyoacan", "centro",
-        "centro historico", "narvarte", "del valle", "napoles", "san rafael",
-        "santa maria la ribera", "doctores", "escandon", "tlalpan",
-        "san angel", "xochimilco", "benito juarez", "miguel hidalgo",
-        "azcapotzalco", "santa fe", "lomas de chapultepec", "anzures",
-        "tabacalera", "obrera", "portales", "san miguel chapultepec",
-        "chapultepec", "tacubaya", "mixcoac", "iztapalapa", "coyoacán"),
-    "Berlin": (
-        "berlin", "kreuzberg", "neukolln", "neukoelln", "friedrichshain",
-        "mitte", "prenzlauer berg", "wedding", "schoneberg", "schoeneberg",
-        "charlottenburg", "moabit", "lichtenberg", "treptow", "alt-treptow",
-        "kopenick", "koepenick", "pankow", "tempelhof", "tiergarten",
-        "gesundbrunnen", "rummelsburg", "oberschoneweide", "marzahn",
-        "spandau", "steglitz", "wilmersdorf", "reinickendorf", "xberg"),
-    "Los Angeles": (
-        "los angeles", "la", "l.a.", "hollywood", "west hollywood",
-        "east hollywood", "north hollywood", "dtla", "downtown",
-        "downtown la", "downtown los angeles", "silver lake", "silverlake",
-        "echo park", "venice", "venice beach", "santa monica", "highland park",
-        "koreatown", "k-town", "ktown", "chinatown", "arts district",
-        "boyle heights", "culver city", "mid-city", "mid city", "los feliz",
-        "frogtown", "glassell park", "eagle rock", "atwater village",
-        "westlake", "pico-union", "inglewood", "long beach", "pasadena",
-        "glendale", "burbank", "malibu", "el sereno", "lincoln heights",
-        "cypress park", "mount washington", "leimert park", "hollywood hills",
-        "fairfax", "melrose", "beverly hills", "west adams", "compton",
-        "san pedro", "marina del rey", "playa del rey", "el segundo",
-        "south la", "south central", "studio city", "sherman oaks",
-        "van nuys", "topanga", "altadena", "monterey park", "alhambra",
-        "santa ana", "anaheim", "orange county", "hawthorne", "gardena",
-        "torrance", "whittier", "pomona", "ontario", "riverside",
-        # High-desert venues the LA accounts programme and the site has always
-        # carried: Pioneertown alone supplied 78 events (44 still upcoming),
-        # every one tagged forLocation='Los Angeles'. The model is not wrong
-        # that they sit outside the LA metro, so this is a SCOPE question for
-        # the owner rather than a model error - kept here meanwhile because a
-        # dropped post is not re-offered, making the drop the irreversible
-        # direction. Remove these four lines if the owner says desert shows
-        # do not belong on the LA page.
-        "pioneertown", "joshua tree", "yucca valley", "twentynine palms",
-        "san fernando valley", "the valley", "westwood", "brentwood",
-        "sawtelle", "palms", "mar vista", "hermosa beach", "manhattan beach",
-        "redondo beach", "huntington beach", "costa mesa", "irvine",
-        "north hills", "sun valley", "sylmar", "pacoima", "reseda",
-        "canoga park", "woodland hills", "encino", "tarzana", "chatsworth",
-        "northridge", "panorama city", "arleta", "tujunga", "sunland",
-        "la crescenta", "montrose", "south pasadena", "san gabriel",
-        "rosemead", "el monte", "baldwin park", "covina", "west covina",
-        "azusa", "glendora", "claremont", "montclair", "upland",
-        "rancho cucamonga", "fontana", "san bernardino", "downey", "norwalk",
-        "bellflower", "lakewood", "cerritos", "carson", "wilmington",
-        "harbor city", "lomita", "palos verdes", "rolling hills"),
-    "Bali": (
-        "bali", "canggu", "seminyak", "uluwatu", "ubud", "kuta", "legian",
-        "denpasar", "jimbaran", "sanur", "nusa dua", "pererenan", "berawa",
-        "bingin", "padang padang", "kerobokan", "umalas", "tabanan", "gianyar",
-        "nusa penida", "nusa lembongan", "amed", "lovina", "sidemen", "munduk",
-        "kedungu", "balangan", "pecatu", "ungasan", "bukit", "seseh", "cemagi",
-        "tibubeneng", "batu bolong", "echo beach", "nyanyi", "tanah lot",
-        "sayan", "tegallalang", "keramas", "candidasa", "padangbai", "kintamani",
-        "bedugul", "singaraja", "benoa", "tanjung benoa", "petitenget",
-        "batu belig", "kayu aya", "oberoi", "mengwi", "badung", "klungkung"),
-}
+# Code-level safety net under the metro classifier. Aliases live in
+# city_registry (builtins + admin ServedCity rows). 2026-12-04: LAF-141 so a
+# New city… in Manage Accounts feeds this filter without another hardwire.
+# A wrong alias can only keep an event (fail open), never hide one.
+# Back-compat for tests/imports that still read the constant.
+SERVED_METRO_AREAS = BUILTIN_ALIASES
 
 # Aliases this short match only the WHOLE normalized string ("la" must not
 # match "La Paz"); longer ones may also appear as a whole phrase inside it
@@ -650,7 +585,7 @@ def served_metro_for(place):
     if not text:
         return None
     padded = f" {text} "
-    for metro, aliases in SERVED_METRO_AREAS.items():
+    for metro, aliases in served_metro_areas().items():
         for alias in aliases:
             norm = _normalize_place(alias)
             if text == norm:

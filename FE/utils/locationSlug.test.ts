@@ -29,6 +29,8 @@ test('a city added later follows the same rule without extra code', () => {
   assert.equal(toLocationSlug('Mexico City CDMX'), 'mexicocitycdmx');
   assert.equal(cityPath('New York'), '/newyork');
   assert.equal(cityPath('New York', 'es'), '/es/newyork');
+  assert.equal(toLocationSlug('Bogotá'), 'bogota');
+  assert.equal(locationSlugMatches('Bogotá', 'bogota'), true);
 });
 
 test('legacy hyphenated slugs squash to the same key', () => {

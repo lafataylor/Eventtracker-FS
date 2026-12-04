@@ -3,6 +3,10 @@ from rest_framework.decorators import api_view
 from rest_framework.views import APIView
 
 from .models import Account, LastRun, Logs, Keywords, UserFeedback, GeocodingCache, AccountDetail, DETAIL_FIELD_CHOICES
+from .city_registry import (
+    create_served_city, list_served_cities, serialize_city,
+    update_served_city,
+)
 from event.models import Execution, Feedback
 from .serializers import AccountSerializer, LogsSerializer, KeywordsSerializer, UserFeedbackSerializer, GeocodingCacheSerializer, AccountDetailSerializer
 from event.serializers import EventSerializer, ExecutionSerializer, FeedbackSerializer
@@ -1204,4 +1208,56 @@ def experimental_scrape(request):
     except Exception as e:
         logger.error("experimental_scrape Apify call failed: %s", e)
         return ServerProcessingError(message="Unable to scrape Instagram profile")
+
+
+class AdminCities(APIView):
+    """Served-city registry for Manage Accounts New city… (LAF-141)."""
+
+    def get(self, request, format=None):
+        try:
+            rows = [serialize_city(r) for r in list_served_cities()]
+            return Success(rows)
+        except Exception as e:
+            logger.error("AdminCities GET failed: %s", e)
+            return ServerProcessingError(message=str(e))
+
+    def post(self, request, format=None):
+        name = request.data.get('name') or request.data.get('city')
+        if validator.is_missing([name]):
+            return MissingInformation()
+        try:
+            row = create_served_city(
+                name,
+                center_lat=request.data.get('center_lat'),
+                center_lng=request.data.get('center_lng'),
+                aliases=request.data.get('aliases'),
+                sort_order=request.data.get('sort_order'),
+            )
+            return Success(serialize_city(row))
+        except ValueError as e:
+            return ServerProcessingError(message=str(e))
+        except Exception as e:
+            logger.error("AdminCities POST failed: %s", e)
+            return ServerProcessingError(message=str(e))
+
+    def put(self, request, format=None):
+        city_id = request.data.get('id')
+        name = request.data.get('name') or request.data.get('city')
+        if validator.is_missing([city_id]) and validator.is_missing([name]):
+            return MissingInformation()
+        try:
+            row = update_served_city(
+                city_id=city_id,
+                name=name,
+                center_lat=request.data.get('center_lat'),
+                center_lng=request.data.get('center_lng'),
+                aliases=request.data.get('aliases'),
+            )
+            return Success(serialize_city(row))
+        except ValueError as e:
+            return ServerProcessingError(message=str(e))
+        except Exception as e:
+            logger.error("AdminCities PUT failed: %s", e)
+            return ServerProcessingError(message=str(e))
+
 

@@ -139,24 +139,32 @@ def venue_text(venue):
 # City of record is Event.forLocation (with poster.forLocation fallback), the
 # same assigned-metro field the admin city dropdown uses — not venue.city,
 # which is free-text neighbourhood noise ("Roma", "Kreuzberg").
+# 2026-12-04 LAF-141: metros come from city_registry so New city… counts.
 DEDUP_CITIES = ('Los Angeles', 'Mexico City', 'Berlin', 'Bali')
+
+# Short tags that show up on accounts / rows (migration 0008 variants).
+# Keep this list short — do NOT fold neighbourhood aliases in.
+_DEDUP_SHORT_TAGS = {
+    'la': 'Los Angeles',
+    'cdmx': 'Mexico City',
+    'ciudaddemexico': 'Mexico City',
+    'df': 'Mexico City',
+}
 
 
 def _city_token_key(value):
     return re.sub(r'[^a-z0-9]+', '', (value or '').lower())
 
 
-# Canonical metros plus the short tags that show up on accounts / rows
-# (migration 0008: "unnormalised variants"). Keep this list short on purpose:
-# do NOT fold neighbourhood aliases in — "Centro" as a mistaken forLocation
-# must stay unknown, not silently become Mexico City.
-_CITY_KEY_TO_METRO = {_city_token_key(c): c for c in DEDUP_CITIES}
-_CITY_KEY_TO_METRO.update({
-    'la': 'Los Angeles',
-    'cdmx': 'Mexico City',
-    'ciudaddemexico': 'Mexico City',
-    'df': 'Mexico City',
-})
+def _dedup_city_key_map():
+    try:
+        from c_admin.city_registry import served_city_names
+        cities = served_city_names() or DEDUP_CITIES
+    except Exception:
+        cities = DEDUP_CITIES
+    mapping = {_city_token_key(c): c for c in cities}
+    mapping.update(_DEDUP_SHORT_TAGS)
+    return mapping
 
 
 def forlocation_metros(raw):
@@ -168,12 +176,13 @@ def forlocation_metros(raw):
     raw = (raw or '').strip()
     if not raw:
         return frozenset()
+    key_map = _dedup_city_key_map()
     out = set()
     for part in raw.split(','):
         part = part.strip()
         if not part or part.lower() == 'general':
             continue
-        metro = _CITY_KEY_TO_METRO.get(_city_token_key(part))
+        metro = key_map.get(_city_token_key(part))
         if metro:
             out.add(metro)
     return frozenset(out)

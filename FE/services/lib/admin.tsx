@@ -423,6 +423,47 @@ export function clearGeocode() {
   });
 }
 
+export type ServedCityPayload = {
+  id?: number | null;
+  name: string;
+  slug?: string;
+  center_lat?: number | null;
+  center_lng?: number | null;
+  aliases?: string[];
+  sort_order?: number | null;
+  is_builtin?: boolean;
+  places_suggestions?: string[];
+};
+
+export function readAdminCities() {
+  return axiosClient.get('admin/cities/', {
+    headers: getHeader(),
+  });
+}
+
+export function createAdminCity(data: {
+  name: string;
+  center_lat?: number | null;
+  center_lng?: number | null;
+  aliases?: string[] | string;
+}) {
+  return axiosClient.post('admin/cities/', data, {
+    headers: getHeader(),
+  });
+}
+
+export function updateAdminCity(data: {
+  id?: number | null;
+  name?: string;
+  center_lat?: number | null;
+  center_lng?: number | null;
+  aliases?: string[] | string;
+}) {
+  return axiosClient.put('admin/cities/', data, {
+    headers: getHeader(),
+  });
+}
+
 export function editUser(data: any) {
   return axiosClient.put('auth/editUser/', data, {
     headers: getHeader()

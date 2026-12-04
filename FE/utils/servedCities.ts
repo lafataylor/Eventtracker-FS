@@ -1,0 +1,67 @@
+// Load served metros + map centers from the public registry endpoint.
+// Builtins stay in cityRegion / manageAccountsUi; this merges admin-added
+// cities so out-of-region sorting and dropdowns learn new names without a
+// deploy (LAF-141, 2026-12-04).
+
+import { mergeRegistryCityCenters } from './cityRegion';
+
+export type ServedCityPublic = {
+  name: string;
+  slug: string;
+  lat?: number | null;
+  lng?: number | null;
+};
+
+const apiBaseUrl = () =>
+  (process.env.NEXT_PUBLIC_API_BASE_URL ||
+    'https://eventtrackerapi.lafaslist.com/v1').replace(/\/+$/, '');
+
+let _cache: ServedCityPublic[] | null = null;
+let _inflight: Promise<ServedCityPublic[]> | null = null;
+
+export function cachedServedCities(): ServedCityPublic[] {
+  return _cache ? _cache.slice() : [];
+}
+
+export async function fetchServedCities(
+  apiBase: string = apiBaseUrl()
+): Promise<ServedCityPublic[]> {
+  if (_cache) return _cache.slice();
+  if (_inflight) return _inflight;
+
+  _inflight = (async () => {
+    try {
+      const res = await fetch(`${apiBase}/event/served-cities/`);
+      if (!res.ok) return [];
+      const json = await res.json();
+      const rows = Array.isArray(json) ? json : json?.data ?? [];
+      const cleaned: ServedCityPublic[] = [];
+      for (const row of rows) {
+        const name = String(row?.name || '').trim();
+        if (!name) continue;
+        cleaned.push({
+          name,
+          slug: String(row?.slug || '').trim(),
+          lat: typeof row?.lat === 'number' ? row.lat : null,
+          lng: typeof row?.lng === 'number' ? row.lng : null,
+        });
+      }
+      _cache = cleaned;
+      mergeRegistryCityCenters(cleaned, { replace: true });
+      return cleaned.slice();
+    } catch {
+      return [];
+    } finally {
+      _inflight = null;
+    }
+  })();
+
+  return _inflight;
+}
+
+/** Test helper — clear module cache between cases. */
+export function resetServedCitiesCache(): void {
+  _cache = null;
+  _inflight = null;
+  mergeRegistryCityCenters([], { replace: true });
+}

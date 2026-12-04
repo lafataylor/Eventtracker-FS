@@ -27,8 +27,14 @@ const BUILTIN_CITY_NAMES = [
 
 export const DEFAULT_CITY_NAME = 'Mexico City';
 
-export const toLocationSlug = (value?: string | null): string =>
-  (value || '').toLowerCase().replace(/[-\s]/g, '');
+export const toLocationSlug = (value?: string | null): string => {
+  // Strip accents so Bogotá and bogota share /bogota (matches API city_slug).
+  const folded = (value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  return folded.replace(/[^a-z0-9]+/g, '');
+};
 
 export const locationSlugMatches = (a: string, b: string): boolean =>
   toLocationSlug(a) === toLocationSlug(b);

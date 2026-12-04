@@ -24,4 +24,5 @@ urlpatterns = [
     path("admin/details/fields/", list_detail_fields),
     path("admin/followingList/", following_list),
     path("admin/experimentalScrape/", experimental_scrape),
+    path("admin/cities/", AdminCities.as_view()),
 ]

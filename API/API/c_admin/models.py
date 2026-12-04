@@ -87,3 +87,28 @@ class GeocodingCache(models.Model):
             models.Index(fields=['address']),
             models.Index(fields=['cached_at']),
         ]
+
+
+class ServedCity(models.Model):
+    """Admin-created / overridden served metro (LAF-141, 2026-12-04).
+
+    Builtins live in city_registry.py; this table holds new cities and
+    optional pin/alias overrides. Empty table = the four live metros only.
+    """
+    name = models.CharField(max_length=255, unique=True)
+    center_lat = models.FloatField(null=True, blank=True)
+    center_lng = models.FloatField(null=True, blank=True)
+    # JSON array of neighborhood / nickname strings. Null/empty → city name
+    # alone (still enough for OTHER+city to keep events).
+    aliases_json = models.TextField(null=True, blank=True)
+    sort_order = models.IntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['sort_order']),
+        ]
+
+    def __str__(self):
+        return self.name
