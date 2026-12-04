@@ -107,6 +107,12 @@ class GazetteerUnitTests(TestCase):
         self.assertAlmostEqual(resolve_coverage_radius_m(0.5), 1609.344)
         self.assertAlmostEqual(resolve_coverage_radius_m(500), 201168.0)
 
+    def test_miles_km_boundary_helpers(self):
+        from c_admin.gazetteer_suggest import km_to_miles, miles_to_km
+        self.assertAlmostEqual(miles_to_km(50), 80.4672, places=4)
+        self.assertAlmostEqual(km_to_miles(80.4672), 50.0, places=4)
+        self.assertAlmostEqual(km_to_miles(miles_to_km(25)), 25.0, places=5)
+
 
 class GazetteerApiTests(TestCase):
     def setUp(self):

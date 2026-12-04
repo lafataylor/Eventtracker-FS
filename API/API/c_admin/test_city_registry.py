@@ -111,6 +111,7 @@ class AdminCitiesApiTests(TestCase):
         self.assertEqual(served_metro_for('Alberta'), 'Portland')
 
     def test_coverage_radius_miles_create_and_update(self):
+        # API speaks miles; DB column remains coverage_radius_km (no RenameField).
         res = self.client.post(
             '/v1/admin/cities/',
             data={
@@ -126,6 +127,11 @@ class AdminCitiesApiTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json()['coverage_radius_miles'], 50.0)
         city_id = res.json()['id']
+        row = ServedCity.objects.get(id=city_id)
+        self.assertAlmostEqual(row.coverage_radius_km, 80.4672, places=4)
+        field_names = {f.name for f in ServedCity._meta.fields}
+        self.assertIn('coverage_radius_km', field_names)
+        self.assertNotIn('coverage_radius_miles', field_names)
 
         listed = self.client.get('/v1/admin/cities/', **self._auth())
         tokyo = next(r for r in listed.json() if r['name'] == 'Tokyo')
@@ -144,9 +150,12 @@ class AdminCitiesApiTests(TestCase):
         self.assertEqual(put.status_code, 200)
         self.assertEqual(put.json()['coverage_radius_miles'], 60.0)
         self.assertIn('Harajuku', put.json()['aliases'])
+        row.refresh_from_db()
+        self.assertAlmostEqual(row.coverage_radius_km, 96.56064, places=4)
 
     def test_coverage_radius_legacy_km_converted_on_create(self):
-        # Older clients may still POST coverage_radius_km; store miles.
+        # Older clients may still POST coverage_radius_km; API returns miles,
+        # storage stays km (same column, same number).
         res = self.client.post(
             '/v1/admin/cities/',
             data={
@@ -164,6 +173,22 @@ class AdminCitiesApiTests(TestCase):
             res.json()['coverage_radius_miles'], 20.0, places=5
         )
         self.assertNotIn('coverage_radius_km', res.json())
+        row = ServedCity.objects.get(id=res.json()['id'])
+        self.assertAlmostEqual(row.coverage_radius_km, 32.18688, places=5)
+
+    def test_existing_km_column_surfaces_as_miles(self):
+        # Production rows already hold km; list/API must convert without a
+        # RenameField migration (LAF-149 redo).
+        obj = ServedCity.objects.create(
+            name='Osaka Bay',
+            center_lat=34.69,
+            center_lng=135.50,
+            coverage_radius_km=40.2336,  # 25 miles
+        )
+        listed = self.client.get('/v1/admin/cities/', **self._auth())
+        self.assertEqual(listed.status_code, 200)
+        row = next(r for r in listed.json() if r['id'] == obj.id)
+        self.assertAlmostEqual(row['coverage_radius_miles'], 25.0, places=5)
 
     def test_out_of_region_miles_default_and_update(self):
         # Phase 4: per-city display threshold; blank create → 20; public API
