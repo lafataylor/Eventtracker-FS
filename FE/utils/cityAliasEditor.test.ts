@@ -7,12 +7,18 @@ import { fileURLToPath } from 'node:url';
 import {
   acceptAllSuggestions,
   acceptSelectedSuggestions,
+  addManualAlias,
   aliasKeySet,
+  aliasesForSave,
+  clearAliasSelection,
   formatAliasLines,
   mergeAliasLine,
   mergeAliasLines,
+  normalizeAliasList,
   parseAliasLines,
   pendingSuggestions,
+  removeAlias,
+  selectAllAliasKeys,
   toggleSuggestionSelection,
 } from './cityAliasEditor.ts';
 import {
@@ -25,6 +31,10 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const dialogSrc = readFileSync(
   join(here, '../components/Admin/NewCityDialog.tsx'),
+  'utf8'
+);
+const mapSrc = readFileSync(
+  join(here, '../components/Admin/CityCoverageMap.tsx'),
   'utf8'
 );
 const adminPageSrc = readFileSync(
@@ -95,6 +105,29 @@ test('mergeAliasLines skips empties and existing', () => {
   );
 });
 
+test('chip helpers: remove, select all, clear, manual add, save', () => {
+  assert.deepEqual(normalizeAliasList(['A', 'a', 'B']), ['A', 'B']);
+  assert.deepEqual(removeAlias(['Shibuya', 'Harajuku'], 'shibuya'), [
+    'Harajuku',
+  ]);
+  assert.deepEqual([...selectAllAliasKeys(['Shibuya', 'Harajuku'])].sort(), [
+    'harajuku',
+    'shibuya',
+  ]);
+  assert.equal(clearAliasSelection().size, 0);
+  assert.deepEqual(addManualAlias(['Tokyo'], 'Shibuya'), ['Tokyo', 'Shibuya']);
+  assert.equal(addManualAlias(['Tokyo'], 'tokyo'), null);
+  assert.equal(addManualAlias(['Tokyo'], '  '), null);
+  assert.deepEqual(
+    aliasesForSave(['Shibuya', 'Harajuku', 'Osaka'], new Set(['harajuku'])),
+    ['Harajuku']
+  );
+  assert.deepEqual(
+    aliasesForSave(['Shibuya'], clearAliasSelection()),
+    []
+  );
+});
+
 test('canEditSelectedCityAliases only for concrete metros', () => {
   assert.equal(canEditSelectedCityAliases(ALL_CITIES), false);
   assert.equal(canEditSelectedCityAliases(NEW_CITY_OPTION), false);
@@ -114,40 +147,40 @@ test('findEditableCityRow matches name case-insensitively', () => {
   assert.equal(findEditableCityRow(rows, 'Berlin'), null);
 });
 
-test('NewCityDialog wires Accept all / Accept selected / Clear', () => {
-  assert.match(dialogSrc, /Accept all/);
-  assert.match(dialogSrc, /Accept selected/);
-  assert.match(dialogSrc, />\s*Clear\s*</);
-  assert.match(dialogSrc, /acceptAllSuggestions/);
-  assert.match(dialogSrc, /acceptSelectedSuggestions/);
-  assert.match(dialogSrc, /toggleSuggestionSelection/);
-  assert.match(dialogSrc, /updateAdminCity/);
-  assert.match(dialogSrc, /Edit aliases/);
-  assert.match(dialogSrc, /Save aliases/);
-});
-
-test('NewCityDialog Phase 3: coverage radius + Places/OSM Suggest', () => {
-  assert.match(dialogSrc, /Coverage radius \(miles\)/);
+test('NewCityDialog LAF-150: map, single coverage radius, alias chips', () => {
+  assert.match(dialogSrc, /Edit city/);
+  assert.match(dialogSrc, /Save city/);
+  assert.match(dialogSrc, /Coverage radius/);
+  assert.match(dialogSrc, /formatCoverageMilesLabel/);
+  assert.match(dialogSrc, /DEFAULT_COVERAGE_RADIUS_MILES/);
+  assert.match(dialogSrc, /CityCoverageMap/);
+  assert.match(dialogSrc, /Location aliases/);
+  assert.match(dialogSrc, /Regenerate/);
+  assert.match(dialogSrc, /Select all/);
+  assert.match(dialogSrc, /Clear all/);
+  assert.match(dialogSrc, /Add alias/);
   assert.match(dialogSrc, /coverage_radius_miles/);
-  assert.match(dialogSrc, /Suggest neighborhoods/);
-  assert.match(dialogSrc, /radius_miles/);
-  assert.match(dialogSrc, /OSM/);
-  assert.match(dialogSrc, /Leave blank for ~25 miles/);
-  assert.doesNotMatch(dialogSrc, /coverage_radius_km/);
-  assert.doesNotMatch(dialogSrc, /kilometers/);
-  assert.match(adminServiceSrc, /radius_miles/);
-  assert.match(adminServiceSrc, /suggestion_sources/);
-});
-
-test('NewCityDialog Phase 4: out-of-region miles field', () => {
-  assert.match(dialogSrc, /Out-of-region miles/);
   assert.match(dialogSrc, /out_of_region_miles/);
-  assert.match(dialogSrc, /Does not delete events/);
+  assert.match(dialogSrc, /radius_miles/);
+  // Unified setting: no separate out-of-region field in the UI.
+  assert.doesNotMatch(dialogSrc, /Out-of-region miles/);
+  assert.doesNotMatch(dialogSrc, /Latitude/);
+  assert.doesNotMatch(dialogSrc, /Longitude/);
+  assert.doesNotMatch(dialogSrc, /coverage_radius_km/);
+  assert.match(adminServiceSrc, /radius_miles/);
   assert.match(adminServiceSrc, /out_of_region_miles/);
 });
 
-test('Manage Accounts offers Edit aliases and reuses PUT cities API', () => {
-  assert.match(adminPageSrc, /Edit aliases/);
+test('CityCoverageMap: draggable pin + live coverage circle', () => {
+  assert.match(mapSrc, /AdvancedMarker/);
+  assert.match(mapSrc, /draggable/);
+  assert.match(mapSrc, /onDragEnd/);
+  assert.match(mapSrc, /Circle/);
+  assert.match(mapSrc, /milesToMeters/);
+});
+
+test('Manage Accounts offers Edit city and reuses PUT cities API', () => {
+  assert.match(adminPageSrc, /Edit city/);
   assert.match(adminPageSrc, /canEditSelectedCityAliases/);
   assert.match(adminPageSrc, /findEditableCityRow/);
   assert.match(adminPageSrc, /initialCity=\{editingCity\}/);

@@ -1,7 +1,7 @@
 /**
- * Alias textarea + Places suggestion chip helpers for New city / Edit aliases
- * (city expansion Phase 2). Pure functions so bulk Accept can be unit-tested
- * without mounting the dialog.
+ * Alias chip / suggestion helpers for New city / Edit city (Phases 2 + LAF-150).
+ * Pure functions so bulk Select / Clear / remove can be unit-tested without
+ * mounting the dialog.
  */
 
 /** Split aliases from newlines / commas / semicolons; drop empties; first wins. */
@@ -107,4 +107,58 @@ export function pendingSuggestions(
     const key = s.trim().toLowerCase();
     return Boolean(key) && !used.has(key);
   });
+}
+
+/** Deduped alias list (chip model for LAF-150). */
+export function normalizeAliasList(aliases: readonly string[]): string[] {
+  return parseAliasLines(aliases.join('\n'));
+}
+
+/** Remove one alias by case-insensitive key; keep first-spell order. */
+export function removeAlias(
+  aliases: readonly string[],
+  target: string
+): string[] {
+  const key = target.trim().toLowerCase();
+  if (!key) return normalizeAliasList(aliases);
+  return normalizeAliasList(aliases).filter((a) => a.toLowerCase() !== key);
+}
+
+/** All lowercased keys for Select all. */
+export function selectAllAliasKeys(aliases: readonly string[]): Set<string> {
+  return new Set(normalizeAliasList(aliases).map((a) => a.toLowerCase()));
+}
+
+/** Empty selection for Clear all (chips stay until removed). */
+export function clearAliasSelection(): Set<string> {
+  return new Set();
+}
+
+/**
+ * Append a manually typed alias. Returns null when blank/duplicate so the
+ * caller can show a quiet status instead of mutating.
+ */
+export function addManualAlias(
+  aliases: readonly string[],
+  addition: string
+): string[] | null {
+  const trimmed = addition.trim();
+  if (!trimmed) return null;
+  const key = trimmed.toLowerCase();
+  const current = normalizeAliasList(aliases);
+  if (current.some((a) => a.toLowerCase() === key)) return null;
+  return [...current, trimmed];
+}
+
+/**
+ * Aliases to persist from the chip UI: only selected chips.
+ * Select all / Clear all drive selectedKeys; × removes a chip entirely.
+ */
+export function aliasesForSave(
+  aliases: readonly string[],
+  selectedKeys: ReadonlySet<string>
+): string[] {
+  return normalizeAliasList(aliases).filter((a) =>
+    selectedKeys.has(a.toLowerCase())
+  );
 }
