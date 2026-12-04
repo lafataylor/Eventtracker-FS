@@ -7,62 +7,71 @@ import {
   actionDialogShellClass,
   actionDialogTitleClass,
 } from '../../utils/actionDialogLayout';
+import {
+  acceptAllSuggestions,
+  acceptSelectedSuggestions,
+  aliasKeySet,
+  formatAliasLines,
+  parseAliasLines,
+  pendingSuggestions,
+  toggleSuggestionSelection,
+} from '../../utils/cityAliasEditor';
 import { geocodeLocation } from '../../utils/geocode';
 import {
   createAdminCity,
   suggestAdminCityPlaces,
+  updateAdminCity,
 } from '../../services/lib/admin';
 
 export type NewCityResult = {
+  id?: number | null;
   name: string;
   center_lat?: number | null;
   center_lng?: number | null;
   aliases: string[];
 };
 
+/** Existing registry row when opening Edit aliases… */
+export type EditableCity = {
+  id?: number | null;
+  name: string;
+  center_lat?: number | null;
+  center_lng?: number | null;
+  aliases?: string[];
+};
+
 type NewCityDialogProps = {
   open: boolean;
   onClose: () => void;
   onCreated: (city: NewCityResult) => void;
-};
-
-const parseAliasLines = (raw: string): string[] => {
-  const parts = raw
-    .split(/[\n,;]+/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const part of parts) {
-    const key = part.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(part);
-  }
-  return out;
-};
-
-const mergeAliasLine = (current: string, addition: string): string => {
-  const existing = parseAliasLines(current);
-  const key = addition.trim().toLowerCase();
-  if (!key || existing.some((a) => a.toLowerCase() === key)) {
-    return current;
-  }
-  const next = existing.concat([addition.trim()]);
-  return next.join('\n');
+  /** Fired after a successful PUT when editing an existing city. */
+  onUpdated?: (city: NewCityResult) => void;
+  /** When set, dialog edits this city (PUT /admin/cities/) instead of create. */
+  initialCity?: EditableCity | null;
 };
 
 /**
- * Short New city… setup: name, geocode pin, editable neighborhood aliases.
+ * New city… / Edit aliases… : name, geocode pin, editable neighborhood aliases.
  * Places (New) suggestions come from /admin/cities/suggest/ (server Maps key).
+ * Phase 2: Accept all / Accept selected / clear for suggestion chips.
  */
-const NewCityDialog = ({ open, onClose, onCreated }: NewCityDialogProps) => {
+const NewCityDialog = ({
+  open,
+  onClose,
+  onCreated,
+  onUpdated,
+  initialCity = null,
+}: NewCityDialogProps) => {
+  const isEdit = Boolean(initialCity?.name);
   const [name, setName] = useState('');
   const [aliasesText, setAliasesText] = useState('');
   const [lat, setLat] = useState('');
   const [lng, setLng] = useState('');
   const [geocodeStatus, setGeocodeStatus] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [selectedSuggestionKeys, setSelectedSuggestionKeys] = useState<
+    Set<string>
+  >(() => new Set());
   const [suggestStatus, setSuggestStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -71,18 +80,40 @@ const NewCityDialog = ({ open, onClose, onCreated }: NewCityDialogProps) => {
 
   useEffect(() => {
     if (!open) return;
-    setName('');
-    setAliasesText('');
-    setLat('');
-    setLng('');
-    setGeocodeStatus(null);
+    if (initialCity?.name) {
+      setName(initialCity.name);
+      setAliasesText(formatAliasLines(initialCity.aliases || []));
+      setLat(
+        typeof initialCity.center_lat === 'number'
+          ? String(initialCity.center_lat)
+          : ''
+      );
+      setLng(
+        typeof initialCity.center_lng === 'number'
+          ? String(initialCity.center_lng)
+          : ''
+      );
+      setGeocodeStatus(
+        typeof initialCity.center_lat === 'number' &&
+          typeof initialCity.center_lng === 'number'
+          ? `Map center ${initialCity.center_lat.toFixed(4)}, ${initialCity.center_lng.toFixed(4)}`
+          : null
+      );
+    } else {
+      setName('');
+      setAliasesText('');
+      setLat('');
+      setLng('');
+      setGeocodeStatus(null);
+    }
     setSuggestions([]);
+    setSelectedSuggestionKeys(new Set());
     setSuggestStatus(null);
     setError(null);
     setSaving(false);
     setGeocoding(false);
     setSuggesting(false);
-  }, [open]);
+  }, [open, initialCity]);
 
   if (!open) return null;
 
@@ -94,6 +125,7 @@ const NewCityDialog = ({ open, onClose, onCreated }: NewCityDialogProps) => {
     if (!trimmed) return;
     setSuggesting(true);
     setSuggestStatus('Looking up neighborhood suggestions…');
+    setSelectedSuggestionKeys(new Set());
     try {
       const latNum =
         coords?.lat ?? (lat.trim() ? Number(lat) : null);
@@ -116,7 +148,7 @@ const NewCityDialog = ({ open, onClose, onCreated }: NewCityDialogProps) => {
       setSuggestions(cleaned);
       setSuggestStatus(
         cleaned.length
-          ? `${cleaned.length} suggestion${cleaned.length === 1 ? '' : 's'} from Google Places — click to add.`
+          ? `${cleaned.length} suggestion${cleaned.length === 1 ? '' : 's'} from Google Places — select chips, then Accept.`
           : 'No neighborhood suggestions returned — type aliases by hand.'
       );
     } catch {
@@ -159,6 +191,22 @@ const NewCityDialog = ({ open, onClose, onCreated }: NewCityDialogProps) => {
     }
   };
 
+  const onAcceptAll = () => {
+    setAliasesText((prev) => acceptAllSuggestions(prev, suggestions));
+    setSelectedSuggestionKeys(new Set());
+  };
+
+  const onAcceptSelected = () => {
+    setAliasesText((prev) =>
+      acceptSelectedSuggestions(prev, suggestions, selectedSuggestionKeys)
+    );
+    setSelectedSuggestionKeys(new Set());
+  };
+
+  const onClearSelection = () => {
+    setSelectedSuggestionKeys(new Set());
+  };
+
   const onSave = async () => {
     const trimmed = name.trim();
     if (!trimmed) {
@@ -179,37 +227,64 @@ const NewCityDialog = ({ open, onClose, onCreated }: NewCityDialogProps) => {
       return;
     }
     try {
-      const res = await createAdminCity({
-        name: trimmed,
-        center_lat,
-        center_lng,
-        aliases,
-      });
-      const data = res.data || {};
-      onCreated({
-        name: data.name || trimmed,
-        center_lat: data.center_lat ?? center_lat,
-        center_lng: data.center_lng ?? center_lng,
-        aliases: Array.isArray(data.aliases) ? data.aliases : aliases,
-      });
-      onClose();
+      if (isEdit) {
+        const res = await updateAdminCity({
+          id: initialCity?.id ?? null,
+          name: trimmed,
+          center_lat,
+          center_lng,
+          aliases,
+        });
+        const data = res.data || {};
+        const result: NewCityResult = {
+          id: data.id ?? initialCity?.id ?? null,
+          name: data.name || trimmed,
+          center_lat: data.center_lat ?? center_lat,
+          center_lng: data.center_lng ?? center_lng,
+          aliases: Array.isArray(data.aliases) ? data.aliases : aliases,
+        };
+        onUpdated?.(result);
+        onClose();
+      } else {
+        const res = await createAdminCity({
+          name: trimmed,
+          center_lat,
+          center_lng,
+          aliases,
+        });
+        const data = res.data || {};
+        onCreated({
+          id: data.id ?? null,
+          name: data.name || trimmed,
+          center_lat: data.center_lat ?? center_lat,
+          center_lng: data.center_lng ?? center_lng,
+          aliases: Array.isArray(data.aliases) ? data.aliases : aliases,
+        });
+        onClose();
+      }
     } catch (e) {
-      setError(`Could not save city: ${e}`);
+      setError(
+        isEdit ? `Could not update city: ${e}` : `Could not save city: ${e}`
+      );
     } finally {
       setSaving(false);
     }
   };
 
-  const selectedAliasKeys = new Set(
-    parseAliasLines(aliasesText).map((a) => a.toLowerCase())
-  );
+  const usedAliasKeys = aliasKeySet(aliasesText);
+  const pending = pendingSuggestions(aliasesText, suggestions);
+  const selectedPendingCount = pending.filter((s) =>
+    selectedSuggestionKeys.has(s.toLowerCase())
+  ).length;
 
   return (
     <div className="flex justify-center items-center backdrop-filter backdrop-blur-md overflow-x-hidden overflow-y-auto fixed inset-0 z-50 outline-none w-full focus:outline-none px-0">
       <div className={actionDialogShellClass()}>
         <div className="border-0 rounded-lg shadow-lg relative flex flex-col w-full bg-slate-black outline-none focus:outline-none">
           <div className={actionDialogBodyClass()}>
-            <div className={actionDialogTitleClass()}>New city</div>
+            <div className={actionDialogTitleClass()}>
+              {isEdit ? 'Edit aliases' : 'New city'}
+            </div>
             <div className={actionDialogMessageClass() + ' text-left w-full'}>
               <label className="block text-sm text-stone-gray mb-1.5">
                 City name
@@ -217,14 +292,20 @@ const NewCityDialog = ({ open, onClose, onCreated }: NewCityDialogProps) => {
               <input
                 type="text"
                 value={name}
-                autoFocus
+                autoFocus={!isEdit}
+                readOnly={isEdit}
                 placeholder="e.g. Bogotá"
-                className="w-full rounded-xl bg-midnight border border-stone-gray/40 px-3.5 py-2.5 text-off-white text-sm outline-none focus:border-beaming-orange"
+                className={
+                  'w-full rounded-xl bg-midnight border border-stone-gray/40 px-3.5 py-2.5 text-off-white text-sm outline-none focus:border-beaming-orange' +
+                  (isEdit ? ' opacity-80 cursor-default' : '')
+                }
                 onChange={(e) => {
+                  if (isEdit) return;
                   setName(e.target.value);
                   if (error) setError(null);
                 }}
                 onBlur={() => {
+                  if (isEdit) return;
                   if (name.trim() && !lat.trim() && !lng.trim()) {
                     void runGeocode(name);
                   }
@@ -296,32 +377,66 @@ const NewCityDialog = ({ open, onClose, onCreated }: NewCityDialogProps) => {
                 onChange={(e) => setAliasesText(e.target.value)}
               />
               {suggestions.length > 0 ? (
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {suggestions.map((suggestion) => {
-                    const used = selectedAliasKeys.has(
-                      suggestion.toLowerCase()
-                    );
-                    return (
-                      <button
-                        key={suggestion}
-                        type="button"
-                        disabled={used}
-                        onClick={() =>
-                          setAliasesText((prev) =>
-                            mergeAliasLine(prev, suggestion)
-                          )
-                        }
-                        className={
-                          'text-xs rounded-lg px-2.5 py-1 border ' +
-                          (used
-                            ? 'border-stone-gray/30 text-stone-gray opacity-50'
-                            : 'border-beaming-orange/50 text-beaming-orange hover:bg-beaming-orange/10')
-                        }
-                      >
-                        {suggestion}
-                      </button>
-                    );
-                  })}
+                <div className="mt-2">
+                  <div className="flex flex-wrap items-center gap-2 mb-2">
+                    <button
+                      type="button"
+                      disabled={pending.length === 0}
+                      onClick={onAcceptAll}
+                      className="text-xs rounded-lg px-2.5 py-1 border border-beaming-orange/50 text-beaming-orange hover:bg-beaming-orange/10 disabled:opacity-40"
+                    >
+                      Accept all
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectedPendingCount === 0}
+                      onClick={onAcceptSelected}
+                      className="text-xs rounded-lg px-2.5 py-1 border border-beaming-orange/50 text-beaming-orange hover:bg-beaming-orange/10 disabled:opacity-40"
+                    >
+                      Accept selected
+                      {selectedPendingCount > 0
+                        ? ` (${selectedPendingCount})`
+                        : ''}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectedSuggestionKeys.size === 0}
+                      onClick={onClearSelection}
+                      className="text-xs rounded-lg px-2.5 py-1 border border-stone-gray/40 text-stone-gray hover:bg-midnight disabled:opacity-40"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {suggestions.map((suggestion) => {
+                      const key = suggestion.toLowerCase();
+                      const used = usedAliasKeys.has(key);
+                      const selected = selectedSuggestionKeys.has(key);
+                      return (
+                        <button
+                          key={suggestion}
+                          type="button"
+                          disabled={used}
+                          aria-pressed={selected && !used}
+                          onClick={() =>
+                            setSelectedSuggestionKeys((prev) =>
+                              toggleSuggestionSelection(prev, suggestion)
+                            )
+                          }
+                          className={
+                            'text-xs rounded-lg px-2.5 py-1 border ' +
+                            (used
+                              ? 'border-stone-gray/30 text-stone-gray opacity-50'
+                              : selected
+                                ? 'border-beaming-orange bg-beaming-orange/20 text-beaming-orange'
+                                : 'border-beaming-orange/50 text-beaming-orange hover:bg-beaming-orange/10')
+                          }
+                        >
+                          {suggestion}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               ) : null}
               {suggestStatus ? (
@@ -330,7 +445,8 @@ const NewCityDialog = ({ open, onClose, onCreated }: NewCityDialogProps) => {
                 <p className="text-xs text-stone-gray mt-1.5">
                   Aliases keep real neighborhood flyers when the AI marks them
                   OTHER. The city name is always included. Suggestions use
-                  Places (New) on the server key.
+                  Places (New) on the server key — Accept all or Accept
+                  selected after Suggest.
                 </p>
               )}
 
@@ -354,7 +470,7 @@ const NewCityDialog = ({ open, onClose, onCreated }: NewCityDialogProps) => {
                 onClick={() => void onSave()}
                 disabled={saving}
               >
-                {saving ? 'Saving…' : 'Save city'}
+                {saving ? 'Saving…' : isEdit ? 'Save aliases' : 'Save city'}
               </button>
             </div>
           </div>
