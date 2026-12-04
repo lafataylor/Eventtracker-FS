@@ -136,6 +136,13 @@ test('NewCityDialog Phase 3: coverage radius + Places/OSM Suggest', () => {
   assert.match(adminServiceSrc, /suggestion_sources/);
 });
 
+test('NewCityDialog Phase 4: out-of-region miles field', () => {
+  assert.match(dialogSrc, /Out-of-region miles/);
+  assert.match(dialogSrc, /out_of_region_miles/);
+  assert.match(dialogSrc, /Does not delete events/);
+  assert.match(adminServiceSrc, /out_of_region_miles/);
+});
+
 test('Manage Accounts offers Edit aliases and reuses PUT cities API', () => {
   assert.match(adminPageSrc, /Edit aliases/);
   assert.match(adminPageSrc, /canEditSelectedCityAliases/);

@@ -165,6 +165,7 @@ const Index = () => {
             slug: row.slug,
             lat: row.center_lat,
             lng: row.center_lng,
+            out_of_region_miles: row.out_of_region_miles,
           })),
           { replace: true }
         );
@@ -223,6 +224,7 @@ const Index = () => {
           name: city.name,
           lat: city.center_lat,
           lng: city.center_lng,
+          out_of_region_miles: city.out_of_region_miles,
         },
       ]);
     }

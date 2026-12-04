@@ -29,6 +29,7 @@ export type NewCityResult = {
   center_lat?: number | null;
   center_lng?: number | null;
   coverage_radius_km?: number | null;
+  out_of_region_miles?: number | null;
   aliases: string[];
 };
 
@@ -39,8 +40,11 @@ export type EditableCity = {
   center_lat?: number | null;
   center_lng?: number | null;
   coverage_radius_km?: number | null;
+  out_of_region_miles?: number | null;
   aliases?: string[];
 };
+
+const DEFAULT_OUT_OF_REGION_MILES = '20';
 
 type NewCityDialogProps = {
   open: boolean;
@@ -53,9 +57,10 @@ type NewCityDialogProps = {
 };
 
 /**
- * New city… / Edit aliases… : name, geocode pin, coverage radius, aliases.
- * Suggest merges Places (New) + OSM Overpass inside pin + radius (setup only).
- * Phase 2 Accept UI; Phase 3 radius + free gazetteer fill.
+ * New city… / Edit aliases… : name, geocode pin, coverage radius,
+ * out-of-region miles, aliases. Suggest merges Places (New) + OSM Overpass
+ * inside pin + radius (setup only). Phase 2 Accept UI; Phase 3 radius +
+ * free gazetteer fill; Phase 4 per-city out-of-region miles (display only).
  */
 const NewCityDialog = ({
   open,
@@ -70,6 +75,9 @@ const NewCityDialog = ({
   const [lat, setLat] = useState('');
   const [lng, setLng] = useState('');
   const [radiusKm, setRadiusKm] = useState('');
+  const [outOfRegionMiles, setOutOfRegionMiles] = useState(
+    DEFAULT_OUT_OF_REGION_MILES
+  );
   const [geocodeStatus, setGeocodeStatus] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [selectedSuggestionKeys, setSelectedSuggestionKeys] = useState<
@@ -101,6 +109,11 @@ const NewCityDialog = ({
           ? String(initialCity.coverage_radius_km)
           : ''
       );
+      setOutOfRegionMiles(
+        typeof initialCity.out_of_region_miles === 'number'
+          ? String(initialCity.out_of_region_miles)
+          : DEFAULT_OUT_OF_REGION_MILES
+      );
       setGeocodeStatus(
         typeof initialCity.center_lat === 'number' &&
           typeof initialCity.center_lng === 'number'
@@ -113,6 +126,7 @@ const NewCityDialog = ({
       setLat('');
       setLng('');
       setRadiusKm('');
+      setOutOfRegionMiles(DEFAULT_OUT_OF_REGION_MILES);
       setGeocodeStatus(null);
     }
     setSuggestions([]);
@@ -244,6 +258,8 @@ const NewCityDialog = ({
     const center_lat = lat.trim() ? Number(lat) : null;
     const center_lng = lng.trim() ? Number(lng) : null;
     const coverage_radius_km = radiusKm.trim() ? Number(radiusKm) : null;
+    const milesRaw = outOfRegionMiles.trim();
+    const out_of_region_miles = milesRaw ? Number(milesRaw) : 20;
     if (
       (lat.trim() && Number.isNaN(center_lat)) ||
       (lng.trim() && Number.isNaN(center_lng))
@@ -257,6 +273,11 @@ const NewCityDialog = ({
       setSaving(false);
       return;
     }
+    if (Number.isNaN(out_of_region_miles) || out_of_region_miles <= 0) {
+      setError('Out-of-region miles must be a positive number.');
+      setSaving(false);
+      return;
+    }
     try {
       if (isEdit) {
         const res = await updateAdminCity({
@@ -265,6 +286,7 @@ const NewCityDialog = ({
           center_lat,
           center_lng,
           coverage_radius_km,
+          out_of_region_miles,
           aliases,
         });
         const data = res.data || {};
@@ -275,6 +297,8 @@ const NewCityDialog = ({
           center_lng: data.center_lng ?? center_lng,
           coverage_radius_km:
             data.coverage_radius_km ?? coverage_radius_km,
+          out_of_region_miles:
+            data.out_of_region_miles ?? out_of_region_miles,
           aliases: Array.isArray(data.aliases) ? data.aliases : aliases,
         };
         onUpdated?.(result);
@@ -285,6 +309,7 @@ const NewCityDialog = ({
           center_lat,
           center_lng,
           coverage_radius_km,
+          out_of_region_miles,
           aliases,
         });
         const data = res.data || {};
@@ -295,6 +320,8 @@ const NewCityDialog = ({
           center_lng: data.center_lng ?? center_lng,
           coverage_radius_km:
             data.coverage_radius_km ?? coverage_radius_km,
+          out_of_region_miles:
+            data.out_of_region_miles ?? out_of_region_miles,
           aliases: Array.isArray(data.aliases) ? data.aliases : aliases,
         });
         onClose();
@@ -406,6 +433,24 @@ const NewCityDialog = ({
               <p className="text-xs text-stone-gray mt-1.5">
                 Biases Suggest (Places + OSM) around the pin. Not used to
                 keep or drop events. Leave blank for ~40 km.
+              </p>
+
+              <label className="block text-sm text-stone-gray mt-4 mb-1.5">
+                Out-of-region miles
+              </label>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={outOfRegionMiles}
+                placeholder="20"
+                aria-label="Out-of-region miles from downtown"
+                className="w-full rounded-xl bg-midnight border border-stone-gray/40 px-3.5 py-2.5 text-off-white text-sm outline-none focus:border-beaming-orange"
+                onChange={(e) => setOutOfRegionMiles(e.target.value)}
+              />
+              <p className="text-xs text-stone-gray mt-1.5">
+                Venues farther than this from the map center sort lower and
+                get a quiet cue on the city page. Does not delete events.
+                Default 20.
               </p>
 
               <div className="mt-4 flex items-center justify-between gap-2">

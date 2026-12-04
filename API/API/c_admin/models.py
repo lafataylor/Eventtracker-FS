@@ -104,6 +104,10 @@ class ServedCity(models.Model):
     # Setup-only Places/OSM suggestion bias (km). Null → Places default 40 km.
     # Not used for keep/drop or out-of-region (Phase 3, 2026-12-04).
     coverage_radius_km = models.FloatField(null=True, blank=True)
+    # Display/sort only: venue farther than this many miles from the downtown
+    # pin sorts/cues as out-of-region. Null → 20 (Phase 4, 2026-12-04).
+    # Never deletes listings.
+    out_of_region_miles = models.FloatField(null=True, blank=True)
     sort_order = models.IntegerField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

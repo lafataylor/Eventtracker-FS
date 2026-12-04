@@ -10,6 +10,8 @@ export type ServedCityPublic = {
   slug: string;
   lat?: number | null;
   lng?: number | null;
+  /** Display/sort miles from downtown; missing → FE falls back to 20. */
+  out_of_region_miles?: number | null;
 };
 
 const apiBaseUrl = () =>
@@ -44,6 +46,10 @@ export async function fetchServedCities(
           slug: String(row?.slug || '').trim(),
           lat: typeof row?.lat === 'number' ? row.lat : null,
           lng: typeof row?.lng === 'number' ? row.lng : null,
+          out_of_region_miles:
+            typeof row?.out_of_region_miles === 'number'
+              ? row.out_of_region_miles
+              : null,
         });
       }
       _cache = cleaned;

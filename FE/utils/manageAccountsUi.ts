@@ -173,6 +173,7 @@ export type EditableCityRowLike = {
   center_lat?: number | null;
   center_lng?: number | null;
   coverage_radius_km?: number | null;
+  out_of_region_miles?: number | null;
   aliases?: string[] | null;
 };
 

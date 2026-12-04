@@ -144,3 +144,60 @@ class AdminCitiesApiTests(TestCase):
         self.assertEqual(put.status_code, 200)
         self.assertEqual(put.json()['coverage_radius_km'], 60.0)
         self.assertIn('Harajuku', put.json()['aliases'])
+
+    def test_out_of_region_miles_default_and_update(self):
+        # Phase 4: per-city display threshold; blank create → 20; public API
+        # exposes it; PUT can raise it without touching keep/drop.
+        res = self.client.post(
+            '/v1/admin/cities/',
+            data={
+                'name': 'Osaka',
+                'center_lat': 34.69,
+                'center_lng': 135.50,
+                'aliases': ['Namba'],
+            },
+            content_type='application/json',
+            **self._auth(),
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()['out_of_region_miles'], 20.0)
+        city_id = res.json()['id']
+
+        pub = self.client.get('/v1/event/served-cities/')
+        self.assertEqual(pub.status_code, 200)
+        by_slug = {row['slug']: row for row in pub.json()}
+        self.assertEqual(by_slug['osaka']['out_of_region_miles'], 20.0)
+        # Builtins also advertise the default so FE can merge without a deploy.
+        self.assertEqual(
+            by_slug['losangeles']['out_of_region_miles'], 20.0
+        )
+
+        put = self.client.put(
+            '/v1/admin/cities/',
+            data={
+                'id': city_id,
+                'out_of_region_miles': 35,
+                'aliases': ['Namba', 'Umeda'],
+            },
+            content_type='application/json',
+            **self._auth(),
+        )
+        self.assertEqual(put.status_code, 200)
+        self.assertEqual(put.json()['out_of_region_miles'], 35.0)
+
+        pub2 = self.client.get('/v1/event/served-cities/')
+        by_slug2 = {row['slug']: row for row in pub2.json()}
+        self.assertEqual(by_slug2['osaka']['out_of_region_miles'], 35.0)
+
+        # Omitting the field on PUT must not wipe a custom threshold.
+        put2 = self.client.put(
+            '/v1/admin/cities/',
+            data={
+                'id': city_id,
+                'aliases': ['Namba', 'Umeda', 'Tennoji'],
+            },
+            content_type='application/json',
+            **self._auth(),
+        )
+        self.assertEqual(put2.status_code, 200)
+        self.assertEqual(put2.json()['out_of_region_miles'], 35.0)

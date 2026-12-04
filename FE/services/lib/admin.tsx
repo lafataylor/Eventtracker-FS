@@ -430,6 +430,7 @@ export type ServedCityPayload = {
   center_lat?: number | null;
   center_lng?: number | null;
   coverage_radius_km?: number | null;
+  out_of_region_miles?: number | null;
   aliases?: string[];
   sort_order?: number | null;
   is_builtin?: boolean;
@@ -448,6 +449,7 @@ export function createAdminCity(data: {
   center_lat?: number | null;
   center_lng?: number | null;
   coverage_radius_km?: number | null;
+  out_of_region_miles?: number | null;
   aliases?: string[] | string;
 }) {
   return axiosClient.post('admin/cities/', data, {
@@ -461,6 +463,7 @@ export function updateAdminCity(data: {
   center_lat?: number | null;
   center_lng?: number | null;
   coverage_radius_km?: number | null;
+  out_of_region_miles?: number | null;
   aliases?: string[] | string;
 }) {
   return axiosClient.put('admin/cities/', data, {

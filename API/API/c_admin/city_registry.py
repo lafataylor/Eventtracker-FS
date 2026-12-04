@@ -7,12 +7,17 @@ dropdowns, dedupe city gate, and map centers all read through list_served_cities
 
 Places API suggestions are intentionally stubbed — empty alias lists are fine;
 the city name itself is always treated as an alias so OTHER+city keeps events.
+
+Out-of-region miles (Phase 4) is display/sort only — never keep/drop.
 """
 from __future__ import annotations
 
 import json
 import re
 import unicodedata
+
+# FE cityRegion.OUT_OF_REGION_MILES default; builtins and null DB → this.
+DEFAULT_OUT_OF_REGION_MILES = 20.0
 
 # Downtown pins match FE cityRegion.CITY_CENTERS (civic / tourist centers).
 BUILTIN_CITY_CENTERS = {
@@ -171,6 +176,7 @@ def _builtin_rows():
             'center_lat': lat,
             'center_lng': lng,
             'coverage_radius_km': None,
+            'out_of_region_miles': DEFAULT_OUT_OF_REGION_MILES,
             'aliases': aliases,
             'sort_order': i,
             'is_builtin': True,
@@ -190,6 +196,9 @@ def _row_from_db(obj):
         'center_lat': obj.center_lat,
         'center_lng': obj.center_lng,
         'coverage_radius_km': obj.coverage_radius_km,
+        'out_of_region_miles': resolve_out_of_region_miles(
+            obj.out_of_region_miles
+        ),
         'aliases': aliases,
         'sort_order': obj.sort_order,
         'is_builtin': city_slug(name) in {
@@ -225,6 +234,8 @@ def list_served_cities():
                 existing['aliases'] = row['aliases']
             if row.get('coverage_radius_km') is not None:
                 existing['coverage_radius_km'] = row['coverage_radius_km']
+            # Always surface a miles number (null DB → default 20).
+            existing['out_of_region_miles'] = row['out_of_region_miles']
             existing['id'] = row['id']
             existing['source'] = 'db-override'
             continue
@@ -283,6 +294,9 @@ def serialize_city(row, places_suggestions=None):
         'center_lat': row.get('center_lat'),
         'center_lng': row.get('center_lng'),
         'coverage_radius_km': row.get('coverage_radius_km'),
+        'out_of_region_miles': resolve_out_of_region_miles(
+            row.get('out_of_region_miles')
+        ),
         'aliases': list(row.get('aliases') or []),
         'sort_order': row.get('sort_order'),
         'is_builtin': bool(row.get('is_builtin')),
@@ -299,8 +313,31 @@ def _coerce_coverage_radius_km(value):
     return float(value)
 
 
+def _coerce_out_of_region_miles(value):
+    """Optional float miles; blank/None → None (caller may default). Rejects
+    non-numeric and non-positive values."""
+    if value is None or value == '':
+        return None
+    miles = float(value)
+    if miles <= 0:
+        raise ValueError('out_of_region_miles must be positive')
+    return miles
+
+
+def resolve_out_of_region_miles(value):
+    """Public/registry number: null/blank → DEFAULT_OUT_OF_REGION_MILES."""
+    try:
+        coerced = _coerce_out_of_region_miles(value)
+    except (TypeError, ValueError):
+        return DEFAULT_OUT_OF_REGION_MILES
+    if coerced is None:
+        return DEFAULT_OUT_OF_REGION_MILES
+    return coerced
+
+
 def create_served_city(name, *, center_lat=None, center_lng=None, aliases=None,
-                       sort_order=None, coverage_radius_km=None):
+                       sort_order=None, coverage_radius_km=None,
+                       out_of_region_miles=None):
     """Create or update a ServedCity row. Returns the merged registry row."""
     from .models import ServedCity
 
@@ -322,6 +359,22 @@ def create_served_city(name, *, center_lat=None, center_lng=None, aliases=None,
         coverage_radius_km = _coerce_coverage_radius_km(coverage_radius_km)
     except (TypeError, ValueError) as e:
         raise ValueError('coverage_radius_km must be a number') from e
+    # Blank on create → default 20. On update of an existing row, leave the
+    # stored value alone unless the client sent an explicit number.
+    miles_provided = not (
+        out_of_region_miles is None or out_of_region_miles == ''
+    )
+    try:
+        if miles_provided:
+            out_of_region_miles = _coerce_out_of_region_miles(
+                out_of_region_miles
+            )
+        else:
+            out_of_region_miles = DEFAULT_OUT_OF_REGION_MILES
+    except (TypeError, ValueError) as e:
+        raise ValueError(
+            'out_of_region_miles must be a positive number'
+        ) from e
 
     obj = ServedCity.objects.filter(name__iexact=name).first()
     if obj is None and existing and existing.get('id'):
@@ -347,6 +400,7 @@ def create_served_city(name, *, center_lat=None, center_lng=None, aliases=None,
             center_lng=center_lng,
             aliases_json=aliases_to_json(aliases),
             coverage_radius_km=coverage_radius_km,
+            out_of_region_miles=out_of_region_miles,
             sort_order=sort_order,
         )
         obj.save()
@@ -360,6 +414,8 @@ def create_served_city(name, *, center_lat=None, center_lng=None, aliases=None,
             obj.aliases_json = aliases_to_json(aliases)
         if coverage_radius_km is not None:
             obj.coverage_radius_km = coverage_radius_km
+        if miles_provided:
+            obj.out_of_region_miles = out_of_region_miles
         if sort_order is not None:
             obj.sort_order = sort_order
         obj.save()
@@ -369,7 +425,8 @@ def create_served_city(name, *, center_lat=None, center_lng=None, aliases=None,
 
 def update_served_city(city_id=None, name=None, *, center_lat=None,
                        center_lng=None, aliases=None, coverage_radius_km=None,
-                       set_coverage_radius=False):
+                       set_coverage_radius=False, out_of_region_miles=None,
+                       set_out_of_region_miles=False):
     from .models import ServedCity
 
     obj = None
@@ -385,6 +442,7 @@ def update_served_city(city_id=None, name=None, *, center_lat=None,
                 center_lng=center_lng,
                 aliases=aliases,
                 coverage_radius_km=coverage_radius_km,
+                out_of_region_miles=out_of_region_miles,
             )
     if obj is None:
         raise ValueError('City not found')
@@ -405,5 +463,18 @@ def update_served_city(city_id=None, name=None, *, center_lat=None,
             )
         except (TypeError, ValueError) as e:
             raise ValueError('coverage_radius_km must be a number') from e
+    if set_out_of_region_miles:
+        try:
+            # Blank on edit → restore default 20 (clear custom threshold).
+            if out_of_region_miles is None or out_of_region_miles == '':
+                obj.out_of_region_miles = DEFAULT_OUT_OF_REGION_MILES
+            else:
+                obj.out_of_region_miles = _coerce_out_of_region_miles(
+                    out_of_region_miles
+                )
+        except (TypeError, ValueError) as e:
+            raise ValueError(
+                'out_of_region_miles must be a positive number'
+            ) from e
     obj.save()
     return find_served_city(obj.name)
