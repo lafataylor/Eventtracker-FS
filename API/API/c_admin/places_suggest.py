@@ -3,6 +3,14 @@
 Uses the same GOOGLE_MAPS_API_KEY as /admin/geocode/. Text Search + Autocomplete
 (New) only — no Places JS. Inject `session`/`api_key` in tests so nothing hits
 Google. Never log the API key.
+
+Yield notes (2026-12-04, LAF-141 follow-up): Autocomplete (New) returns at most
+five predictions per call, and a single "neighborhoods in …" Text Search page
+often lands ~5–20 useful names after type filtering. To get dozens of aliases
+when Google has them we (1) run several area-worded Text Search queries,
+(2) page Text Search via nextPageToken (field mask must request it; max ~60
+per query), (3) fire several Autocomplete inputs with includedPrimaryTypes
+`(regions)`, and (4) keep a looser area-oriented type filter.
 """
 from __future__ import annotations
 
@@ -17,8 +25,10 @@ logger = logging.getLogger('django')
 PLACES_TEXT_SEARCH_URL = 'https://places.googleapis.com/v1/places:searchText'
 PLACES_AUTOCOMPLETE_URL = 'https://places.googleapis.com/v1/places:autocomplete'
 
-# Field masks stay narrow (Pro SKU: display name + types / prediction text).
-_TEXT_FIELD_MASK = 'places.displayName,places.types,places.formattedAddress'
+# nextPageToken must be in the mask or Google omits it and pagination never runs.
+_TEXT_FIELD_MASK = (
+    'places.displayName,places.types,places.formattedAddress,nextPageToken'
+)
 _AUTOCOMPLETE_FIELD_MASK = (
     'suggestions.placePrediction.placeId,'
     'suggestions.placePrediction.text,'
@@ -26,26 +36,61 @@ _AUTOCOMPLETE_FIELD_MASK = (
     'suggestions.placePrediction.types'
 )
 
-# Table B types that make good flyer-alias seeds (Autocomplete includedPrimaryTypes).
-_ALIAS_PRIMARY_TYPES = (
-    'neighborhood',
-    'sublocality',
-    'sublocality_level_1',
-    'colloquial_area',
-)
+# Table C collection: neighborhoods, postal codes, and other area divisions.
+# Autocomplete allows either this alone or up to five concrete primary types.
+_AUTOCOMPLETE_REGION_TYPES = ('(regions)',)
 
 _ALIAS_TYPE_HINTS = frozenset({
     'neighborhood',
     'sublocality',
     'sublocality_level_1',
     'sublocality_level_2',
+    'sublocality_level_3',
+    'sublocality_level_4',
+    'sublocality_level_5',
     'colloquial_area',
     'political',
     'locality',
+    'postal_town',
+    'administrative_area_level_2',
+    'administrative_area_level_3',
+    'administrative_area_level_4',
+    'administrative_area_level_5',
+    'geocode',
+})
+
+# Clear non-area results we never want as flyer aliases.
+_SKIP_TYPE_HINTS = frozenset({
+    'postal_code',
+    'plus_code',
+    'route',
+    'street_address',
+    'premise',
+    'subpremise',
+    'intersection',
 })
 
 _DEFAULT_RADIUS_M = 40000.0
 _PAGE_SIZE = 20
+# Text Search (New) hard-caps ~60 results across pages (3 × pageSize 20).
+_MAX_TEXT_PAGES = 3
+
+# Several wordings: one query often returns overlapping / sparse sets.
+_TEXT_QUERY_TEMPLATES = (
+    'neighborhoods in %s',
+    'districts in %s',
+    'boroughs in %s',
+    'areas in %s',
+)
+
+# Autocomplete is capped at five suggestions per request — vary the input.
+_AUTOCOMPLETE_INPUT_TEMPLATES = (
+    '%s',
+    'neighborhoods in %s',
+    'districts in %s',
+    'boroughs in %s',
+    '%s area',
+)
 
 
 def _normalize_label(value):
@@ -55,6 +100,18 @@ def _normalize_label(value):
 
 def _label_key(value):
     return _normalize_label(value).casefold()
+
+
+def _looks_like_postal_or_plus_code(value):
+    compact = re.sub(r'[\s-]', '', _normalize_label(value))
+    if not compact:
+        return False
+    # US ZIP / short numeric postcodes / plus-codes-ish blobs.
+    if re.fullmatch(r'\d{4,6}([A-Za-z]{2})?', compact):
+        return True
+    if re.fullmatch(r'[A-Z0-9]{4,}\+[A-Z0-9]{2,}', compact, flags=re.I):
+        return True
+    return False
 
 
 def _maps_api_key(explicit=None):
@@ -88,9 +145,31 @@ def _headers(api_key, field_mask):
     }
 
 
+def _types_look_like_alias(types):
+    """Keep area-ish places; drop clear POIs / codes. Empty types stay (weak)."""
+    type_set = set(types or [])
+    if not type_set:
+        return True
+    if type_set & _ALIAS_TYPE_HINTS:
+        return True
+    if type_set & _SKIP_TYPE_HINTS:
+        return False
+    # Skip obvious businesses / POIs when typed and not also political/geocode.
+    if (
+        ('establishment' in type_set or 'point_of_interest' in type_set)
+        and 'political' not in type_set
+        and 'geocode' not in type_set
+    ):
+        return False
+    # Ambiguous geo hits from neighborhood-worded queries — keep.
+    return True
+
+
 def _add_suggestion(bucket, seen, label, city_key):
     name = _normalize_label(label)
     if not name:
+        return
+    if _looks_like_postal_or_plus_code(name):
         return
     key = _label_key(name)
     if not key or key == city_key or key in seen:
@@ -108,16 +187,12 @@ def _names_from_text_search(payload, city_key):
     out = []
     seen = set()
     for place in (payload or {}).get('places') or []:
-        types = set(place.get('types') or [])
+        types = place.get('types') or []
+        if not _types_look_like_alias(types):
+            continue
         display = ((place.get('displayName') or {}).get('text')
                    or place.get('formattedAddress')
                    or '')
-        # Prefer places that look like areas; still keep other geo results as
-        # weak hints when the query was neighborhoods-in-city.
-        if types and not (types & _ALIAS_TYPE_HINTS):
-            # Skip obvious businesses / POIs when typed.
-            if 'establishment' in types and 'political' not in types:
-                continue
         _add_suggestion(out, seen, display.split(',')[0], city_key)
     return out
 
@@ -127,8 +202,8 @@ def _names_from_autocomplete(payload, city_key):
     seen = set()
     for row in (payload or {}).get('suggestions') or []:
         pred = row.get('placePrediction') or {}
-        types = set(pred.get('types') or [])
-        if types and not (types & _ALIAS_TYPE_HINTS):
+        types = pred.get('types') or []
+        if not _types_look_like_alias(types):
             continue
         structured = pred.get('structuredFormat') or {}
         main = ((structured.get('mainText') or {}).get('text')
@@ -156,6 +231,32 @@ def _post_json(session, url, api_key, field_mask, body, timeout=12):
         )
         response.raise_for_status()
     return response.json()
+
+
+def _text_search_pages(session, api_key, text_query, bias):
+    """Yield Text Search payloads, following nextPageToken up to _MAX_TEXT_PAGES."""
+    body = {
+        'textQuery': text_query,
+        'pageSize': _PAGE_SIZE,
+    }
+    if bias:
+        body['locationBias'] = bias
+    page_token = None
+    for _ in range(_MAX_TEXT_PAGES):
+        page_body = dict(body)
+        if page_token:
+            page_body['pageToken'] = page_token
+        payload = _post_json(
+            session,
+            PLACES_TEXT_SEARCH_URL,
+            api_key,
+            _TEXT_FIELD_MASK,
+            page_body,
+        )
+        yield payload
+        page_token = (payload or {}).get('nextPageToken') or ''
+        if not page_token:
+            break
 
 
 def suggest_neighborhood_aliases(
@@ -188,39 +289,32 @@ def suggest_neighborhood_aliases(
     seen = set()
 
     try:
-        text_body = {
-            'textQuery': 'neighborhoods in %s' % name,
-            'pageSize': _PAGE_SIZE,
-        }
-        if bias:
-            text_body['locationBias'] = bias
-        text_payload = _post_json(
-            session,
-            PLACES_TEXT_SEARCH_URL,
-            key,
-            _TEXT_FIELD_MASK,
-            text_body,
-        )
-        for label in _names_from_text_search(text_payload, city_key):
-            _add_suggestion(collected, seen, label, city_key)
+        for template in _TEXT_QUERY_TEMPLATES:
+            text_query = template % name
+            for text_payload in _text_search_pages(
+                    session, key, text_query, bias):
+                for label in _names_from_text_search(text_payload, city_key):
+                    _add_suggestion(collected, seen, label, city_key)
 
-        # Autocomplete with area types + location bias fills gaps Text Search
-        # misses (named sublocalities that do not match "neighborhoods in …").
-        auto_body = {
-            'input': name,
-            'includedPrimaryTypes': list(_ALIAS_PRIMARY_TYPES),
-        }
-        if bias:
-            auto_body['locationBias'] = bias
-        auto_payload = _post_json(
-            session,
-            PLACES_AUTOCOMPLETE_URL,
-            key,
-            _AUTOCOMPLETE_FIELD_MASK,
-            auto_body,
-        )
-        for label in _names_from_autocomplete(auto_payload, city_key):
-            _add_suggestion(collected, seen, label, city_key)
+        # Autocomplete fills named sublocalities Text Search misses; (regions)
+        # is broader than listing a few Table B types, and multiple inputs
+        # dodge the hard five-suggestion cap.
+        for template in _AUTOCOMPLETE_INPUT_TEMPLATES:
+            auto_body = {
+                'input': template % name,
+                'includedPrimaryTypes': list(_AUTOCOMPLETE_REGION_TYPES),
+            }
+            if bias:
+                auto_body['locationBias'] = bias
+            auto_payload = _post_json(
+                session,
+                PLACES_AUTOCOMPLETE_URL,
+                key,
+                _AUTOCOMPLETE_FIELD_MASK,
+                auto_body,
+            )
+            for label in _names_from_autocomplete(auto_payload, city_key):
+                _add_suggestion(collected, seen, label, city_key)
     finally:
         if own_session:
             session.close()

@@ -1,44 +1,70 @@
 """Places API (New) neighborhood suggestions — mocked HTTP (LAF-141)."""
+import re
 from unittest.mock import MagicMock, patch
 
 import jwt
-from django.test import TestCase, override_settings
+from django.test import TestCase
 
 from c_admin.places_suggest import (
     PLACES_AUTOCOMPLETE_URL,
     PLACES_TEXT_SEARCH_URL,
+    _AUTOCOMPLETE_INPUT_TEMPLATES,
+    _TEXT_QUERY_TEMPLATES,
     suggest_neighborhood_aliases,
 )
 from c_auth.models import User
 
 
+def _ok_response(payload):
+    response = MagicMock()
+    response.status_code = 200
+    response.json.return_value = payload
+    response.raise_for_status = MagicMock()
+    return response
+
+
 class PlacesSuggestUnitTests(TestCase):
     def test_merges_text_search_and_autocomplete_names(self):
         session = MagicMock()
+        text_calls = []
+        auto_calls = []
 
         def fake_post(url, headers=None, json=None, timeout=None):
-            response = MagicMock()
-            response.status_code = 200
             if url == PLACES_TEXT_SEARCH_URL:
-                response.json.return_value = {
-                    'places': [
-                        {
-                            'displayName': {'text': 'Chapinero'},
-                            'types': ['neighborhood', 'political'],
-                        },
-                        {
-                            'displayName': {'text': 'Some Cafe'},
-                            'types': ['cafe', 'establishment'],
-                        },
-                        {
-                            'displayName': {'text': 'Bogotá'},
-                            'types': ['locality', 'political'],
-                        },
-                    ]
-                }
-            else:
-                self.assertEqual(url, PLACES_AUTOCOMPLETE_URL)
-                response.json.return_value = {
+                text_calls.append(json)
+                query = (json or {}).get('textQuery') or ''
+                if query.startswith('neighborhoods in'):
+                    return _ok_response({
+                        'places': [
+                            {
+                                'displayName': {'text': 'Chapinero'},
+                                'types': ['neighborhood', 'political'],
+                            },
+                            {
+                                'displayName': {'text': 'Some Cafe'},
+                                'types': ['cafe', 'establishment'],
+                            },
+                            {
+                                'displayName': {'text': 'Bogotá'},
+                                'types': ['locality', 'political'],
+                            },
+                        ]
+                    })
+                if query.startswith('districts in'):
+                    return _ok_response({
+                        'places': [
+                            {
+                                'displayName': {'text': 'La Candelaria'},
+                                'types': ['neighborhood', 'political'],
+                            },
+                        ]
+                    })
+                return _ok_response({'places': []})
+            self.assertEqual(url, PLACES_AUTOCOMPLETE_URL)
+            auto_calls.append(json)
+            inp = (json or {}).get('input') or ''
+            if inp == 'Bogotá':
+                return _ok_response({
                     'suggestions': [
                         {
                             'placePrediction': {
@@ -59,9 +85,22 @@ class PlacesSuggestUnitTests(TestCase):
                             }
                         },
                     ]
-                }
-            response.raise_for_status = MagicMock()
-            return response
+                })
+            if 'districts in' in inp:
+                return _ok_response({
+                    'suggestions': [
+                        {
+                            'placePrediction': {
+                                'text': {'text': 'Teusaquillo, Bogotá'},
+                                'structuredFormat': {
+                                    'mainText': {'text': 'Teusaquillo'},
+                                },
+                                'types': ['sublocality_level_1', 'political'],
+                            }
+                        },
+                    ]
+                })
+            return _ok_response({'suggestions': []})
 
         session.post.side_effect = fake_post
         names = suggest_neighborhood_aliases(
@@ -71,12 +110,154 @@ class PlacesSuggestUnitTests(TestCase):
             api_key='test-key-not-real',
             session=session,
         )
-        self.assertEqual(names, ['Chapinero', 'Zona T'])
-        self.assertEqual(session.post.call_count, 2)
+        self.assertEqual(
+            names,
+            ['Chapinero', 'La Candelaria', 'Zona T', 'Teusaquillo'],
+        )
+        # One Text Search per wording template (no nextPageToken → no paging).
+        self.assertEqual(len(text_calls), len(_TEXT_QUERY_TEMPLATES))
+        self.assertEqual(
+            [c['textQuery'] for c in text_calls],
+            [t % 'Bogotá' for t in _TEXT_QUERY_TEMPLATES],
+        )
+        self.assertEqual(len(auto_calls), len(_AUTOCOMPLETE_INPUT_TEMPLATES))
+        self.assertEqual(
+            auto_calls[0]['includedPrimaryTypes'],
+            ['(regions)'],
+        )
         # Key reaches Google only via header — assert shape, not value dump.
         first_headers = session.post.call_args_list[0].kwargs['headers']
         self.assertIn('X-Goog-Api-Key', first_headers)
         self.assertEqual(first_headers['X-Goog-Api-Key'], 'test-key-not-real')
+        self.assertIn('nextPageToken', first_headers['X-Goog-FieldMask'])
+
+    def test_text_search_follows_next_page_token(self):
+        session = MagicMock()
+        text_bodies = []
+
+        def fake_post(url, headers=None, json=None, timeout=None):
+            if url == PLACES_TEXT_SEARCH_URL:
+                text_bodies.append(dict(json or {}))
+                query = (json or {}).get('textQuery') or ''
+                token = (json or {}).get('pageToken')
+                if query.startswith('neighborhoods in') and not token:
+                    return _ok_response({
+                        'places': [
+                            {
+                                'displayName': {'text': 'PageOne Hood'},
+                                'types': ['neighborhood'],
+                            },
+                        ],
+                        'nextPageToken': 'tok-page-2',
+                    })
+                if query.startswith('neighborhoods in') and token == 'tok-page-2':
+                    return _ok_response({
+                        'places': [
+                            {
+                                'displayName': {'text': 'PageTwo Hood'},
+                                'types': ['sublocality'],
+                            },
+                        ],
+                    })
+                return _ok_response({'places': []})
+            return _ok_response({'suggestions': []})
+
+        session.post.side_effect = fake_post
+        names = suggest_neighborhood_aliases(
+            'Berlin',
+            lat=52.52,
+            lng=13.40,
+            api_key='test-key-not-real',
+            session=session,
+        )
+        self.assertIn('PageOne Hood', names)
+        self.assertIn('PageTwo Hood', names)
+        neighborhood_bodies = [
+            b for b in text_bodies
+            if (b.get('textQuery') or '').startswith('neighborhoods in')
+        ]
+        self.assertEqual(len(neighborhood_bodies), 2)
+        self.assertNotIn('pageToken', neighborhood_bodies[0])
+        self.assertEqual(neighborhood_bodies[1].get('pageToken'), 'tok-page-2')
+
+    def test_multi_query_yield_reaches_dozens(self):
+        """Capacity check: multi-query + paging + autocomplete can yield dozens."""
+        session = MagicMock()
+
+        def fake_post(url, headers=None, json=None, timeout=None):
+            if url == PLACES_TEXT_SEARCH_URL:
+                query = (json or {}).get('textQuery') or ''
+                token = (json or {}).get('pageToken')
+                # Tag each wording so names stay unique across templates.
+                prefix = query.split(' in ', 1)[0].replace(' ', '_')
+                if not token:
+                    places = [
+                        {
+                            'displayName': {
+                                'text': '%s_n%02d' % (prefix, i),
+                            },
+                            'types': ['neighborhood', 'political'],
+                        }
+                        for i in range(20)
+                    ]
+                    return _ok_response({
+                        'places': places,
+                        'nextPageToken': 'page-2-%s' % prefix,
+                    })
+                if token.startswith('page-2-'):
+                    places = [
+                        {
+                            'displayName': {
+                                'text': '%s_n%02d' % (prefix, i),
+                            },
+                            'types': ['sublocality', 'political'],
+                        }
+                        for i in range(20, 40)
+                    ]
+                    return _ok_response({
+                        'places': places,
+                        'nextPageToken': 'page-3-%s' % prefix,
+                    })
+                places = [
+                    {
+                        'displayName': {
+                            'text': '%s_n%02d' % (prefix, i),
+                        },
+                        'types': ['colloquial_area'],
+                    }
+                    for i in range(40, 60)
+                ]
+                return _ok_response({'places': places})
+            # Autocomplete: five unique names per input template.
+            inp = (json or {}).get('input') or ''
+            slug = re.sub(r'[^a-z0-9]+', '_', inp.casefold()).strip('_')
+            suggestions = [
+                {
+                    'placePrediction': {
+                        'text': {'text': 'auto_%s_%d, City' % (slug, i)},
+                        'structuredFormat': {
+                            'mainText': {
+                                'text': 'auto_%s_%d' % (slug, i),
+                            },
+                        },
+                        'types': ['neighborhood'],
+                    }
+                }
+                for i in range(5)
+            ]
+            return _ok_response({'suggestions': suggestions})
+
+        session.post.side_effect = fake_post
+        names = suggest_neighborhood_aliases(
+            'Lisbon',
+            lat=38.72,
+            lng=-9.14,
+            api_key='test-key-not-real',
+            session=session,
+        )
+        # 4 text queries × 60 + 5 autocomplete inputs × 5 = 265 unique labels.
+        self.assertGreaterEqual(len(names), 200)
+        self.assertEqual(len(names), len(set(n.casefold() for n in names)))
 
     def test_missing_key_returns_empty_without_http(self):
         session = MagicMock()
