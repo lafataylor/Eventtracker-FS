@@ -127,12 +127,15 @@ test('NewCityDialog wires Accept all / Accept selected / Clear', () => {
 });
 
 test('NewCityDialog Phase 3: coverage radius + Places/OSM Suggest', () => {
-  assert.match(dialogSrc, /Coverage radius/);
-  assert.match(dialogSrc, /coverage_radius_km/);
+  assert.match(dialogSrc, /Coverage radius \(miles\)/);
+  assert.match(dialogSrc, /coverage_radius_miles/);
   assert.match(dialogSrc, /Suggest neighborhoods/);
-  assert.match(dialogSrc, /radius_km/);
+  assert.match(dialogSrc, /radius_miles/);
   assert.match(dialogSrc, /OSM/);
-  assert.match(adminServiceSrc, /radius_km/);
+  assert.match(dialogSrc, /Leave blank for ~25 miles/);
+  assert.doesNotMatch(dialogSrc, /coverage_radius_km/);
+  assert.doesNotMatch(dialogSrc, /kilometers/);
+  assert.match(adminServiceSrc, /radius_miles/);
   assert.match(adminServiceSrc, /suggestion_sources/);
 });
 

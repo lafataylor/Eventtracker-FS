@@ -363,20 +363,42 @@ def merge_alias_suggestion_lists(*lists):
     return collected
 
 
-def resolve_coverage_radius_m(radius_km=None, default_m=_DEFAULT_RADIUS_M):
-    """Convert optional km to meters; clamp 1–200 km. None → default meters."""
-    if radius_km is None or radius_km == '':
+# Statute mile; same factor as migration 0018 km→miles conversion.
+_METERS_PER_MILE = 1609.344
+_KM_PER_MILE = 1.609344
+# ~1–125 mi ≈ historical 1–200 km clamp for Suggest bias.
+_MIN_RADIUS_MILES = 1.0
+_MAX_RADIUS_MILES = 125.0
+
+
+def resolve_coverage_radius_m(radius_miles=None, default_m=_DEFAULT_RADIUS_M):
+    """Convert optional miles to meters; clamp 1–125 mi. None → default meters.
+
+    Blank / invalid keeps the historical ~40 km (= 40000 m) Places default,
+    which is about 24.85 miles. Admin UI labels that as ~25 miles.
+    """
+    if radius_miles is None or radius_miles == '':
         return float(default_m)
     try:
-        km = float(radius_km)
+        miles = float(radius_miles)
     except (TypeError, ValueError):
         return float(default_m)
-    if km <= 0:
+    if miles <= 0:
         return float(default_m)
     # Keep Suggest bias sane: tiny circles miss wards; huge ones pull neighbors.
-    km = max(1.0, min(200.0, km))
-    return km * 1000.0
+    miles = max(_MIN_RADIUS_MILES, min(_MAX_RADIUS_MILES, miles))
+    return miles * _METERS_PER_MILE
 
 
+def radius_miles_from_m(radius_m):
+    return round(float(radius_m) / _METERS_PER_MILE, 3)
+
+
+def km_to_miles(km):
+    """Legacy coverage_radius_km / radius_km → miles (LAF-149)."""
+    return float(km) / _KM_PER_MILE
+
+
+# Back-compat alias for any lingering imports (removed after LAF-149).
 def radius_km_from_m(radius_m):
     return round(float(radius_m) / 1000.0, 3)

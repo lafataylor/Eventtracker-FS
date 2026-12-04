@@ -290,7 +290,7 @@ class TokyoSuggestApiAcceptanceTests(TestCase):
                 'name': 'Tokyo',
                 'lat': '35.68',
                 'lng': '139.76',
-                'radius_km': '50',
+                'radius_miles': '31',
             },
             **self._auth(),
         )

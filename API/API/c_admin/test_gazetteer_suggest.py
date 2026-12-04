@@ -101,10 +101,11 @@ class GazetteerUnitTests(TestCase):
         self.assertEqual(merged, ['Shibuya', 'Harajuku', 'Shimokitazawa'])
 
     def test_resolve_coverage_radius_defaults_and_clamps(self):
+        # Miles in → meters out. Blank keeps historical ~40 km (= 40000 m).
         self.assertEqual(resolve_coverage_radius_m(None), 40000.0)
-        self.assertEqual(resolve_coverage_radius_m(25), 25000.0)
-        self.assertEqual(resolve_coverage_radius_m(0.5), 1000.0)
-        self.assertEqual(resolve_coverage_radius_m(500), 200000.0)
+        self.assertAlmostEqual(resolve_coverage_radius_m(25), 40233.6)
+        self.assertAlmostEqual(resolve_coverage_radius_m(0.5), 1609.344)
+        self.assertAlmostEqual(resolve_coverage_radius_m(500), 201168.0)
 
 
 class GazetteerApiTests(TestCase):
@@ -127,7 +128,7 @@ class GazetteerApiTests(TestCase):
                 'name': 'Tokyo',
                 'lat': '35.68',
                 'lng': '139.76',
-                'radius_km': '50',
+                'radius_miles': '50',
             },
             **self._auth(),
         )
@@ -137,17 +138,41 @@ class GazetteerApiTests(TestCase):
             body['places_suggestions'],
             ['Shibuya', 'Harajuku', 'Shimokitazawa'],
         )
-        self.assertEqual(body['coverage_radius_km'], 50.0)
+        self.assertEqual(body['coverage_radius_miles'], 50.0)
         self.assertEqual(
             body['suggestion_sources'],
             {'places': 2, 'osm': 2},
         )
         places_kw = mock_places.call_args.kwargs
         osm_kw = mock_osm.call_args.kwargs
-        self.assertAlmostEqual(places_kw['radius_m'], 50000.0)
-        self.assertAlmostEqual(osm_kw['radius_m'], 50000.0)
+        self.assertAlmostEqual(places_kw['radius_m'], 80467.2)
+        self.assertAlmostEqual(osm_kw['radius_m'], 80467.2)
         self.assertAlmostEqual(places_kw['lat'], 35.68)
         self.assertAlmostEqual(osm_kw['lng'], 139.76)
+
+    @patch('c_admin.views.suggest_osm_aliases')
+    @patch('c_admin.views.suggest_neighborhood_aliases')
+    def test_suggest_legacy_radius_km_still_works(self, mock_places, mock_osm):
+        mock_places.return_value = []
+        mock_osm.return_value = []
+        res = self.client.get(
+            '/v1/admin/cities/suggest/',
+            {
+                'name': 'Tokyo',
+                'lat': '35.68',
+                'lng': '139.76',
+                'radius_km': '50',
+            },
+            **self._auth(),
+        )
+        self.assertEqual(res.status_code, 200)
+        # 50 km ≈ 31.069 miles → meters via miles resolver.
+        self.assertAlmostEqual(
+            res.json()['coverage_radius_miles'], 31.069, places=3
+        )
+        self.assertAlmostEqual(
+            mock_places.call_args.kwargs['radius_m'], 50000.0, places=0
+        )
 
     @patch('c_admin.views.suggest_osm_aliases')
     @patch('c_admin.views.suggest_neighborhood_aliases')
@@ -160,7 +185,10 @@ class GazetteerApiTests(TestCase):
             **self._auth(),
         )
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.json()['coverage_radius_km'], 40.0)
+        # Blank → 40000 m ≈ 24.855 miles (~25 in the admin UI).
+        self.assertAlmostEqual(
+            res.json()['coverage_radius_miles'], 24.855, places=3
+        )
         self.assertAlmostEqual(
             mock_places.call_args.kwargs['radius_m'], 40000.0
         )
