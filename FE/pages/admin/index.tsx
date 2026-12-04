@@ -403,7 +403,7 @@ const Index = () => {
                 onClick={onEditAliases}
                 className="text-xs text-beaming-orange hover:underline"
               >
-                Edit aliases…
+                Edit city…
               </button>
             </div>
           ) : null}

@@ -1,27 +1,34 @@
 import React, { useEffect, useState } from 'react';
+import { FiPlus, FiSearch, FiX } from 'react-icons/fi';
+import { APIProvider } from '@vis.gl/react-google-maps';
 import {
-  actionDialogBodyClass,
   actionDialogButtonClass,
   actionDialogButtonsRowClass,
-  actionDialogMessageClass,
-  actionDialogShellClass,
-  actionDialogTitleClass,
 } from '../../utils/actionDialogLayout';
 import {
-  acceptAllSuggestions,
-  acceptSelectedSuggestions,
-  aliasKeySet,
-  formatAliasLines,
-  parseAliasLines,
-  pendingSuggestions,
+  addManualAlias,
+  aliasesForSave,
+  clearAliasSelection,
+  normalizeAliasList,
+  removeAlias,
+  selectAllAliasKeys,
   toggleSuggestionSelection,
 } from '../../utils/cityAliasEditor';
+import {
+  DEFAULT_COVERAGE_RADIUS_MILES,
+  MAX_COVERAGE_RADIUS_MILES,
+  MIN_COVERAGE_RADIUS_MILES,
+  clampCoverageMiles,
+  formatCoverageMilesLabel,
+  resolveInitialCoverageMiles,
+} from '../../utils/cityCoverage';
 import { geocodeLocation } from '../../utils/geocode';
 import {
   createAdminCity,
   suggestAdminCityPlaces,
   updateAdminCity,
 } from '../../services/lib/admin';
+import CityCoverageMap, { LatLng } from './CityCoverageMap';
 
 export type NewCityResult = {
   id?: number | null;
@@ -33,7 +40,7 @@ export type NewCityResult = {
   aliases: string[];
 };
 
-/** Existing registry row when opening Edit aliases… */
+/** Existing registry row when opening Edit city… */
 export type EditableCity = {
   id?: number | null;
   name: string;
@@ -43,8 +50,6 @@ export type EditableCity = {
   out_of_region_miles?: number | null;
   aliases?: string[];
 };
-
-const DEFAULT_OUT_OF_REGION_MILES = '20';
 
 type NewCityDialogProps = {
   open: boolean;
@@ -56,11 +61,13 @@ type NewCityDialogProps = {
   initialCity?: EditableCity | null;
 };
 
+const mapsApiKey = () =>
+  (process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY as string) || '';
+
 /**
- * New city… / Edit aliases… : name, geocode pin, coverage radius,
- * out-of-region miles, aliases. Suggest merges Places (New) + OSM Overpass
- * inside pin + radius (setup only). Phase 2 Accept UI; Phase 3 radius +
- * free gazetteer fill; Phase 4 per-city out-of-region miles (display only).
+ * New city… / Edit city… : city search, interactive map + coverage circle,
+ * one Coverage radius (miles) for alias bias and out-of-region sort, and
+ * removable location-alias chips (LAF-150). No visible lat/lng fields.
  */
 const NewCityDialog = ({
   open,
@@ -71,66 +78,58 @@ const NewCityDialog = ({
 }: NewCityDialogProps) => {
   const isEdit = Boolean(initialCity?.name);
   const [name, setName] = useState('');
-  const [aliasesText, setAliasesText] = useState('');
-  const [lat, setLat] = useState('');
-  const [lng, setLng] = useState('');
-  const [radiusMiles, setRadiusMiles] = useState('');
-  const [outOfRegionMiles, setOutOfRegionMiles] = useState(
-    DEFAULT_OUT_OF_REGION_MILES
+  const [aliases, setAliases] = useState<string[]>([]);
+  const [selectedAliasKeys, setSelectedAliasKeys] = useState<Set<string>>(
+    () => new Set()
   );
-  const [geocodeStatus, setGeocodeStatus] = useState<string | null>(null);
-  const [suggestions, setSuggestions] = useState<string[]>([]);
-  const [selectedSuggestionKeys, setSelectedSuggestionKeys] = useState<
-    Set<string>
-  >(() => new Set());
+  const [manualAlias, setManualAlias] = useState('');
+  const [center, setCenter] = useState<LatLng | null>(null);
+  const [radiusMiles, setRadiusMiles] = useState(DEFAULT_COVERAGE_RADIUS_MILES);
+  const [fitToken, setFitToken] = useState(0);
+  const [mapStatus, setMapStatus] = useState<string | null>(null);
   const [suggestStatus, setSuggestStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [geocoding, setGeocoding] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
-
   useEffect(() => {
     if (!open) return;
     if (initialCity?.name) {
+      const seedAliases = normalizeAliasList(initialCity.aliases || []);
       setName(initialCity.name);
-      setAliasesText(formatAliasLines(initialCity.aliases || []));
-      setLat(
-        typeof initialCity.center_lat === 'number'
-          ? String(initialCity.center_lat)
-          : ''
-      );
-      setLng(
-        typeof initialCity.center_lng === 'number'
-          ? String(initialCity.center_lng)
-          : ''
+      setAliases(seedAliases);
+      setSelectedAliasKeys(selectAllAliasKeys(seedAliases));
+      const hasPin =
+        typeof initialCity.center_lat === 'number' &&
+        typeof initialCity.center_lng === 'number';
+      setCenter(
+        hasPin
+          ? {
+              lat: initialCity.center_lat as number,
+              lng: initialCity.center_lng as number,
+            }
+          : null
       );
       setRadiusMiles(
-        typeof initialCity.coverage_radius_miles === 'number'
-          ? String(initialCity.coverage_radius_miles)
-          : ''
+        resolveInitialCoverageMiles(
+          initialCity.coverage_radius_miles,
+          initialCity.out_of_region_miles
+        )
       );
-      setOutOfRegionMiles(
-        typeof initialCity.out_of_region_miles === 'number'
-          ? String(initialCity.out_of_region_miles)
-          : DEFAULT_OUT_OF_REGION_MILES
-      );
-      setGeocodeStatus(
-        typeof initialCity.center_lat === 'number' &&
-          typeof initialCity.center_lng === 'number'
-          ? `Map center ${initialCity.center_lat.toFixed(4)}, ${initialCity.center_lng.toFixed(4)}`
-          : null
+      setFitToken((t) => t + 1);
+      setMapStatus(
+        hasPin ? 'Drag the pin or adjust coverage radius.' : null
       );
     } else {
       setName('');
-      setAliasesText('');
-      setLat('');
-      setLng('');
-      setRadiusMiles('');
-      setOutOfRegionMiles(DEFAULT_OUT_OF_REGION_MILES);
-      setGeocodeStatus(null);
+      setAliases([]);
+      setSelectedAliasKeys(new Set());
+      setCenter(null);
+      setRadiusMiles(DEFAULT_COVERAGE_RADIUS_MILES);
+      setFitToken(0);
+      setMapStatus(null);
     }
-    setSuggestions([]);
-    setSelectedSuggestionKeys(new Set());
+    setManualAlias('');
     setSuggestStatus(null);
     setError(null);
     setSaving(false);
@@ -140,110 +139,123 @@ const NewCityDialog = ({
 
   if (!open) return null;
 
-  const parsedRadiusMiles = (): number | null => {
-    if (!radiusMiles.trim()) return null;
-    const n = Number(radiusMiles);
-    return Number.isNaN(n) ? null : n;
-  };
+  const selectedCount = aliases.filter((a) =>
+    selectedAliasKeys.has(a.toLowerCase())
+  ).length;
 
   const runSuggest = async (
     cityName: string,
-    coords?: { lat: number; lng: number } | null
+    coords?: LatLng | null,
+    radius?: number
   ) => {
     const trimmed = cityName.trim();
     if (!trimmed) return;
     setSuggesting(true);
     setSuggestStatus('Looking up neighborhood suggestions…');
-    setSelectedSuggestionKeys(new Set());
     try {
-      const latNum =
-        coords?.lat ?? (lat.trim() ? Number(lat) : null);
-      const lngNum =
-        coords?.lng ?? (lng.trim() ? Number(lng) : null);
-      const radius = parsedRadiusMiles();
+      const latNum = coords?.lat ?? center?.lat ?? null;
+      const lngNum = coords?.lng ?? center?.lng ?? null;
+      const radiusVal = clampCoverageMiles(radius ?? radiusMiles);
       const res = await suggestAdminCityPlaces({
         name: trimmed,
         lat:
           typeof latNum === 'number' && !Number.isNaN(latNum) ? latNum : null,
         lng:
           typeof lngNum === 'number' && !Number.isNaN(lngNum) ? lngNum : null,
-        radius_miles: radius != null && radius > 0 ? radius : null,
+        radius_miles: radiusVal,
       });
       const data = res.data || {};
       const rows = Array.isArray(data.places_suggestions)
         ? data.places_suggestions
         : [];
-      const cleaned = rows
-        .map((s: unknown) => String(s || '').trim())
-        .filter(Boolean);
+      const cleaned = normalizeAliasList(
+        rows.map((s: unknown) => String(s || '').trim()).filter(Boolean)
+      );
       const sources = data.suggestion_sources || {};
       const placesN =
         typeof sources.places === 'number' ? sources.places : null;
       const osmN = typeof sources.osm === 'number' ? sources.osm : null;
       const sourceHint =
         placesN != null && osmN != null
-          ? ` (Places ${placesN}, OSM ${osmN})`
+          ? ` · Places ${placesN}, OSM ${osmN}`
           : '';
-      setSuggestions(cleaned);
+      setAliases(cleaned);
+      setSelectedAliasKeys(selectAllAliasKeys(cleaned));
       setSuggestStatus(
         cleaned.length
-          ? `${cleaned.length} suggestion${cleaned.length === 1 ? '' : 's'}${sourceHint} — select chips, then Accept.`
-          : 'No neighborhood suggestions returned — type aliases by hand.'
+          ? `${cleaned.length} location alias${cleaned.length === 1 ? '' : 'es'}${sourceHint}`
+          : 'No neighborhood suggestions — add aliases by hand.'
       );
     } catch {
-      setSuggestions([]);
       setSuggestStatus(
-        'Neighborhood suggestions unavailable — type aliases by hand.'
+        'Neighborhood suggestions unavailable — add aliases by hand.'
       );
     } finally {
       setSuggesting(false);
     }
   };
 
-  const runGeocode = async (cityName: string) => {
+  const runGeocode = async (cityName: string, alsoSuggest: boolean) => {
     const trimmed = cityName.trim();
     if (!trimmed) return;
     setGeocoding(true);
-    setGeocodeStatus('Looking up map center…');
+    setMapStatus('Looking up map center…');
     try {
       const coords = await geocodeLocation(trimmed);
       if (coords) {
-        setLat(String(coords.lat));
-        setLng(String(coords.lng));
-        setGeocodeStatus(
-          `Map center set to ${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}`
-        );
-        void runSuggest(trimmed, coords);
+        setCenter(coords);
+        setFitToken((t) => t + 1);
+        setMapStatus('Drag the pin or adjust coverage radius.');
+        if (alsoSuggest) {
+          void runSuggest(trimmed, coords);
+        }
       } else {
-        setGeocodeStatus(
-          'Could not find a pin — you can type latitude and longitude.'
+        setMapStatus(
+          'Could not find a pin — try a different city name.'
         );
-        void runSuggest(trimmed);
+        if (alsoSuggest) {
+          void runSuggest(trimmed);
+        }
       }
     } catch {
-      setGeocodeStatus(
-        'Geocode failed — you can type latitude and longitude.'
-      );
-      void runSuggest(trimmed);
+      setMapStatus('Map lookup failed — try a different city name.');
+      if (alsoSuggest) {
+        void runSuggest(trimmed);
+      }
     } finally {
       setGeocoding(false);
     }
   };
 
-  const onAcceptAll = () => {
-    setAliasesText((prev) => acceptAllSuggestions(prev, suggestions));
-    setSelectedSuggestionKeys(new Set());
+  const onSearchCity = () => {
+    if (isEdit) return;
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setError('Enter a city name.');
+      return;
+    }
+    setError(null);
+    void runGeocode(trimmed, true);
   };
 
-  const onAcceptSelected = () => {
-    setAliasesText((prev) =>
-      acceptSelectedSuggestions(prev, suggestions, selectedSuggestionKeys)
-    );
-    setSelectedSuggestionKeys(new Set());
-  };
-
-  const onClearSelection = () => {
-    setSelectedSuggestionKeys(new Set());
+  const onAddManualAlias = () => {
+    const next = addManualAlias(aliases, manualAlias);
+    if (!next) {
+      setSuggestStatus(
+        manualAlias.trim()
+          ? 'That alias is already in the list.'
+          : 'Type an alias to add.'
+      );
+      return;
+    }
+    setAliases(next);
+    setSelectedAliasKeys((prev) => {
+      const copy = new Set(prev);
+      copy.add(manualAlias.trim().toLowerCase());
+      return copy;
+    });
+    setManualAlias('');
+    setSuggestStatus(null);
   };
 
   const onSave = async () => {
@@ -254,35 +266,12 @@ const NewCityDialog = ({
     }
     setError(null);
     setSaving(true);
-    const aliases = parseAliasLines(aliasesText);
-    const center_lat = lat.trim() ? Number(lat) : null;
-    const center_lng = lng.trim() ? Number(lng) : null;
-    const coverage_radius_miles = radiusMiles.trim()
-      ? Number(radiusMiles)
-      : null;
-    const milesRaw = outOfRegionMiles.trim();
-    const out_of_region_miles = milesRaw ? Number(milesRaw) : 20;
-    if (
-      (lat.trim() && Number.isNaN(center_lat)) ||
-      (lng.trim() && Number.isNaN(center_lng))
-    ) {
-      setError('Latitude and longitude must be numbers.');
-      setSaving(false);
-      return;
-    }
-    if (
-      radiusMiles.trim() &&
-      Number.isNaN(coverage_radius_miles as number)
-    ) {
-      setError('Coverage radius must be a number (miles).');
-      setSaving(false);
-      return;
-    }
-    if (Number.isNaN(out_of_region_miles) || out_of_region_miles <= 0) {
-      setError('Out-of-region miles must be a positive number.');
-      setSaving(false);
-      return;
-    }
+    const savedAliases = aliasesForSave(aliases, selectedAliasKeys);
+    const center_lat = center?.lat ?? null;
+    const center_lng = center?.lng ?? null;
+    // One Coverage radius drives alias bias AND out-of-region sort.
+    const coverage_radius_miles = clampCoverageMiles(radiusMiles);
+    const out_of_region_miles = coverage_radius_miles;
     try {
       if (isEdit) {
         const res = await updateAdminCity({
@@ -292,7 +281,7 @@ const NewCityDialog = ({
           center_lng,
           coverage_radius_miles,
           out_of_region_miles,
-          aliases,
+          aliases: savedAliases,
         });
         const data = res.data || {};
         const result: NewCityResult = {
@@ -304,7 +293,7 @@ const NewCityDialog = ({
             data.coverage_radius_miles ?? coverage_radius_miles,
           out_of_region_miles:
             data.out_of_region_miles ?? out_of_region_miles,
-          aliases: Array.isArray(data.aliases) ? data.aliases : aliases,
+          aliases: Array.isArray(data.aliases) ? data.aliases : savedAliases,
         };
         onUpdated?.(result);
         onClose();
@@ -315,7 +304,7 @@ const NewCityDialog = ({
           center_lng,
           coverage_radius_miles,
           out_of_region_miles,
-          aliases,
+          aliases: savedAliases,
         });
         const data = res.data || {};
         onCreated({
@@ -327,7 +316,7 @@ const NewCityDialog = ({
             data.coverage_radius_miles ?? coverage_radius_miles,
           out_of_region_miles:
             data.out_of_region_miles ?? out_of_region_miles,
-          aliases: Array.isArray(data.aliases) ? data.aliases : aliases,
+          aliases: Array.isArray(data.aliases) ? data.aliases : savedAliases,
         });
         onClose();
       }
@@ -340,225 +329,248 @@ const NewCityDialog = ({
     }
   };
 
-  const usedAliasKeys = aliasKeySet(aliasesText);
-  const pending = pendingSuggestions(aliasesText, suggestions);
-  const selectedPendingCount = pending.filter((s) =>
-    selectedSuggestionKeys.has(s.toLowerCase())
-  ).length;
+  const hasMapsKey = Boolean(mapsApiKey());
 
   return (
     <div className="flex justify-center items-center backdrop-filter backdrop-blur-md overflow-x-hidden overflow-y-auto fixed inset-0 z-50 outline-none w-full focus:outline-none px-0">
-      <div className={actionDialogShellClass()}>
-        <div className="border-0 rounded-lg shadow-lg relative flex flex-col w-full bg-slate-black outline-none focus:outline-none">
-          <div className={actionDialogBodyClass()}>
-            <div className={actionDialogTitleClass()}>
-              {isEdit ? 'Edit aliases' : 'New city'}
+      <div className="relative my-4 mx-3 sm:mx-auto w-auto sm:w-[560px] max-w-full max-h-[92vh]">
+        <div className="border-0 rounded-xl shadow-lg relative flex flex-col w-full bg-slate-black outline-none focus:outline-none max-h-[92vh] overflow-y-auto">
+          <div className="flex flex-col py-5 px-4 sm:py-6 sm:px-6 gap-4">
+            <div className="font-medium text-lg sm:text-xl text-beaming-orange text-center">
+              {isEdit ? 'Edit city' : 'New city'}
             </div>
-            <div className={actionDialogMessageClass() + ' text-left w-full'}>
+
+            <div className="w-full text-left">
               <label className="block text-sm text-stone-gray mb-1.5">
-                City name
+                City
               </label>
-              <input
-                type="text"
-                value={name}
-                autoFocus={!isEdit}
-                readOnly={isEdit}
-                placeholder="e.g. Bogotá"
-                className={
-                  'w-full rounded-xl bg-midnight border border-stone-gray/40 px-3.5 py-2.5 text-off-white text-sm outline-none focus:border-beaming-orange' +
-                  (isEdit ? ' opacity-80 cursor-default' : '')
-                }
-                onChange={(e) => {
-                  if (isEdit) return;
-                  setName(e.target.value);
-                  if (error) setError(null);
-                }}
-                onBlur={() => {
-                  if (isEdit) return;
-                  if (name.trim() && !lat.trim() && !lng.trim()) {
-                    void runGeocode(name);
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={name}
+                  autoFocus={!isEdit}
+                  readOnly={isEdit}
+                  placeholder="Search city…"
+                  aria-label="City search"
+                  className={
+                    'flex-1 min-w-0 rounded-xl bg-midnight border border-stone-gray/40 px-3.5 py-2.5 text-off-white text-sm outline-none focus:border-beaming-orange' +
+                    (isEdit ? ' opacity-80 cursor-default' : '')
                   }
-                }}
-              />
+                  onChange={(e) => {
+                    if (isEdit) return;
+                    setName(e.target.value);
+                    if (error) setError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      onSearchCity();
+                    }
+                  }}
+                />
+                {!isEdit ? (
+                  <button
+                    type="button"
+                    disabled={geocoding || !name.trim()}
+                    onClick={onSearchCity}
+                    aria-label="Search city"
+                    className="shrink-0 rounded-xl bg-beaming-orange text-midnight px-3.5 py-2.5 disabled:opacity-40 hover:bg-beaming-orange-light"
+                  >
+                    <FiSearch className="w-4 h-4" />
+                  </button>
+                ) : null}
+              </div>
+            </div>
 
-              <div className="mt-4 flex items-center justify-between gap-2">
-                <label className="block text-sm text-stone-gray">
-                  Map center
-                </label>
-                <button
-                  type="button"
-                  disabled={geocoding || !name.trim()}
-                  onClick={() => void runGeocode(name)}
-                  className="text-xs text-beaming-orange disabled:opacity-40"
-                >
-                  {geocoding ? 'Looking up…' : 'Look up with Google'}
-                </button>
-              </div>
-              <div className="mt-1.5 grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={lat}
-                  placeholder="Latitude"
-                  aria-label="Latitude"
-                  className="w-full rounded-xl bg-midnight border border-stone-gray/40 px-3 py-2.5 text-off-white text-sm outline-none focus:border-beaming-orange"
-                  onChange={(e) => setLat(e.target.value)}
-                />
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={lng}
-                  placeholder="Longitude"
-                  aria-label="Longitude"
-                  className="w-full rounded-xl bg-midnight border border-stone-gray/40 px-3 py-2.5 text-off-white text-sm outline-none focus:border-beaming-orange"
-                  onChange={(e) => setLng(e.target.value)}
-                />
-              </div>
-              {geocodeStatus ? (
-                <p className="text-xs text-stone-gray mt-1.5">{geocodeStatus}</p>
+            <div className="w-full">
+              {center && hasMapsKey ? (
+                <APIProvider apiKey={mapsApiKey()}>
+                  <CityCoverageMap
+                    center={center}
+                    radiusMiles={radiusMiles}
+                    fitToken={fitToken}
+                    onCenterChange={setCenter}
+                  />
+                </APIProvider>
               ) : (
-                <p className="text-xs text-stone-gray mt-1.5">
-                  Uses the same geocode path as the map. Optional — leave blank
-                  if you only need accounts for now.
-                </p>
+                <div className="w-full h-[220px] sm:h-[260px] rounded-xl border border-stone-gray/40 bg-midnight flex items-center justify-center px-4">
+                  <p className="text-sm text-stone-gray text-center">
+                    {geocoding
+                      ? 'Looking up map…'
+                      : hasMapsKey
+                        ? 'Search a city to place the coverage map.'
+                        : 'Map preview needs a Google Maps key on this machine.'}
+                  </p>
+                </div>
               )}
+              {mapStatus ? (
+                <p className="text-xs text-stone-gray mt-1.5">{mapStatus}</p>
+              ) : null}
+            </div>
 
-              <label className="block text-sm text-stone-gray mt-4 mb-1.5">
-                Coverage radius (miles)
-              </label>
+            <div className="w-full">
+              <div className="flex items-end justify-between gap-3 mb-2">
+                <label
+                  htmlFor="coverage-radius-slider"
+                  className="block text-sm text-stone-gray"
+                >
+                  Coverage radius
+                </label>
+                <span
+                  className="text-base sm:text-lg font-semibold text-beaming-orange tabular-nums"
+                  aria-live="polite"
+                >
+                  {formatCoverageMilesLabel(radiusMiles)}
+                </span>
+              </div>
               <input
-                type="text"
-                inputMode="decimal"
+                id="coverage-radius-slider"
+                type="range"
+                min={MIN_COVERAGE_RADIUS_MILES}
+                max={MAX_COVERAGE_RADIUS_MILES}
+                step={1}
                 value={radiusMiles}
-                placeholder="25 (default)"
                 aria-label="Coverage radius in miles"
-                className="w-full rounded-xl bg-midnight border border-stone-gray/40 px-3.5 py-2.5 text-off-white text-sm outline-none focus:border-beaming-orange"
-                onChange={(e) => setRadiusMiles(e.target.value)}
+                aria-valuemin={MIN_COVERAGE_RADIUS_MILES}
+                aria-valuemax={MAX_COVERAGE_RADIUS_MILES}
+                aria-valuenow={radiusMiles}
+                aria-valuetext={formatCoverageMilesLabel(radiusMiles)}
+                className="w-full h-2 rounded-full appearance-none cursor-pointer bg-stone-gray/40 accent-beaming-orange"
+                onChange={(e) =>
+                  setRadiusMiles(clampCoverageMiles(Number(e.target.value)))
+                }
               />
               <p className="text-xs text-stone-gray mt-1.5">
-                Biases Suggest (Places + OSM) around the pin. Not used to
-                keep or drop events. Leave blank for ~25 miles.
+                Biases alias suggestions and how far venues sort as
+                out-of-region. Does not delete events.
               </p>
+            </div>
 
-              <label className="block text-sm text-stone-gray mt-4 mb-1.5">
-                Out-of-region miles
-              </label>
-              <input
-                type="text"
-                inputMode="decimal"
-                value={outOfRegionMiles}
-                placeholder="20"
-                aria-label="Out-of-region miles from downtown"
-                className="w-full rounded-xl bg-midnight border border-stone-gray/40 px-3.5 py-2.5 text-off-white text-sm outline-none focus:border-beaming-orange"
-                onChange={(e) => setOutOfRegionMiles(e.target.value)}
-              />
-              <p className="text-xs text-stone-gray mt-1.5">
-                Venues farther than this from the map center sort lower and
-                get a quiet cue on the city page. Does not delete events.
-                Default 20.
-              </p>
-
-              <div className="mt-4 flex items-center justify-between gap-2">
+            <div className="w-full">
+              <div className="flex items-center justify-between gap-2 mb-2">
                 <label className="block text-sm text-stone-gray">
-                  Neighborhood aliases
+                  Location aliases
+                  <span className="text-beaming-orange ml-1.5 tabular-nums">
+                    ({selectedCount})
+                  </span>
                 </label>
                 <button
                   type="button"
                   disabled={suggesting || !name.trim()}
                   onClick={() => void runSuggest(name)}
-                  className="text-xs text-beaming-orange disabled:opacity-40"
+                  className="text-xs font-medium text-beaming-orange disabled:opacity-40"
                 >
-                  {suggesting ? 'Suggesting…' : 'Suggest neighborhoods'}
+                  {suggesting ? 'Regenerating…' : 'Regenerate'}
                 </button>
               </div>
-              <textarea
-                value={aliasesText}
-                rows={4}
-                placeholder={
-                  'One per line or comma-separated.\nLeave empty to start with just the city name.'
-                }
-                className="w-full rounded-xl bg-midnight border border-stone-gray/40 px-3.5 py-2.5 text-off-white text-sm outline-none focus:border-beaming-orange resize-y min-h-[96px]"
-                onChange={(e) => setAliasesText(e.target.value)}
-              />
-              {suggestions.length > 0 ? (
-                <div className="mt-2">
-                  <div className="flex flex-wrap items-center gap-2 mb-2">
-                    <button
-                      type="button"
-                      disabled={pending.length === 0}
-                      onClick={onAcceptAll}
-                      className="text-xs rounded-lg px-2.5 py-1 border border-beaming-orange/50 text-beaming-orange hover:bg-beaming-orange/10 disabled:opacity-40"
-                    >
-                      Accept all
-                    </button>
-                    <button
-                      type="button"
-                      disabled={selectedPendingCount === 0}
-                      onClick={onAcceptSelected}
-                      className="text-xs rounded-lg px-2.5 py-1 border border-beaming-orange/50 text-beaming-orange hover:bg-beaming-orange/10 disabled:opacity-40"
-                    >
-                      Accept selected
-                      {selectedPendingCount > 0
-                        ? ` (${selectedPendingCount})`
-                        : ''}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={selectedSuggestionKeys.size === 0}
-                      onClick={onClearSelection}
-                      className="text-xs rounded-lg px-2.5 py-1 border border-stone-gray/40 text-stone-gray hover:bg-midnight disabled:opacity-40"
-                    >
-                      Clear
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {suggestions.map((suggestion) => {
-                      const key = suggestion.toLowerCase();
-                      const used = usedAliasKeys.has(key);
-                      const selected = selectedSuggestionKeys.has(key);
-                      return (
+
+              <div className="flex flex-wrap items-center gap-2 mb-2">
+                <button
+                  type="button"
+                  disabled={aliases.length === 0}
+                  onClick={() =>
+                    setSelectedAliasKeys(selectAllAliasKeys(aliases))
+                  }
+                  className="text-xs rounded-lg px-2.5 py-1 border border-beaming-orange/50 text-beaming-orange hover:bg-beaming-orange/10 disabled:opacity-40"
+                >
+                  Select all
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedAliasKeys.size === 0}
+                  onClick={() =>
+                    setSelectedAliasKeys(clearAliasSelection())
+                  }
+                  className="text-xs rounded-lg px-2.5 py-1 border border-stone-gray/40 text-stone-gray hover:bg-midnight disabled:opacity-40"
+                >
+                  Clear all
+                </button>
+              </div>
+
+              {aliases.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5 mb-3 max-h-40 overflow-y-auto">
+                  {aliases.map((alias) => {
+                    const key = alias.toLowerCase();
+                    const selected = selectedAliasKeys.has(key);
+                    return (
+                      <span
+                        key={alias}
+                        className={
+                          'inline-flex items-center gap-1 text-xs rounded-lg pl-2.5 pr-1 py-1 border ' +
+                          (selected
+                            ? 'border-beaming-orange bg-beaming-orange/20 text-beaming-orange'
+                            : 'border-stone-gray/40 text-stone-gray')
+                        }
+                      >
                         <button
-                          key={suggestion}
                           type="button"
-                          disabled={used}
-                          aria-pressed={selected && !used}
+                          aria-pressed={selected}
                           onClick={() =>
-                            setSelectedSuggestionKeys((prev) =>
-                              toggleSuggestionSelection(prev, suggestion)
+                            setSelectedAliasKeys((prev) =>
+                              toggleSuggestionSelection(prev, alias)
                             )
                           }
-                          className={
-                            'text-xs rounded-lg px-2.5 py-1 border ' +
-                            (used
-                              ? 'border-stone-gray/30 text-stone-gray opacity-50'
-                              : selected
-                                ? 'border-beaming-orange bg-beaming-orange/20 text-beaming-orange'
-                                : 'border-beaming-orange/50 text-beaming-orange hover:bg-beaming-orange/10')
-                          }
+                          className="text-left"
                         >
-                          {suggestion}
+                          {alias}
                         </button>
-                      );
-                    })}
-                  </div>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${alias}`}
+                          onClick={() => {
+                            setAliases((prev) => removeAlias(prev, alias));
+                            setSelectedAliasKeys((prev) => {
+                              const next = new Set(prev);
+                              next.delete(key);
+                              return next;
+                            });
+                          }}
+                          className="p-0.5 rounded hover:bg-beaming-orange/20"
+                        >
+                          <FiX className="w-3.5 h-3.5" />
+                        </button>
+                      </span>
+                    );
+                  })}
                 </div>
-              ) : null}
-              {suggestStatus ? (
-                <p className="text-xs text-stone-gray mt-1.5">{suggestStatus}</p>
               ) : (
-                <p className="text-xs text-stone-gray mt-1.5">
-                  Aliases keep real neighborhood flyers when the AI marks them
-                  OTHER. The city name is always included. Suggest merges
-                  Google Places and free OSM places inside the coverage
-                  radius — owner click only (rate-limited); Accept all or
-                  Accept selected after Suggest.
+                <p className="text-xs text-stone-gray mb-3">
+                  Search a city or tap Regenerate to fill neighborhood chips.
                 </p>
               )}
 
-              {error ? (
-                <p className="text-sm text-red-400 mt-3">{error}</p>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={manualAlias}
+                  placeholder="Add alias…"
+                  aria-label="Add location alias"
+                  className="flex-1 min-w-0 rounded-xl bg-midnight border border-stone-gray/40 px-3.5 py-2 text-off-white text-sm outline-none focus:border-beaming-orange"
+                  onChange={(e) => setManualAlias(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      onAddManualAlias();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={onAddManualAlias}
+                  aria-label="Add alias"
+                  className="shrink-0 rounded-xl border border-beaming-orange/50 text-beaming-orange px-3 py-2 hover:bg-beaming-orange/10"
+                >
+                  <FiPlus className="w-4 h-4" />
+                </button>
+              </div>
+              {suggestStatus ? (
+                <p className="text-xs text-stone-gray mt-1.5">{suggestStatus}</p>
               ) : null}
             </div>
+
+            {error ? (
+              <p className="text-sm text-red-400">{error}</p>
+            ) : null}
 
             <div className={actionDialogButtonsRowClass()}>
               <button
@@ -575,7 +587,7 @@ const NewCityDialog = ({
                 onClick={() => void onSave()}
                 disabled={saving}
               >
-                {saving ? 'Saving…' : isEdit ? 'Save aliases' : 'Save city'}
+                {saving ? 'Saving…' : 'Save city'}
               </button>
             </div>
           </div>
