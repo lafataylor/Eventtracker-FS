@@ -8,7 +8,10 @@ import {
   actionDialogTitleClass,
 } from '../../utils/actionDialogLayout';
 import { geocodeLocation } from '../../utils/geocode';
-import { createAdminCity } from '../../services/lib/admin';
+import {
+  createAdminCity,
+  suggestAdminCityPlaces,
+} from '../../services/lib/admin';
 
 export type NewCityResult = {
   name: string;
@@ -39,9 +42,19 @@ const parseAliasLines = (raw: string): string[] => {
   return out;
 };
 
+const mergeAliasLine = (current: string, addition: string): string => {
+  const existing = parseAliasLines(current);
+  const key = addition.trim().toLowerCase();
+  if (!key || existing.some((a) => a.toLowerCase() === key)) {
+    return current;
+  }
+  const next = existing.concat([addition.trim()]);
+  return next.join('\n');
+};
+
 /**
  * Short New city… setup: name, geocode pin, editable neighborhood aliases.
- * Places suggestions stay empty until Console + Places wiring lands.
+ * Places (New) suggestions come from /admin/cities/suggest/ (server Maps key).
  */
 const NewCityDialog = ({ open, onClose, onCreated }: NewCityDialogProps) => {
   const [name, setName] = useState('');
@@ -49,9 +62,12 @@ const NewCityDialog = ({ open, onClose, onCreated }: NewCityDialogProps) => {
   const [lat, setLat] = useState('');
   const [lng, setLng] = useState('');
   const [geocodeStatus, setGeocodeStatus] = useState<string | null>(null);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [suggestStatus, setSuggestStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [geocoding, setGeocoding] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -60,12 +76,58 @@ const NewCityDialog = ({ open, onClose, onCreated }: NewCityDialogProps) => {
     setLat('');
     setLng('');
     setGeocodeStatus(null);
+    setSuggestions([]);
+    setSuggestStatus(null);
     setError(null);
     setSaving(false);
     setGeocoding(false);
+    setSuggesting(false);
   }, [open]);
 
   if (!open) return null;
+
+  const runSuggest = async (
+    cityName: string,
+    coords?: { lat: number; lng: number } | null
+  ) => {
+    const trimmed = cityName.trim();
+    if (!trimmed) return;
+    setSuggesting(true);
+    setSuggestStatus('Looking up neighborhood suggestions…');
+    try {
+      const latNum =
+        coords?.lat ?? (lat.trim() ? Number(lat) : null);
+      const lngNum =
+        coords?.lng ?? (lng.trim() ? Number(lng) : null);
+      const res = await suggestAdminCityPlaces({
+        name: trimmed,
+        lat:
+          typeof latNum === 'number' && !Number.isNaN(latNum) ? latNum : null,
+        lng:
+          typeof lngNum === 'number' && !Number.isNaN(lngNum) ? lngNum : null,
+      });
+      const data = res.data || {};
+      const rows = Array.isArray(data.places_suggestions)
+        ? data.places_suggestions
+        : [];
+      const cleaned = rows
+        .map((s: unknown) => String(s || '').trim())
+        .filter(Boolean);
+      setSuggestions(cleaned);
+      setSuggestStatus(
+        cleaned.length
+          ? `${cleaned.length} suggestion${cleaned.length === 1 ? '' : 's'} from Google Places — click to add.`
+          : 'No neighborhood suggestions returned — type aliases by hand.'
+      );
+    } catch {
+      setSuggestions([]);
+      setSuggestStatus(
+        'Places suggestions unavailable — type aliases by hand.'
+      );
+    } finally {
+      setSuggesting(false);
+    }
+  };
 
   const runGeocode = async (cityName: string) => {
     const trimmed = cityName.trim();
@@ -80,15 +142,18 @@ const NewCityDialog = ({ open, onClose, onCreated }: NewCityDialogProps) => {
         setGeocodeStatus(
           `Map center set to ${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}`
         );
+        void runSuggest(trimmed, coords);
       } else {
         setGeocodeStatus(
           'Could not find a pin — you can type latitude and longitude.'
         );
+        void runSuggest(trimmed);
       }
     } catch {
       setGeocodeStatus(
         'Geocode failed — you can type latitude and longitude.'
       );
+      void runSuggest(trimmed);
     } finally {
       setGeocoding(false);
     }
@@ -134,6 +199,10 @@ const NewCityDialog = ({ open, onClose, onCreated }: NewCityDialogProps) => {
       setSaving(false);
     }
   };
+
+  const selectedAliasKeys = new Set(
+    parseAliasLines(aliasesText).map((a) => a.toLowerCase())
+  );
 
   return (
     <div className="flex justify-center items-center backdrop-filter backdrop-blur-md overflow-x-hidden overflow-y-auto fixed inset-0 z-50 outline-none w-full focus:outline-none px-0">
@@ -204,22 +273,66 @@ const NewCityDialog = ({ open, onClose, onCreated }: NewCityDialogProps) => {
                 </p>
               )}
 
-              <label className="block text-sm text-stone-gray mt-4 mb-1.5">
-                Neighborhood aliases
-              </label>
+              <div className="mt-4 flex items-center justify-between gap-2">
+                <label className="block text-sm text-stone-gray">
+                  Neighborhood aliases
+                </label>
+                <button
+                  type="button"
+                  disabled={suggesting || !name.trim()}
+                  onClick={() => void runSuggest(name)}
+                  className="text-xs text-beaming-orange disabled:opacity-40"
+                >
+                  {suggesting ? 'Suggesting…' : 'Suggest from Places'}
+                </button>
+              </div>
               <textarea
                 value={aliasesText}
                 rows={4}
                 placeholder={
-                  'One per line or comma-separated.\nLeave empty to start with just the city name.\n(Places suggestions not wired yet.)'
+                  'One per line or comma-separated.\nLeave empty to start with just the city name.'
                 }
                 className="w-full rounded-xl bg-midnight border border-stone-gray/40 px-3.5 py-2.5 text-off-white text-sm outline-none focus:border-beaming-orange resize-y min-h-[96px]"
                 onChange={(e) => setAliasesText(e.target.value)}
               />
-              <p className="text-xs text-stone-gray mt-1.5">
-                Aliases keep real neighborhood flyers when the AI marks them
-                OTHER. The city name is always included.
-              </p>
+              {suggestions.length > 0 ? (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {suggestions.map((suggestion) => {
+                    const used = selectedAliasKeys.has(
+                      suggestion.toLowerCase()
+                    );
+                    return (
+                      <button
+                        key={suggestion}
+                        type="button"
+                        disabled={used}
+                        onClick={() =>
+                          setAliasesText((prev) =>
+                            mergeAliasLine(prev, suggestion)
+                          )
+                        }
+                        className={
+                          'text-xs rounded-lg px-2.5 py-1 border ' +
+                          (used
+                            ? 'border-stone-gray/30 text-stone-gray opacity-50'
+                            : 'border-beaming-orange/50 text-beaming-orange hover:bg-beaming-orange/10')
+                        }
+                      >
+                        {suggestion}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+              {suggestStatus ? (
+                <p className="text-xs text-stone-gray mt-1.5">{suggestStatus}</p>
+              ) : (
+                <p className="text-xs text-stone-gray mt-1.5">
+                  Aliases keep real neighborhood flyers when the AI marks them
+                  OTHER. The city name is always included. Suggestions use
+                  Places (New) on the server key.
+                </p>
+              )}
 
               {error ? (
                 <p className="text-sm text-red-400 mt-3">{error}</p>

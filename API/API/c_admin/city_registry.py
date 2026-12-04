@@ -271,7 +271,7 @@ def find_served_city(name_or_slug):
     return None
 
 
-def serialize_city(row):
+def serialize_city(row, places_suggestions=None):
     return {
         'id': row.get('id'),
         'name': row['name'],
@@ -281,8 +281,9 @@ def serialize_city(row):
         'aliases': list(row.get('aliases') or []),
         'sort_order': row.get('sort_order'),
         'is_builtin': bool(row.get('is_builtin')),
-        # Places neighborhood suggestions not wired yet (Console + code later).
-        'places_suggestions': [],
+        # List/create leave this empty; GET /admin/cities/suggest/ fills it
+        # via Places API (New) so we do not bill on every cities list.
+        'places_suggestions': list(places_suggestions or []),
     }
 
 

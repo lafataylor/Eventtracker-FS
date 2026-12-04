@@ -7,6 +7,7 @@ from .city_registry import (
     create_served_city, list_served_cities, serialize_city,
     update_served_city,
 )
+from .places_suggest import suggest_neighborhood_aliases
 from event.models import Execution, Feedback
 from .serializers import AccountSerializer, LogsSerializer, KeywordsSerializer, UserFeedbackSerializer, GeocodingCacheSerializer, AccountDetailSerializer
 from event.serializers import EventSerializer, ExecutionSerializer, FeedbackSerializer
@@ -1259,5 +1260,44 @@ class AdminCities(APIView):
         except Exception as e:
             logger.error("AdminCities PUT failed: %s", e)
             return ServerProcessingError(message=str(e))
+
+
+@api_view(["GET"])
+def suggest_city_places(request):
+    """Places API (New) neighborhood suggestions for New city… setup.
+
+    Uses GOOGLE_MAPS_API_KEY (same as geocode). Query: name (required),
+    optional lat/lng for location bias.
+    """
+    name = request.GET.get('name') or request.GET.get('city')
+    if validator.is_missing([name]):
+        return MissingInformation()
+
+    lat = request.GET.get('lat') or request.GET.get('center_lat')
+    lng = request.GET.get('lng') or request.GET.get('center_lng')
+    try:
+        lat_f = float(lat) if lat not in (None, '') else None
+        lng_f = float(lng) if lng not in (None, '') else None
+    except (TypeError, ValueError):
+        return InvalidParameters()
+
+    try:
+        suggestions = suggest_neighborhood_aliases(
+            name,
+            lat=lat_f,
+            lng=lng_f,
+            api_key=GOOGLE_MAPS_API_KEY,
+        )
+        return Success({
+            'name': name.strip(),
+            'places_suggestions': suggestions,
+        })
+    except requests.RequestException as e:
+        logger.error('Places suggest request failed: %s', e)
+        return ServerProcessingError(
+            message='Places suggestions unavailable right now')
+    except Exception as e:
+        logger.error('Places suggest failed: %s', e)
+        return ServerProcessingError(message=str(e))
 
 

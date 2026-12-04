@@ -464,6 +464,25 @@ export function updateAdminCity(data: {
   });
 }
 
+/** Places API (New) neighborhood suggestions for New city… (server key). */
+export function suggestAdminCityPlaces(params: {
+  name: string;
+  lat?: number | null;
+  lng?: number | null;
+}) {
+  const query: Record<string, string | number> = { name: params.name };
+  if (typeof params.lat === 'number' && !Number.isNaN(params.lat)) {
+    query.lat = params.lat;
+  }
+  if (typeof params.lng === 'number' && !Number.isNaN(params.lng)) {
+    query.lng = params.lng;
+  }
+  return axiosClient.get('admin/cities/suggest/', {
+    headers: getHeader(),
+    params: query,
+  });
+}
+
 export function editUser(data: any) {
   return axiosClient.put('auth/editUser/', data, {
     headers: getHeader()
