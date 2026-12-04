@@ -54,6 +54,16 @@ class ExtractedEvent(BaseModel):
     is_event: bool = Field(description="True only if this describes a real, attendable event.")
     event_name: Optional[str]
     artists: List[str]
+    # LAF-152 (2026-12-04): Instagram handles aligned 1:1 with artists.
+    # Empty string when unknown. Artists only — never hosts/promoters/venues
+    # or unrelated @mentions.
+    artist_handles: List[str] = Field(
+        description="Instagram handles WITHOUT @, same length and order as "
+                    "artists. Use '' when the post does not clearly tie a "
+                    "handle to that artist. Only artists — never host, "
+                    "promoter, venue, ticket-link, or random caption "
+                    "@mentions. Prefer caption 'Name (@handle)' / flyer "
+                    "'Name @handle' evidence; do not invent handles.")
     openers: List[str]
     hosts: List[str]
     promoters: List[str]
@@ -451,7 +461,21 @@ end_time null.
 or explicit end wording make end_time.
 
 Populate venue with the venue name only (strip city/state/country into their own \
-fields). link_in_bio is true only if the image/caption says something like "link in \
+fields). Venue names printed on the flyer belong in venue even when they sit next \
+to anniversary / title art (do not leave venue null just because the place name \
+shares a graphic with the event title).
+When the flyer/caption omit a venue BUT the posting Instagram account is clearly \
+a venue or room (club / bar / theatre / lounge / warehouse / named space in the \
+handle, display name, or bio — e.g. clubteegee, sound_nightclub), put that place's \
+real name in venue. Prefer a spelled name from the flyer, bio, or display name \
+over the raw handle. Never invent a venue for a DJ, promoter, collective, media, \
+or personal account — leave venue null when unsure.
+artist_handles: one entry per artists[] item (same order). Fill a handle only \
+when the post clearly ties it to that artist (caption "Name (@handle)", flyer \
+"Name @handle", or the artist name itself is the @handle shown). Leave "" when \
+unknown. Do NOT put host / promoter / venue / ticket / friend @mentions here.
+
+link_in_bio is true only if the image/caption says something like "link in \
 bio" (ignore the bio for that flag). If link_in_bio is true, use the bio URL as \
 ticket_link.
 
@@ -1141,7 +1165,8 @@ def _today_mmddyyyy():
 
 def to_api_payload(event: ExtractedEvent, *, shortcode, slide_index, ordinal,
                    post_link, image_url, for_location=None, poster=None,
-                   source_key=None):
+                   source_key=None, caption=None, poster_display_name=None,
+                   poster_business_category=None):
     """Map one ExtractedEvent to the dict AdminEvent.post consumes.
 
     Replaces the ~60-line GPT->event mapping that was copy-pasted into four
@@ -1151,12 +1176,24 @@ def to_api_payload(event: ExtractedEvent, *, shortcode, slide_index, ordinal,
     AdminEvent.post uses it to resolve the Account FK and to apply that
     account's AccountDetail enforce/fallback overrides — both of which are
     skipped entirely when poster is absent.
+
+    `caption` feeds artist-handle caption matching (LAF-152). Optional so
+    older callers stay compatible.
     """
+    from .artist_instagram import (build_artist_instagram_entries,
+                                   serialize_artist_instagram)
+
     slide = slide_index if slide_index is not None else event.source_slide_index
     genres = normalize_genres(event.genres)
+    artist_ig = serialize_artist_instagram(build_artist_instagram_entries(
+        event.artists,
+        getattr(event, 'artist_handles', None) or [],
+        caption=caption,
+    ))
     return {
         "name": event.event_name,
         "artist": _join(event.artists),
+        "artist_instagram": artist_ig,
         "opener": _join(event.openers),
         "host": _join(event.hosts),
         "promoter": _join(event.promoters),
@@ -1206,4 +1243,9 @@ def to_api_payload(event: ExtractedEvent, *, shortcode, slide_index, ordinal,
         **({"source_key": source_key} if source_key else {}),
         "forLocation": for_location,
         "poster": poster,
+        # Optional venue-account cues for AdminEvent.post fallback (LAF-152).
+        **({"posterDisplayName": poster_display_name}
+              if poster_display_name else {}),
+        **({"posterBusinessCategory": poster_business_category}
+              if poster_business_category else {}),
     }
