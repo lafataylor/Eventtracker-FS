@@ -7,6 +7,12 @@ from .city_registry import (
     create_served_city, list_served_cities, serialize_city,
     update_served_city,
 )
+from .gazetteer_suggest import (
+    merge_alias_suggestion_lists,
+    radius_km_from_m,
+    resolve_coverage_radius_m,
+    suggest_osm_aliases,
+)
 from .places_suggest import suggest_neighborhood_aliases
 from event.models import Execution, Feedback
 from .serializers import AccountSerializer, LogsSerializer, KeywordsSerializer, UserFeedbackSerializer, GeocodingCacheSerializer, AccountDetailSerializer
@@ -1233,6 +1239,7 @@ class AdminCities(APIView):
                 center_lng=request.data.get('center_lng'),
                 aliases=request.data.get('aliases'),
                 sort_order=request.data.get('sort_order'),
+                coverage_radius_km=request.data.get('coverage_radius_km'),
             )
             return Success(serialize_city(row))
         except ValueError as e:
@@ -1247,12 +1254,16 @@ class AdminCities(APIView):
         if validator.is_missing([city_id]) and validator.is_missing([name]):
             return MissingInformation()
         try:
+            # Only overwrite radius when the client sent the field (edit dialog).
+            set_radius = 'coverage_radius_km' in request.data
             row = update_served_city(
                 city_id=city_id,
                 name=name,
                 center_lat=request.data.get('center_lat'),
                 center_lng=request.data.get('center_lng'),
                 aliases=request.data.get('aliases'),
+                coverage_radius_km=request.data.get('coverage_radius_km'),
+                set_coverage_radius=set_radius,
             )
             return Success(serialize_city(row))
         except ValueError as e:
@@ -1264,10 +1275,12 @@ class AdminCities(APIView):
 
 @api_view(["GET"])
 def suggest_city_places(request):
-    """Places API (New) neighborhood suggestions for New city… setup.
+    """Neighborhood suggestions for New city… setup (Places + OSM).
 
-    Uses GOOGLE_MAPS_API_KEY (same as geocode). Query: name (required),
-    optional lat/lng for location bias.
+    Setup-only: owner must click Suggest. Places uses GOOGLE_MAPS_API_KEY;
+    OSM Overpass fills gaps inside pin + coverage radius. Query: name
+    (required), optional lat/lng, optional radius_km / coverage_radius_km
+    (default 40). Never call from post_ingest / scraper.
     """
     name = request.GET.get('name') or request.GET.get('city')
     if validator.is_missing([name]):
@@ -1275,29 +1288,67 @@ def suggest_city_places(request):
 
     lat = request.GET.get('lat') or request.GET.get('center_lat')
     lng = request.GET.get('lng') or request.GET.get('center_lng')
+    radius_raw = (
+        request.GET.get('radius_km')
+        or request.GET.get('coverage_radius_km')
+    )
     try:
         lat_f = float(lat) if lat not in (None, '') else None
         lng_f = float(lng) if lng not in (None, '') else None
+        radius_m = resolve_coverage_radius_m(
+            None if radius_raw in (None, '') else radius_raw
+        )
     except (TypeError, ValueError):
         return InvalidParameters()
 
+    places = []
+    osm = []
+    places_error = None
+    osm_error = None
+
     try:
-        suggestions = suggest_neighborhood_aliases(
+        places = suggest_neighborhood_aliases(
             name,
             lat=lat_f,
             lng=lng_f,
+            radius_m=radius_m,
             api_key=GOOGLE_MAPS_API_KEY,
         )
-        return Success({
-            'name': name.strip(),
-            'places_suggestions': suggestions,
-        })
     except requests.RequestException as e:
+        places_error = e
         logger.error('Places suggest request failed: %s', e)
-        return ServerProcessingError(
-            message='Places suggestions unavailable right now')
     except Exception as e:
+        places_error = e
         logger.error('Places suggest failed: %s', e)
-        return ServerProcessingError(message=str(e))
+
+    try:
+        osm = suggest_osm_aliases(
+            name,
+            lat=lat_f,
+            lng=lng_f,
+            radius_m=radius_m,
+        )
+    except requests.RequestException as e:
+        osm_error = e
+        logger.error('OSM gazetteer suggest request failed: %s', e)
+    except Exception as e:
+        osm_error = e
+        logger.error('OSM gazetteer suggest failed: %s', e)
+
+    suggestions = merge_alias_suggestion_lists(places, osm)
+    if not suggestions and places_error and osm_error:
+        return ServerProcessingError(
+            message='Neighborhood suggestions unavailable right now')
+
+    return Success({
+        'name': name.strip(),
+        # FE Accept UI still reads places_suggestions (merged Places + OSM).
+        'places_suggestions': suggestions,
+        'coverage_radius_km': radius_km_from_m(radius_m),
+        'suggestion_sources': {
+            'places': len(places),
+            'osm': len(osm),
+        },
+    })
 
 

@@ -1,0 +1,181 @@
+"""OSM Overpass gazetteer suggestions — mocked HTTP (Phase 3)."""
+from unittest.mock import MagicMock, patch
+
+import jwt
+from django.test import TestCase
+
+from c_admin.gazetteer_suggest import (
+    OVERPASS_URL,
+    merge_alias_suggestion_lists,
+    resolve_coverage_radius_m,
+    suggest_osm_aliases,
+)
+from c_auth.models import User
+
+
+def _ok_response(payload):
+    response = MagicMock()
+    response.status_code = 200
+    response.json.return_value = payload
+    response.raise_for_status = MagicMock()
+    return response
+
+
+class GazetteerUnitTests(TestCase):
+    def test_overpass_names_inside_radius(self):
+        session = MagicMock()
+        session.post.return_value = _ok_response({
+            'elements': [
+                {
+                    'type': 'node',
+                    'tags': {
+                        'place': 'suburb',
+                        'name': 'Shibuya',
+                        'name:en': 'Shibuya',
+                    },
+                },
+                {
+                    'type': 'node',
+                    'tags': {
+                        'place': 'neighbourhood',
+                        'name': 'Harajuku',
+                    },
+                },
+                {
+                    'type': 'node',
+                    'tags': {
+                        'place': 'suburb',
+                        'name': 'Tokyo',
+                    },
+                },
+                {
+                    'type': 'way',
+                    'tags': {
+                        'place': 'suburb',
+                        'name': 'Shimokitazawa',
+                    },
+                },
+            ]
+        })
+        names = suggest_osm_aliases(
+            'Tokyo',
+            lat=35.68,
+            lng=139.76,
+            radius_m=50000,
+            session=session,
+        )
+        self.assertEqual(names, ['Shibuya', 'Harajuku', 'Shimokitazawa'])
+        session.post.assert_called_once()
+        kwargs = session.post.call_args.kwargs
+        self.assertEqual(session.post.call_args.args[0], OVERPASS_URL)
+        self.assertIn('around:50000,35.68,139.76', kwargs['data']['data'])
+        self.assertIn('User-Agent', kwargs['headers'])
+
+    def test_missing_pin_returns_empty_without_http(self):
+        session = MagicMock()
+        names = suggest_osm_aliases('Tokyo', session=session)
+        self.assertEqual(names, [])
+        session.post.assert_not_called()
+
+    def test_merge_places_first_then_osm(self):
+        merged = merge_alias_suggestion_lists(
+            ['Shibuya', 'Harajuku'],
+            ['Harajuku', 'Shimokitazawa', 'shibuya'],
+        )
+        self.assertEqual(merged, ['Shibuya', 'Harajuku', 'Shimokitazawa'])
+
+    def test_resolve_coverage_radius_defaults_and_clamps(self):
+        self.assertEqual(resolve_coverage_radius_m(None), 40000.0)
+        self.assertEqual(resolve_coverage_radius_m(25), 25000.0)
+        self.assertEqual(resolve_coverage_radius_m(0.5), 1000.0)
+        self.assertEqual(resolve_coverage_radius_m(500), 200000.0)
+
+
+class GazetteerApiTests(TestCase):
+    def setUp(self):
+        u = User.objects.create(email='gaz@test.dev', usertype='admin')
+        self.tok = jwt.encode({'id': u.id}, 'secret', algorithm='HS256')
+
+    def _auth(self):
+        return {'HTTP_AUTHORIZATION': 'Token ' + self.tok}
+
+    @patch('c_admin.views.suggest_osm_aliases')
+    @patch('c_admin.views.suggest_neighborhood_aliases')
+    def test_suggest_merges_places_and_osm_with_radius(
+            self, mock_places, mock_osm):
+        mock_places.return_value = ['Shibuya', 'Harajuku']
+        mock_osm.return_value = ['Shimokitazawa', 'Harajuku']
+        res = self.client.get(
+            '/v1/admin/cities/suggest/',
+            {
+                'name': 'Tokyo',
+                'lat': '35.68',
+                'lng': '139.76',
+                'radius_km': '50',
+            },
+            **self._auth(),
+        )
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(
+            body['places_suggestions'],
+            ['Shibuya', 'Harajuku', 'Shimokitazawa'],
+        )
+        self.assertEqual(body['coverage_radius_km'], 50.0)
+        self.assertEqual(
+            body['suggestion_sources'],
+            {'places': 2, 'osm': 2},
+        )
+        places_kw = mock_places.call_args.kwargs
+        osm_kw = mock_osm.call_args.kwargs
+        self.assertAlmostEqual(places_kw['radius_m'], 50000.0)
+        self.assertAlmostEqual(osm_kw['radius_m'], 50000.0)
+        self.assertAlmostEqual(places_kw['lat'], 35.68)
+        self.assertAlmostEqual(osm_kw['lng'], 139.76)
+
+    @patch('c_admin.views.suggest_osm_aliases')
+    @patch('c_admin.views.suggest_neighborhood_aliases')
+    def test_suggest_default_radius_when_omitted(self, mock_places, mock_osm):
+        mock_places.return_value = []
+        mock_osm.return_value = []
+        res = self.client.get(
+            '/v1/admin/cities/suggest/',
+            {'name': 'Berlin', 'lat': '52.52', 'lng': '13.40'},
+            **self._auth(),
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()['coverage_radius_km'], 40.0)
+        self.assertAlmostEqual(
+            mock_places.call_args.kwargs['radius_m'], 40000.0
+        )
+
+
+class SetupOnlyGuardTests(TestCase):
+    """Gazetteer / Places must not be reachable from ingest paths."""
+
+    def test_post_ingest_and_scraper_do_not_import_gazetteer(self):
+        import ast
+        from pathlib import Path
+
+        base = Path(__file__).resolve().parent
+        for name in ('post_ingest.py', 'scraper.py'):
+            src = (base / name).read_text(encoding='utf-8')
+            tree = ast.parse(src)
+            imported = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        imported.add(alias.name.split('.')[0])
+                elif isinstance(node, ast.ImportFrom):
+                    mod = node.module or ''
+                    imported.add(mod.split('.')[0] if mod else '')
+                    for alias in node.names:
+                        imported.add(alias.name)
+            self.assertNotIn('gazetteer_suggest', imported, name)
+            self.assertNotIn('places_suggest', imported, name)
+            self.assertNotIn('suggest_osm_aliases', imported, name)
+            self.assertNotIn(
+                'suggest_neighborhood_aliases', imported, name
+            )
+            self.assertNotIn('OVERPASS', src.upper())
+            self.assertNotIn('overpass-api', src.lower())

@@ -124,13 +124,16 @@ def _circle_bias(lat, lng, radius=_DEFAULT_RADIUS_M):
     if lat is None or lng is None:
         return None
     try:
+        radius_m = float(radius) if radius is not None else _DEFAULT_RADIUS_M
+        if radius_m <= 0:
+            radius_m = _DEFAULT_RADIUS_M
         return {
             'circle': {
                 'center': {
                     'latitude': float(lat),
                     'longitude': float(lng),
                 },
-                'radius': float(radius),
+                'radius': radius_m,
             }
         }
     except (TypeError, ValueError):
@@ -264,6 +267,7 @@ def suggest_neighborhood_aliases(
     *,
     lat=None,
     lng=None,
+    radius_m=None,
     api_key=None,
     session=None,
 ):
@@ -272,6 +276,10 @@ def suggest_neighborhood_aliases(
     Empty list when the key is missing or Google returns nothing — callers
     treat that as "no suggestions", not an error. Raises on transport/HTTP
     errors so the view can decide.
+
+    ``radius_m`` biases Text Search / Autocomplete (default ~40 km). Setup
+    only — never call from ingest. Phase 3: optional ServedCity coverage
+    radius replaces the hard default when provided.
     """
     name = _normalize_label(city_name)
     if not name:
@@ -284,7 +292,10 @@ def suggest_neighborhood_aliases(
     city_key = _label_key(name)
     own_session = session is None
     session = session or requests.Session()
-    bias = _circle_bias(lat, lng)
+    bias_radius = (
+        _DEFAULT_RADIUS_M if radius_m is None else radius_m
+    )
+    bias = _circle_bias(lat, lng, bias_radius)
     collected = []
     seen = set()
 

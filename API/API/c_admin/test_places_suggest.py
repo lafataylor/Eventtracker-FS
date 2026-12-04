@@ -107,6 +107,7 @@ class PlacesSuggestUnitTests(TestCase):
             'Bogotá',
             lat=4.71,
             lng=-74.07,
+            radius_m=25000,
             api_key='test-key-not-real',
             session=session,
         )
@@ -124,6 +125,15 @@ class PlacesSuggestUnitTests(TestCase):
         self.assertEqual(
             auto_calls[0]['includedPrimaryTypes'],
             ['(regions)'],
+        )
+        # Coverage radius replaces the hard 40 km Places bias.
+        self.assertEqual(
+            text_calls[0]['locationBias']['circle']['radius'],
+            25000.0,
+        )
+        self.assertEqual(
+            auto_calls[0]['locationBias']['circle']['radius'],
+            25000.0,
         )
         # Key reaches Google only via header — assert shape, not value dump.
         first_headers = session.post.call_args_list[0].kwargs['headers']
@@ -279,9 +289,12 @@ class PlacesSuggestApiTests(TestCase):
     def _auth(self):
         return {'HTTP_AUTHORIZATION': 'Token ' + self.tok}
 
+    @patch('c_admin.views.suggest_osm_aliases')
     @patch('c_admin.views.suggest_neighborhood_aliases')
-    def test_suggest_endpoint_returns_places_suggestions(self, mock_suggest):
+    def test_suggest_endpoint_returns_places_suggestions(
+            self, mock_suggest, mock_osm):
         mock_suggest.return_value = ['Kreuzberg', 'Neukölln']
+        mock_osm.return_value = []
         res = self.client.get(
             '/v1/admin/cities/suggest/',
             {'name': 'Berlin', 'lat': '52.52', 'lng': '13.40'},
@@ -292,9 +305,11 @@ class PlacesSuggestApiTests(TestCase):
         self.assertEqual(body['name'], 'Berlin')
         self.assertEqual(body['places_suggestions'], ['Kreuzberg', 'Neukölln'])
         mock_suggest.assert_called_once()
+        mock_osm.assert_called_once()
         kwargs = mock_suggest.call_args.kwargs
         self.assertAlmostEqual(kwargs['lat'], 52.52)
         self.assertAlmostEqual(kwargs['lng'], 13.40)
+        self.assertAlmostEqual(kwargs['radius_m'], 40000.0)
 
     def test_suggest_requires_name(self):
         res = self.client.get('/v1/admin/cities/suggest/', **self._auth())

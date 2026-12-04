@@ -124,8 +124,16 @@ test('NewCityDialog wires Accept all / Accept selected / Clear', () => {
   assert.match(dialogSrc, /updateAdminCity/);
   assert.match(dialogSrc, /Edit aliases/);
   assert.match(dialogSrc, /Save aliases/);
-  // Places-only this phase — no OSM / GeoNames suggest calls in the dialog.
-  assert.doesNotMatch(dialogSrc, /osm|geonames|nominatim|overpass/i);
+});
+
+test('NewCityDialog Phase 3: coverage radius + Places/OSM Suggest', () => {
+  assert.match(dialogSrc, /Coverage radius/);
+  assert.match(dialogSrc, /coverage_radius_km/);
+  assert.match(dialogSrc, /Suggest neighborhoods/);
+  assert.match(dialogSrc, /radius_km/);
+  assert.match(dialogSrc, /OSM/);
+  assert.match(adminServiceSrc, /radius_km/);
+  assert.match(adminServiceSrc, /suggestion_sources/);
 });
 
 test('Manage Accounts offers Edit aliases and reuses PUT cities API', () => {

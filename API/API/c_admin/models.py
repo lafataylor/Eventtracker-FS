@@ -101,6 +101,9 @@ class ServedCity(models.Model):
     # JSON array of neighborhood / nickname strings. Null/empty → city name
     # alone (still enough for OTHER+city to keep events).
     aliases_json = models.TextField(null=True, blank=True)
+    # Setup-only Places/OSM suggestion bias (km). Null → Places default 40 km.
+    # Not used for keep/drop or out-of-region (Phase 3, 2026-12-04).
+    coverage_radius_km = models.FloatField(null=True, blank=True)
     sort_order = models.IntegerField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
