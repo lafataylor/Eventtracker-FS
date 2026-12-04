@@ -25,6 +25,9 @@ import { SHOW_INFO_OVERLAY } from '../../store/actions/type';
 import { CreateEventFromDashboardRequest, CreateEventFromInstagramRequest } from '../../interface/eventInterface';
 import base64 from 'base-64';
 import { AuthRequest } from '../../interface/authInterface';
+import { SUGGEST_CITY_PLACES_TIMEOUT_MS } from '../../utils/citySuggest';
+
+export { SUGGEST_CITY_PLACES_TIMEOUT_MS };
 
 const getHeader = () => {
   if (typeof window !== 'undefined') {
@@ -474,6 +477,7 @@ export function updateAdminCity(data: {
 /**
  * Neighborhood suggestions for New city… (Places + OSM Overpass).
  * Setup-only; owner must click Suggest. Optional radius_miles biases both.
+ * Uses SUGGEST_CITY_PLACES_TIMEOUT_MS (longer than default axios 30s).
  */
 export function suggestAdminCityPlaces(params: {
   name: string;
@@ -498,6 +502,7 @@ export function suggestAdminCityPlaces(params: {
   return axiosClient.get('admin/cities/suggest/', {
     headers: getHeader(),
     params: query,
+    timeout: SUGGEST_CITY_PLACES_TIMEOUT_MS,
   });
 }
 

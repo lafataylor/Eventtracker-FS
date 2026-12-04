@@ -42,6 +42,7 @@ from .post_ingest import (build_payloads, fast_download, mirror_slides,
 import base64
 import os
 import requests
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from datetime import datetime
 import json
@@ -1328,34 +1329,58 @@ def suggest_city_places(request):
     places_error = None
     osm_error = None
 
-    try:
-        places = suggest_neighborhood_aliases(
+    # Run Places + OSM together. After #132 Places can issue dozens of Google
+    # calls; waiting for them before Overpass made Regenerate exceed the FE
+    # axios timeout → "Neighborhood suggestions unavailable" with 0 chips
+    # even when OSM would have returned Tokyo wards (LAF-151 / live after #135).
+    def _run_places():
+        return suggest_neighborhood_aliases(
             name,
             lat=lat_f,
             lng=lng_f,
             radius_m=radius_m,
             api_key=GOOGLE_MAPS_API_KEY,
         )
-    except requests.RequestException as e:
-        places_error = e
-        logger.error('Places suggest request failed: %s', e)
-    except Exception as e:
-        places_error = e
-        logger.error('Places suggest failed: %s', e)
 
-    try:
-        osm = suggest_osm_aliases(
+    def _run_osm():
+        return suggest_osm_aliases(
             name,
             lat=lat_f,
             lng=lng_f,
             radius_m=radius_m,
         )
-    except requests.RequestException as e:
-        osm_error = e
-        logger.error('OSM gazetteer suggest request failed: %s', e)
-    except Exception as e:
-        osm_error = e
-        logger.error('OSM gazetteer suggest failed: %s', e)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = {
+            pool.submit(_run_places): 'places',
+            pool.submit(_run_osm): 'osm',
+        }
+        for future in as_completed(futures):
+            source = futures[future]
+            try:
+                result = future.result() or []
+            except requests.RequestException as e:
+                if source == 'places':
+                    places_error = e
+                    logger.error('Places suggest request failed: %s', e)
+                else:
+                    osm_error = e
+                    logger.error(
+                        'OSM gazetteer suggest request failed: %s', e
+                    )
+                continue
+            except Exception as e:
+                if source == 'places':
+                    places_error = e
+                    logger.error('Places suggest failed: %s', e)
+                else:
+                    osm_error = e
+                    logger.error('OSM gazetteer suggest failed: %s', e)
+                continue
+            if source == 'places':
+                places = result
+            else:
+                osm = result
 
     suggestions = merge_alias_suggestion_lists(places, osm)
     if not suggestions and places_error and osm_error:
