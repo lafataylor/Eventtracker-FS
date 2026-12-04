@@ -91,7 +91,8 @@ class ContentSourceKeyTests(TestCase):
 def mk_event(**over):
     """An ExtractedEvent with sane empty defaults; override what a test cares about."""
     base = dict(
-        is_event=True, event_name=None, artists=[], openers=[], hosts=[],
+        is_event=True, event_name=None, artists=[], artist_handles=[],
+        openers=[], hosts=[],
         promoters=[], offerings=[], genres=None, start_date=None, end_date=None,
         start_time=None, end_time=None, venue=None, address=None, city=None,
         state=None, country=None, overall_address=None, price=None, currency=None,
@@ -241,6 +242,28 @@ class ExtractionParseTests(TestCase):
         self.assertEqual(p["sourceSlideIndex"], 2)
         self.assertEqual(p["shortcode"], "abc")
         self.assertEqual(p["venue"]["city"], "Berlin")
+
+    def test_prompt_teaches_venue_account_fallback_and_artist_handles(self):
+        # LAF-152: flyer venue first; venue accounts may fill venue; artist
+        # handles only for artists (not every @mention).
+        from c_admin.extraction import PROMPT
+        self.assertRegex(
+            PROMPT,
+            r"posting Instagram account is clearly\s+a venue|clubteegee|"
+            r"Never invent a venue for a DJ",
+            msg="prompt should teach venue-account fallback without inventing",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"artist_handles",
+            msg="prompt must name artist_handles",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"never host|Never host|not (host|promoter|venue).+@mention|"
+            r"Do NOT put host",
+            msg="artist_handles must exclude non-artist @mentions",
+        )
 
 
 class TonightPostDayTests(TestCase):

@@ -626,6 +626,44 @@ class AdminEvent(APIView):
                 # rewrite the venue for every other event that reuses it.
                 venue_data = dict(event.get("venue") or {})
                 venue_data.update(venue_overrides)
+                # LAF-152 (2026-12-04): when flyer + AccountDetail left venue
+                # empty, use the posting Instagram account only if it looks
+                # like a venue. Never invent for DJ/promoter/personal pages.
+                # Places Text Search is OPT-IN (VENUE_ACCOUNT_PLACES_LOOKUP=1
+                # or test injects) — Google spend; handle/display still work.
+                if not any(str(venue_data.get(k) or '').strip() for k in (
+                        'name', 'address', 'city', 'state', 'country')):
+                    try:
+                        import os as _os
+                        from c_admin.venue_fallback import (
+                            apply_venue_account_fallback)
+                        city_hint = (
+                            event.get('forLocation')
+                            or (poster.forLocation if poster else None)
+                            or event_overrides.get('forLocation')
+                        )
+                        places_on = bool(
+                            event.get('_places_session')
+                            or event.get('_places_api_key')
+                            or _os.getenv(
+                                'VENUE_ACCOUNT_PLACES_LOOKUP', ''
+                            ).strip() in ('1', 'true', 'True', 'yes'))
+                        venue_data, _venue_src = apply_venue_account_fallback(
+                            venue_data,
+                            poster_handle=poster_name,
+                            display_name=event.get('posterDisplayName'),
+                            biography=event.get('posterBiography'),
+                            business_category=event.get(
+                                'posterBusinessCategory'),
+                            city_hint=city_hint,
+                            places_lookup=places_on,
+                            api_key=event.get('_places_api_key'),
+                            session=event.get('_places_session'),
+                        )
+                    except Exception as _venue_fb_exc:  # noqa: BLE001
+                        logger.warning(
+                            'Venue account fallback skipped (non-fatal): %s',
+                            _venue_fb_exc)
                 # Nightly batches repeat the same venue for most events; without
                 # this cache each event full-scans the 73k-row unindexed Venue
                 # table inside the request.
@@ -642,6 +680,7 @@ class AdminEvent(APIView):
 
                 name = _ev("name")
                 artist = _ev("artist")
+                artist_instagram = event.get("artist_instagram")
                 opener = event.get("opener")
                 host = event.get("host")
                 timestamp = convert_date_format(event.get("timestamp"))
@@ -703,6 +742,7 @@ class AdminEvent(APIView):
                     poster=poster,
                     name=name,
                     artist=artist,
+                    artist_instagram=artist_instagram,
                     host=host,
                     promoter=promoter,
                     opener=opener,
@@ -785,6 +825,8 @@ class AdminEvent(APIView):
 
             if "artist" in event:
                 updated_event.artist = event.get("artist")
+            if "artist_instagram" in event:
+                updated_event.artist_instagram = event.get("artist_instagram")
             if "opener" in event:
                 updated_event.opener = event.get("opener")
             if "host" in event:

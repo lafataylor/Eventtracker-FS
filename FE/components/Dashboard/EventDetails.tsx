@@ -72,6 +72,7 @@ import {
   eventDetailDisclaimer,
   instagramProfileUrl,
 } from '../../utils/eventDetailCopy';
+import { artistDisplayParts } from '../../utils/artistInstagram';
 import {
   adminEventsDenseEditOverlayClass,
   adminEventsDenseEditSheetClass,
@@ -1065,11 +1066,60 @@ function EventDetails({
               {/* Card 2 — artists / opener / host / promoter */}
               {peopleVisible && (
                 <div className={EVENT_DETAILS_PEOPLE_CARD_CLASS}>
-                  {labelValueRow(
-                    lang === 'es' ? 'Artista(s)' : 'Artists',
-                    'artist',
-                    eventDetailsDialog.event.artist,
-                    isEdit || hasArtist
+                  {(isEdit || hasArtist) && (
+                    <div className={EVENT_DETAILS_PEOPLE_ROW_CLASS}>
+                      <span className={EVENT_DETAILS_LABEL_PILL_CLASS}>
+                        {lang === 'es' ? 'Artista(s)' : 'Artists'}
+                      </span>
+                      {isEdit ? (
+                        <div
+                          className={
+                            EVENT_DETAILS_PEOPLE_VALUE_CLASS +
+                            ' text-beaming-orange flex-1'
+                          }
+                          contentEditable
+                          suppressContentEditableWarning
+                          onInput={(e) =>
+                            onValueChangeHandler(
+                              'artist',
+                              (e.target as any).outerText
+                            )
+                          }
+                        >
+                          {formatProperty(
+                            eventDetailsDialog.event.artist
+                          )}
+                        </div>
+                      ) : (
+                        <div
+                          className={
+                            EVENT_DETAILS_PEOPLE_VALUE_CLASS + ' flex-1'
+                          }
+                        >
+                          {artistDisplayParts(
+                            eventDetailsDialog.event.artist,
+                            eventDetailsDialog.event.artist_instagram
+                          ).map((part, idx, arr) => (
+                            <React.Fragment key={`${part.name}-${idx}`}>
+                              {part.url ? (
+                                <a
+                                  href={part.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="underline decoration-beaming-orange/50 underline-offset-2 hover:decoration-beaming-orange"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  {part.name}
+                                </a>
+                              ) : (
+                                <span>{part.name}</span>
+                              )}
+                              {idx < arr.length - 1 ? ', ' : null}
+                            </React.Fragment>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   )}
                   {labelValueRow(
                     lang === 'es' ? 'Con / Opener' : 'With / Opener',

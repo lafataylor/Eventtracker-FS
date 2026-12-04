@@ -202,7 +202,8 @@ def mirror_slides(urls, *, exec_id, user, output_file_path, downloader, uploader
 
 def build_payloads(extraction, *, shortcode, post_link, slide_urls,
                    for_location=None, poster=None, real_slide_indexes=None,
-                   caption=None):
+                   caption=None, poster_display_name=None,
+                   poster_business_category=None):
     """Map a PostExtraction to AdminEvent.post payloads, one per event.
 
     Each payload carries shortcode + sourceSlideIndex + sourceOrdinal, from
@@ -221,8 +222,12 @@ def build_payloads(extraction, *, shortcode, post_link, slide_urls,
     broke the manual add path with a NameError.
 
     caption: Instagram caption for the post. Used by the recap/lookback
-    safety net (event 101143) and the venue-vibe demote (jupiter.cdmx /
-    2026-12-02); optional so older callers stay compatible.
+    safety net (event 101143), the venue-vibe demote (jupiter.cdmx /
+    2026-12-02), and artist-handle caption matching (LAF-152); optional so
+    older callers stay compatible.
+
+    poster_display_name / poster_business_category: optional Instagram profile
+    cues for venue-account fallback at AdminEvent.post (LAF-152). Not required.
     """
     from .extraction import expand_recurring, to_api_payload
 
@@ -294,6 +299,9 @@ def build_payloads(extraction, *, shortcode, post_link, slide_urls,
             image_url=image_url,
             for_location=for_location,
             poster=poster,
+            caption=caption,
+            poster_display_name=poster_display_name,
+            poster_business_category=poster_business_category,
             # A recurring series keeps positional keys even inside a roundup:
             # its rows are expanded in code from one seed (recurrence is
             # preserved on each copy), so their ordinals are stable and a

@@ -80,10 +80,18 @@ export interface Poster {
   created_at: string;
 }
 
+/** LAF-152: artist name ↔ Instagram handle pairs (JSON on the API). */
+export interface ArtistInstagramLink {
+  name: string;
+  handle: string;
+}
+
 export interface Event {
   id: number;
   name: string | null;
   artist: string | null;
+  // JSON string or already-parsed list from the API (additive, null on old rows).
+  artist_instagram?: string | ArtistInstagramLink[] | null;
   opener: string | null;
   host: string | null;
   promoter: string | null;

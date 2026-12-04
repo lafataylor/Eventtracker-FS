@@ -24,6 +24,9 @@ class Event(models.Model):
         Account, on_delete=models.CASCADE, default=None, null=True)
     name = models.CharField(max_length=255, null=True)
     artist = models.CharField(max_length=255, null=True)
+    # LAF-152 (2026-12-04): JSON list of {name, handle} for artist Instagram
+    # profiles only (not every @mention). Additive; null on older rows.
+    artist_instagram = models.TextField(null=True, blank=True)
     opener = models.CharField(max_length=255, null=True)
     host = models.CharField(max_length=255, null=True)
     promoter = models.CharField(max_length=255, null=True)
