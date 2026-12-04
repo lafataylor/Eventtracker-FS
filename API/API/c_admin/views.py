@@ -1282,9 +1282,10 @@ def suggest_city_places(request):
     """Neighborhood suggestions for New city… setup (Places + OSM).
 
     Setup-only: owner must click Suggest. Places uses GOOGLE_MAPS_API_KEY;
-    OSM Overpass fills gaps inside pin + coverage radius. Query: name
-    (required), optional lat/lng, optional radius_km / coverage_radius_km
-    (default 40). Never call from post_ingest / scraper.
+    OSM Overpass discovers admin wards/cities + place neighborhoods inside
+    pin + coverage radius (no per-city seed lists; mirrors on Overpass 502).
+    Query: name (required), optional lat/lng, optional radius_km /
+    coverage_radius_km (default 40). Never call from post_ingest / scraper.
     """
     name = request.GET.get('name') or request.GET.get('city')
     if validator.is_missing([name]):
