@@ -1909,7 +1909,10 @@ def list_locations(request):
 def list_served_cities_public(request):
     """Public served metros + map centers (builtins and admin-added)."""
     try:
-        from c_admin.city_registry import list_served_cities
+        from c_admin.city_registry import (
+            list_served_cities,
+            resolve_out_of_region_miles,
+        )
         rows = []
         for row in list_served_cities():
             rows.append({
@@ -1917,6 +1920,10 @@ def list_served_cities_public(request):
                 'slug': row['slug'],
                 'lat': row.get('center_lat'),
                 'lng': row.get('center_lng'),
+                # Display/sort threshold; null/missing → 20 (Phase 4).
+                'out_of_region_miles': resolve_out_of_region_miles(
+                    row.get('out_of_region_miles')
+                ),
             })
         return Success(rows)
     except Exception as e:

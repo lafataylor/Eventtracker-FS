@@ -10,6 +10,7 @@ import {
   eventIsOutsideRegion,
   haversineMiles,
   isOutsideRegion,
+  outOfRegionMilesForLocation,
   sortInRegionFirst,
 } from './cityRegion.ts';
 
@@ -122,5 +123,42 @@ test('registry centers merge into cityCenterForLocation', () => {
     lat: 4.711,
     lng: -74.0721,
   });
+  mergeRegistryCityCenters([], { replace: true });
+});
+
+test('per-city out_of_region_miles drives isOutsideRegion (Phase 4)', () => {
+  mergeRegistryCityCenters([], { replace: true });
+  assert.equal(outOfRegionMilesForLocation('Los Angeles'), OUT_OF_REGION_MILES);
+  assert.equal(outOfRegionMilesForLocation('Tokyo'), OUT_OF_REGION_MILES);
+
+  // Tokyo pin ≈ Shibuya; Yokohama ~17 miles — inside a 20-mile default,
+  // outside a tight 10-mile threshold. Display/sort only.
+  const tokyo = { lat: 35.6595, lng: 139.7004 };
+  const yokohama = { lat: 35.4437, lng: 139.638 };
+  mergeRegistryCityCenters([
+    {
+      name: 'Tokyo',
+      lat: tokyo.lat,
+      lng: tokyo.lng,
+      out_of_region_miles: 10,
+    },
+  ]);
+  assert.equal(outOfRegionMilesForLocation('Tokyo'), 10);
+  assert.ok(haversineMiles(tokyo, yokohama) > 10);
+  assert.ok(haversineMiles(tokyo, yokohama) < 20);
+  assert.equal(isOutsideRegion(yokohama, 'Tokyo'), true);
+  // Explicit override still wins when callers pass a threshold.
+  assert.equal(isOutsideRegion(yokohama, 'Tokyo', 40), false);
+
+  // Wider threshold keeps Yokohama in-region.
+  mergeRegistryCityCenters([
+    {
+      name: 'Tokyo',
+      lat: tokyo.lat,
+      lng: tokyo.lng,
+      out_of_region_miles: 40,
+    },
+  ]);
+  assert.equal(isOutsideRegion(yokohama, 'Tokyo'), false);
   mergeRegistryCityCenters([], { replace: true });
 });

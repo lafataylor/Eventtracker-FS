@@ -1,8 +1,11 @@
-// Out-of-region: venue more than 20 miles from the city page's downtown
-// center. Used to push far events to the bottom of each date section and
-// give them a quiet visual cue (list / grid / masonry / cards / map).
+// Out-of-region: venue farther than the city page's per-city miles threshold
+// from its downtown center. Used to push far events to the bottom of each
+// date section and give them a quiet visual cue (list / grid / masonry /
+// cards / map). Display/sort only — never deletes listings.
 // 2026-11-17: owner chose 20 miles and FE-side sort; no paid geocoding
 // for this path — only coords already on the venue (or from GeocodingCache).
+// 2026-12-04 Phase 4: threshold comes from ServedCity / public registry
+// (default still 20) so Tokyo vs Bali vs LA can differ without a redeploy.
 
 export const OUT_OF_REGION_MILES = 20;
 
@@ -36,31 +39,53 @@ export const CITY_CENTERS: Record<string, LatLng> = {
 
 // Admin-added metros from GET /event/served-cities/ (LAF-141).
 let _registryCenters: Record<string, LatLng> = {};
+// Per-city out-of-region miles from the same registry (Phase 4).
+let _registryThresholds: Record<string, number> = {};
+
+export type RegistryCityRow = {
+  slug?: string | null;
+  name?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  out_of_region_miles?: number | null;
+};
 
 export function mergeRegistryCityCenters(
-  rows: Array<{
-    slug?: string | null;
-    name?: string | null;
-    lat?: number | null;
-    lng?: number | null;
-  }> | null | undefined,
+  rows: Array<RegistryCityRow> | null | undefined,
   options?: { replace?: boolean }
 ): void {
-  const next: Record<string, LatLng> = options?.replace
+  const nextCenters: Record<string, LatLng> = options?.replace
     ? {}
     : { ..._registryCenters };
+  const nextThresholds: Record<string, number> = options?.replace
+    ? {}
+    : { ..._registryThresholds };
   for (const row of rows || []) {
     const slug = centerSlug(row.slug || row.name || '');
     if (!slug) continue;
-    if (typeof row.lat !== 'number' || typeof row.lng !== 'number') continue;
-    if (Number.isNaN(row.lat) || Number.isNaN(row.lng)) continue;
-    next[slug] = { lat: row.lat, lng: row.lng };
+    if (typeof row.lat === 'number' && typeof row.lng === 'number') {
+      if (!Number.isNaN(row.lat) && !Number.isNaN(row.lng)) {
+        nextCenters[slug] = { lat: row.lat, lng: row.lng };
+      }
+    }
+    if (
+      typeof row.out_of_region_miles === 'number' &&
+      !Number.isNaN(row.out_of_region_miles) &&
+      row.out_of_region_miles > 0
+    ) {
+      nextThresholds[slug] = row.out_of_region_miles;
+    }
   }
-  _registryCenters = next;
+  _registryCenters = nextCenters;
+  _registryThresholds = nextThresholds;
 }
 
 export function registryCityCenters(): Record<string, LatLng> {
   return { ..._registryCenters };
+}
+
+export function registryOutOfRegionMiles(): Record<string, number> {
+  return { ..._registryThresholds };
 }
 
 /** Haversine distance in miles between two WGS84 points. */
@@ -85,10 +110,30 @@ export function cityCenterForLocation(
   return CITY_CENTERS[slug] ?? _registryCenters[slug] ?? null;
 }
 
+/**
+ * Per-city out-of-region threshold from the registry, else the global
+ * default of 20. Display/sort only.
+ */
+export function outOfRegionMilesForLocation(
+  locationName?: string | null
+): number {
+  if (!locationName) return OUT_OF_REGION_MILES;
+  const slug = centerSlug(locationName);
+  const fromRegistry = _registryThresholds[slug];
+  if (
+    typeof fromRegistry === 'number' &&
+    !Number.isNaN(fromRegistry) &&
+    fromRegistry > 0
+  ) {
+    return fromRegistry;
+  }
+  return OUT_OF_REGION_MILES;
+}
+
 export function isOutsideRegion(
   coords: LatLng | null | undefined,
   locationName?: string | null,
-  thresholdMiles: number = OUT_OF_REGION_MILES
+  thresholdMiles?: number | null
 ): boolean {
   if (!coords) return false;
   const center = cityCenterForLocation(locationName);
@@ -101,7 +146,13 @@ export function isOutsideRegion(
   ) {
     return false;
   }
-  return haversineMiles(center, coords) > thresholdMiles;
+  const threshold =
+    typeof thresholdMiles === 'number' &&
+    !Number.isNaN(thresholdMiles) &&
+    thresholdMiles > 0
+      ? thresholdMiles
+      : outOfRegionMilesForLocation(locationName);
+  return haversineMiles(center, coords) > threshold;
 }
 
 /** Read lat/lng already attached to a venue (API GeocodingCache enrichment). */

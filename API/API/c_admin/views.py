@@ -1240,6 +1240,7 @@ class AdminCities(APIView):
                 aliases=request.data.get('aliases'),
                 sort_order=request.data.get('sort_order'),
                 coverage_radius_km=request.data.get('coverage_radius_km'),
+                out_of_region_miles=request.data.get('out_of_region_miles'),
             )
             return Success(serialize_city(row))
         except ValueError as e:
@@ -1254,8 +1255,9 @@ class AdminCities(APIView):
         if validator.is_missing([city_id]) and validator.is_missing([name]):
             return MissingInformation()
         try:
-            # Only overwrite radius when the client sent the field (edit dialog).
+            # Only overwrite radius / miles when the client sent the field.
             set_radius = 'coverage_radius_km' in request.data
+            set_miles = 'out_of_region_miles' in request.data
             row = update_served_city(
                 city_id=city_id,
                 name=name,
@@ -1264,6 +1266,8 @@ class AdminCities(APIView):
                 aliases=request.data.get('aliases'),
                 coverage_radius_km=request.data.get('coverage_radius_km'),
                 set_coverage_radius=set_radius,
+                out_of_region_miles=request.data.get('out_of_region_miles'),
+                set_out_of_region_miles=set_miles,
             )
             return Success(serialize_city(row))
         except ValueError as e:
