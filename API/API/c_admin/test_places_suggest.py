@@ -277,9 +277,91 @@ class PlacesSuggestUnitTests(TestCase):
             api_key='test-key-not-real',
             session=session,
         )
-        # Multi-query text paging + phrased/prefix autocomplete → hundreds.
-        self.assertGreaterEqual(len(names), 200)
+        # Multi-query text paging + autocomplete → soft cap (~150), not zero.
+        from c_admin.places_suggest import _SOFT_YIELD_CAP
+        self.assertGreaterEqual(len(names), _SOFT_YIELD_CAP)
         self.assertEqual(len(names), len(set(n.casefold() for n in names)))
+        # Soft cap must stop further Places calls (wall-clock / FE timeout).
+        self.assertLess(
+            session.post.call_count,
+            len(_TEXT_QUERY_TEMPLATES) * 3
+            + len(_AUTOCOMPLETE_INPUT_TEMPLATES) * 2
+            + len(_AUTOCOMPLETE_PREFIX_CHARS),
+        )
+
+    def test_soft_fail_keeps_partial_places_chips(self):
+        """One Autocomplete 500 must not wipe earlier Text Search names."""
+        import requests as req
+
+        session = MagicMock()
+        auto_seen = {'n': 0}
+
+        def fake_post(url, headers=None, json=None, timeout=None):
+            if url == PLACES_TEXT_SEARCH_URL:
+                query = (json or {}).get('textQuery') or ''
+                if query.startswith('neighborhoods in'):
+                    return _ok_response({
+                        'places': [
+                            {
+                                'displayName': {'text': 'Shimokitazawa'},
+                                'types': ['neighborhood', 'political'],
+                            },
+                        ]
+                    })
+                return _ok_response({'places': []})
+            auto_seen['n'] += 1
+            if auto_seen['n'] == 1:
+                bad = MagicMock()
+                bad.status_code = 500
+                bad.text = 'boom'
+                bad.raise_for_status.side_effect = req.HTTPError('500')
+                return bad
+            return _ok_response({
+                'suggestions': [
+                    {
+                        'placePrediction': {
+                            'text': {'text': 'Harajuku, Tokyo'},
+                            'structuredFormat': {
+                                'mainText': {'text': 'Harajuku'},
+                            },
+                            'types': ['neighborhood'],
+                        }
+                    },
+                ]
+            })
+
+        session.post.side_effect = fake_post
+        names = suggest_neighborhood_aliases(
+            'Tokyo',
+            lat=35.68,
+            lng=139.76,
+            api_key='test-key-not-real',
+            session=session,
+        )
+        self.assertIn('Shimokitazawa', names)
+        self.assertIn('Harajuku', names)
+
+    def test_all_places_failures_raise_when_empty(self):
+        import requests as req
+
+        session = MagicMock()
+
+        def fake_post(url, headers=None, json=None, timeout=None):
+            bad = MagicMock()
+            bad.status_code = 503
+            bad.text = 'down'
+            bad.raise_for_status.side_effect = req.HTTPError('503')
+            return bad
+
+        session.post.side_effect = fake_post
+        with self.assertRaises(req.HTTPError):
+            suggest_neighborhood_aliases(
+                'Tokyo',
+                lat=35.68,
+                lng=139.76,
+                api_key='test-key-not-real',
+                session=session,
+            )
 
     def test_missing_key_returns_empty_without_http(self):
         session = MagicMock()
@@ -326,3 +408,50 @@ class PlacesSuggestApiTests(TestCase):
     def test_suggest_requires_name(self):
         res = self.client.get('/v1/admin/cities/suggest/', **self._auth())
         self.assertEqual(res.status_code, 400)
+
+    @patch('c_admin.views.suggest_osm_aliases')
+    @patch('c_admin.views.suggest_neighborhood_aliases')
+    def test_suggest_osm_only_when_places_raises(
+            self, mock_places, mock_osm):
+        """Places hard-fail must not block OSM chips (Tokyo / LAF-151)."""
+        import requests as req
+        mock_places.side_effect = req.HTTPError('Places down')
+        mock_osm.return_value = ['Shibuya-ku', 'Harajuku']
+        res = self.client.get(
+            '/v1/admin/cities/suggest/',
+            {
+                'name': 'Tokyo',
+                'lat': '35.68',
+                'lng': '139.76',
+                'radius_miles': '20',
+            },
+            **self._auth(),
+        )
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(
+            body['places_suggestions'],
+            ['Shibuya-ku', 'Harajuku'],
+        )
+        self.assertEqual(
+            body['suggestion_sources'],
+            {'places': 0, 'osm': 2},
+        )
+
+    @patch('c_admin.views.suggest_osm_aliases')
+    @patch('c_admin.views.suggest_neighborhood_aliases')
+    def test_suggest_unavailable_only_when_both_fail(
+            self, mock_places, mock_osm):
+        import requests as req
+        mock_places.side_effect = req.HTTPError('Places down')
+        mock_osm.side_effect = req.HTTPError('Overpass down')
+        res = self.client.get(
+            '/v1/admin/cities/suggest/',
+            {'name': 'Tokyo', 'lat': '35.68', 'lng': '139.76'},
+            **self._auth(),
+        )
+        self.assertEqual(res.status_code, 403)
+        self.assertIn(
+            'unavailable',
+            (res.json().get('message') or '').lower(),
+        )

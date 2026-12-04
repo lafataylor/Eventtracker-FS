@@ -111,6 +111,10 @@ _AUTOCOMPLETE_AREA_TYPES = (
 # Text Search is sparse (Tokyo live Suggest returned ~6 before this).
 _AUTOCOMPLETE_PREFIX_CHARS = tuple('abcdefghijklmnopqrstuvwxyz')
 
+# Soft cap so Suggest can return before the FE's longer suggest timeout.
+# OSM still fills wards/cities in parallel; Places stops once "enough".
+_SOFT_YIELD_CAP = 150
+
 
 def _normalize_label(value):
     text = re.sub(r'\s+', ' ', str(value or '').strip())
@@ -255,8 +259,13 @@ def _post_json(session, url, api_key, field_mask, body, timeout=12):
     return response.json()
 
 
-def _text_search_pages(session, api_key, text_query, bias):
-    """Yield Text Search payloads, following nextPageToken up to _MAX_TEXT_PAGES."""
+def _text_search_pages(session, api_key, text_query, bias, errors=None):
+    """Yield Text Search payloads, following nextPageToken up to _MAX_TEXT_PAGES.
+
+    Soft-fails a page on transport/HTTP error (log + stop that query) so one
+    bad page does not wipe earlier Places chips. Appends the exception to
+    ``errors`` when provided.
+    """
     body = {
         'textQuery': text_query,
         'pageSize': _PAGE_SIZE,
@@ -268,13 +277,23 @@ def _text_search_pages(session, api_key, text_query, bias):
         page_body = dict(body)
         if page_token:
             page_body['pageToken'] = page_token
-        payload = _post_json(
-            session,
-            PLACES_TEXT_SEARCH_URL,
-            api_key,
-            _TEXT_FIELD_MASK,
-            page_body,
-        )
+        try:
+            payload = _post_json(
+                session,
+                PLACES_TEXT_SEARCH_URL,
+                api_key,
+                _TEXT_FIELD_MASK,
+                page_body,
+            )
+        except (requests.RequestException, ValueError, TypeError) as exc:
+            logger.warning(
+                'Places Text Search soft-fail for %r: %s',
+                text_query,
+                exc,
+            )
+            if errors is not None:
+                errors.append(exc)
+            return
         yield payload
         page_token = (payload or {}).get('nextPageToken') or ''
         if not page_token:
@@ -293,8 +312,11 @@ def suggest_neighborhood_aliases(
     """Return neighborhood / district name strings for a city.
 
     Empty list when the key is missing or Google returns nothing — callers
-    treat that as "no suggestions", not an error. Raises on transport/HTTP
-    errors so the view can decide.
+    treat that as "no suggestions", not an error. Individual Places HTTP
+    failures soft-fail so partial chips survive (Tokyo live Suggest after
+    #132 could burn the FE 30s timeout and surface as "unavailable"). Raises
+    only when every attempt failed and nothing was collected, so the view can
+    still pair with OSM.
 
     ``radius_m`` biases Text Search / Autocomplete (default ~25 mi / 40 km). Setup
     only — never call from ingest. Phase 3: optional ServedCity coverage
@@ -317,19 +339,29 @@ def suggest_neighborhood_aliases(
     bias = _circle_bias(lat, lng, bias_radius)
     collected = []
     seen = set()
+    errors = []
+
+    def _full():
+        return len(collected) >= _SOFT_YIELD_CAP
 
     try:
         for template in _TEXT_QUERY_TEMPLATES:
+            if _full():
+                break
             text_query = template % name
             for text_payload in _text_search_pages(
-                    session, key, text_query, bias):
+                    session, key, text_query, bias, errors=errors):
                 for label in _names_from_text_search(text_payload, city_key):
                     _add_suggestion(collected, seen, label, city_key)
+                if _full():
+                    break
 
         # Autocomplete fills named sublocalities Text Search misses.
         # 1) Phrased inputs with (regions) — still catches nearby municipalities.
         # 2) Same phrased inputs with neighborhood/sublocality types.
         # 3) Letter-prefix + area types — high yield for dense metros.
+        # Skip remaining rounds once soft cap hit so Regenerate stays under
+        # the FE suggest timeout (OSM runs in parallel for wards/cities).
         auto_rounds = []
         for template in _AUTOCOMPLETE_INPUT_TEMPLATES:
             auto_rounds.append(
@@ -342,23 +374,36 @@ def suggest_neighborhood_aliases(
             auto_rounds.append((ch, list(_AUTOCOMPLETE_AREA_TYPES)))
 
         for input_text, primary_types in auto_rounds:
+            if _full():
+                break
             auto_body = {
                 'input': input_text,
                 'includedPrimaryTypes': primary_types,
             }
             if bias:
                 auto_body['locationBias'] = bias
-            auto_payload = _post_json(
-                session,
-                PLACES_AUTOCOMPLETE_URL,
-                key,
-                _AUTOCOMPLETE_FIELD_MASK,
-                auto_body,
-            )
+            try:
+                auto_payload = _post_json(
+                    session,
+                    PLACES_AUTOCOMPLETE_URL,
+                    key,
+                    _AUTOCOMPLETE_FIELD_MASK,
+                    auto_body,
+                )
+            except (requests.RequestException, ValueError, TypeError) as exc:
+                logger.warning(
+                    'Places Autocomplete soft-fail for %r: %s',
+                    input_text,
+                    exc,
+                )
+                errors.append(exc)
+                continue
             for label in _names_from_autocomplete(auto_payload, city_key):
                 _add_suggestion(collected, seen, label, city_key)
     finally:
         if own_session:
             session.close()
 
+    if not collected and errors:
+        raise errors[-1]
     return collected
