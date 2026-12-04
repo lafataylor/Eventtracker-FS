@@ -17,14 +17,35 @@ parse -> map -> payload flow can be tested offline with a mock, spending
 nothing. Real API calls happen only when a caller passes a live client.
 """
 
-from typing import List, Literal, Optional
+import time
+from typing import List, Literal, Optional, Tuple
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, create_model
+from pydantic.fields import PydanticUndefined
 
 # gpt-4.1-mini is what the old code used and it supports vision + structured
 # outputs. 16k output tokens (vs the old 4k) so multi-event JSON never truncates.
 DEFAULT_MODEL = "gpt-4.1-mini"
 MAX_OUTPUT_TOKENS = 16000
+
+# Live metro enum from ServedCity (LAF-147 / Phase 1, 2026-12-04). Hardcoding
+# the four cities taught the model to call every new admin city "OTHER"; keep
+# uses the registry names + OTHER + UNKNOWN. Alias examples in the prompt are
+# capped so Tokyo-scale lists do not blow the vision token budget.
+METRO_OTHER = "OTHER"
+METRO_UNKNOWN = "UNKNOWN"
+_ALIAS_EXAMPLES_PER_CITY = 6
+_METRO_SCHEMA_TTL_SEC = 60.0
+_metro_schema_cache = {
+    "fingerprint": None,
+    "expires": 0.0,
+    "names": (),
+    "allowed": (),
+    "prompt_block": "",
+    "field_description": "",
+    "ExtractedEvent": None,
+    "PostExtraction": None,
+}
 
 
 class ExtractedEvent(BaseModel):
@@ -116,18 +137,17 @@ class ExtractedEvent(BaseModel):
     # served city while a same-country stop ("Hamburg", "Monterrey") is not,
     # and country/state are equal in both cases. The model knows this geography,
     # so it classifies the metro and code only acts on an explicit OTHER.
-    metro: Literal["Mexico City", "Berlin", "Los Angeles", "Bali",
-                   "OTHER", "UNKNOWN"] = Field(
+    # metro is str here so offline tests / replays can use any live ServedCity
+    # name; the OpenAI structured-output schema uses a live Literal enum from
+    # get_live_extraction_schema() (served_city_names + OTHER + UNKNOWN).
+    metro: str = Field(
         description="Which served metro area this event physically takes place "
-                    "in. Neighbourhoods and nearby areas count as their metro: "
-                    "Roma/Roma Norte/Condesa/Polanco/CDMX/Ciudad de Mexico = "
-                    "Mexico City; Neukoelln/Kreuzberg/Friedrichshain/Mitte = "
-                    "Berlin; Hollywood/DTLA/Silver Lake/Highland Park/Venice/"
-                    "Santa Monica/West Hollywood = Los Angeles; Seminyak/"
-                    "Canggu/Ubud/Uluwatu/Denpasar/Kuta = Bali. Use OTHER only "
-                    "when the event is clearly in a different metro (e.g. a "
-                    "tour stop in Hamburg, Monterrey, London, Brooklyn). Use "
-                    "UNKNOWN when the location is not stated or you are unsure.")
+                    "in (exact name from the site's live served-city list), or "
+                    "OTHER or UNKNOWN. Neighbourhoods and nearby areas count as "
+                    "their metro. Use OTHER only when the event is clearly in a "
+                    "different metro (e.g. a tour stop outside every served "
+                    "city). Use UNKNOWN when the location is not stated or you "
+                    "are unsure.")
     recurrence_until: Optional[str] = Field(
         description="MM-DD-YYYY the series ends, if the post states one. Null "
                     "if open-ended.")
@@ -141,6 +161,180 @@ class PostExtraction(BaseModel):
                     "'roundup' = several distinct events in one post; "
                     "'recurring' = one repeating series.")
     events: List[ExtractedEvent]
+
+
+def allowed_metro_values(names=None):
+    """Served city names plus OTHER and UNKNOWN — the AI metro enum."""
+    if names is None:
+        from .city_registry import served_city_names
+        names = served_city_names()
+    return tuple(names) + (METRO_OTHER, METRO_UNKNOWN)
+
+
+def _alias_examples_for_prompt(name, aliases, *, limit=_ALIAS_EXAMPLES_PER_CITY):
+    """Short sample of neighborhood aliases; skip the city name itself."""
+    out = []
+    seen = set()
+    name_key = (name or "").casefold()
+    for alias in aliases or ():
+        text = str(alias or "").strip()
+        if not text:
+            continue
+        key = text.casefold()
+        if key == name_key or key in seen:
+            continue
+        seen.add(key)
+        out.append(text)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _metro_registry_fingerprint(rows):
+    """Names + capped aliases so prompt/schema refresh when the registry changes."""
+    return tuple(
+        (
+            row["name"],
+            tuple(_alias_examples_for_prompt(
+                row["name"], row.get("aliases") or ())),
+        )
+        for row in rows
+    )
+
+
+def build_metro_prompt_block(rows=None):
+    """Prompt paragraph: live metros + capped alias examples (not exhaustive)."""
+    if rows is None:
+        from .city_registry import list_served_cities
+        rows = list_served_cities()
+    names = tuple(row["name"] for row in rows)
+    allowed = ", ".join(allowed_metro_values(names))
+    example_bits = []
+    for row in rows:
+        samples = _alias_examples_for_prompt(
+            row["name"], row.get("aliases") or ())
+        if samples:
+            example_bits.append(f"{row['name']} — {', '.join(samples)}")
+    examples = ""
+    if example_bits:
+        examples = (
+            " Examples (not exhaustive; neighbourhoods still belong to their "
+            "metro even when not listed): " + "; ".join(example_bits) + "."
+        )
+    return (
+        "Set metro per event from where it physically happens. Allowed metro "
+        f"values (exact spelling): {allowed}. A tour or multi-city "
+        "announcement has a DIFFERENT metro per stop. A neighbourhood belongs "
+        "to its metro."
+        f"{examples} Only use OTHER when the event is clearly in a metro that "
+        "is not in the allowed served list (a different country, island or "
+        "region); if the location is absent or ambiguous use UNKNOWN."
+    )
+
+
+def build_metro_field_description(rows=None):
+    """Structured-output Field description with the same capped examples."""
+    if rows is None:
+        from .city_registry import list_served_cities
+        rows = list_served_cities()
+    names = tuple(row["name"] for row in rows)
+    allowed = ", ".join(allowed_metro_values(names))
+    example_bits = []
+    for row in rows:
+        samples = _alias_examples_for_prompt(
+            row["name"], row.get("aliases") or ())
+        if samples:
+            example_bits.append(f"{'/'.join(samples)} = {row['name']}")
+    examples = ""
+    if example_bits:
+        examples = " Neighbourhood examples: " + "; ".join(example_bits) + "."
+    return (
+        "Which served metro area this event physically takes place in. "
+        f"Allowed values (exact spelling): {allowed}."
+        f"{examples} Use OTHER only when the event is clearly in a different "
+        "metro (e.g. a tour stop outside every served city). Use UNKNOWN when "
+        "the location is not stated or you are unsure."
+    )
+
+
+def _clone_field(finfo):
+    """Recreate a Field() for create_model from an existing FieldInfo."""
+    kwargs = {}
+    if finfo.description is not None:
+        kwargs["description"] = finfo.description
+    if finfo.default is not PydanticUndefined:
+        return Field(default=finfo.default, **kwargs)
+    if finfo.default_factory is not None:
+        return Field(default_factory=finfo.default_factory, **kwargs)
+    if kwargs:
+        return Field(**kwargs)
+    return ...
+
+
+def _build_live_extraction_models(allowed: Tuple[str, ...], field_description: str):
+    """Pydantic models whose metro Literal matches the live served list."""
+    metro_literal = Literal.__getitem__(allowed)
+    event_fields = {}
+    for name, finfo in ExtractedEvent.model_fields.items():
+        if name == "metro":
+            event_fields[name] = (
+                metro_literal, Field(description=field_description))
+            continue
+        event_fields[name] = (finfo.annotation, _clone_field(finfo))
+    live_event = create_model("ExtractedEventLive", **event_fields)
+    post_type_field = PostExtraction.model_fields["post_type"]
+    live_post = create_model(
+        "PostExtractionLive",
+        post_type=(post_type_field.annotation, _clone_field(post_type_field)),
+        events=(List[live_event], ...),
+    )
+    return live_event, live_post
+
+
+def clear_metro_schema_cache():
+    """Drop the short-lived metro schema cache (tests / after city edits)."""
+    _metro_schema_cache["fingerprint"] = None
+    _metro_schema_cache["expires"] = 0.0
+    _metro_schema_cache["ExtractedEvent"] = None
+    _metro_schema_cache["PostExtraction"] = None
+
+
+def get_live_extraction_schema():
+    """Cached live ExtractedEvent/PostExtraction + prompt metro block.
+
+    Nightly scrapes hit many posts; rebuilding from ServedCity every call is
+    wasteful. TTL is short so an admin New city… shows up within a minute
+    without a process restart. Tests call clear_metro_schema_cache().
+    """
+    from .city_registry import list_served_cities
+
+    rows = list_served_cities()
+    fingerprint = _metro_registry_fingerprint(rows)
+    now = time.monotonic()
+    cached = _metro_schema_cache
+    if (
+        cached["fingerprint"] == fingerprint
+        and now < cached["expires"]
+        and cached["PostExtraction"] is not None
+    ):
+        return cached
+
+    names = tuple(row["name"] for row in rows)
+    allowed = allowed_metro_values(names)
+    prompt_block = build_metro_prompt_block(rows)
+    field_description = build_metro_field_description(rows)
+    live_event, live_post = _build_live_extraction_models(
+        allowed, field_description)
+
+    cached["fingerprint"] = fingerprint
+    cached["expires"] = now + _METRO_SCHEMA_TTL_SEC
+    cached["names"] = names
+    cached["allowed"] = allowed
+    cached["prompt_block"] = prompt_block
+    cached["field_description"] = field_description
+    cached["ExtractedEvent"] = live_event
+    cached["PostExtraction"] = live_post
+    return cached
 
 
 PROMPT = """\
@@ -261,14 +455,7 @@ fields). link_in_bio is true only if the image/caption says something like "link
 bio" (ignore the bio for that flag). If link_in_bio is true, use the bio URL as \
 ticket_link.
 
-Set metro per event from where it physically happens. A tour or multi-city \
-announcement has a DIFFERENT metro per stop. A neighbourhood belongs to its metro. \
-Bali means the whole island: any town, village or beach on Bali (Uluwatu, Canggu, \
-Pererenan, Ubud, Seminyak, Kuta, Jimbaran, Sanur, Amed...) is metro Bali. Likewise \
-any neighbourhood or nearby city of Greater Los Angeles, Greater Mexico City or \
-Berlin is that metro. Only use OTHER when the event is clearly in a metro that is \
-not Mexico City, Berlin, Los Angeles or Bali (a different country, island or \
-region); if the location is absent or ambiguous use UNKNOWN.
+{metro_guidance}
 
 3) Artist-style tags (genres + offerings) — fold into THIS call, no extra lookup.
 
@@ -445,14 +632,18 @@ def apply_relative_date_anchor(extraction, post_date=None, caption=""):
 
 def build_messages(image_urls, caption, biography, external_url, post_date=None):
     """One vision message containing the prompt and every slide image."""
+    schema = get_live_extraction_schema()
     content = [{
         "type": "text",
         # The date is interpolated at call time. A hardcoded "current year is
         # 2026" would rot exactly the way the previous prompt's 2025 constant
         # did - the 3,319-row Jan-1 sentinel cluster in production is the
         # fossil record of that rot.
+        # metro_guidance is the live ServedCity list + capped alias examples
+        # (LAF-147): adding Tokyo in admin teaches the model metro=Tokyo.
         "text": PROMPT.format(
             date_context=_date_context(post_date),
+            metro_guidance=schema["prompt_block"],
             caption=caption or "",
             biography=biography or "",
             external_url=external_url or ""),
@@ -472,12 +663,16 @@ def extract_events(client, image_urls, caption="", biography="", external_url=""
     relative dates in the prompt; see _date_context. After parse, a small
     post-process rewrites scrape-day "tonight"/"today" drift onto the post's
     local day without overriding a printed flyer date the model already kept.
+
+    response_format uses the live ServedCity metro enum (cached briefly) so
+    admin-added cities are first-class Literal values, not forced OTHER.
     """
+    schema = get_live_extraction_schema()
     completion = client.beta.chat.completions.parse(
         model=model,
         messages=build_messages(image_urls, caption, biography, external_url,
                                 post_date=post_date),
-        response_format=PostExtraction,
+        response_format=schema["PostExtraction"],
         max_tokens=MAX_OUTPUT_TOKENS,
     )
     choice = completion.choices[0]
@@ -491,6 +686,11 @@ def extract_events(client, image_urls, caption="", biography="", external_url=""
             f"Extraction returned no parsed output "
             f"(finish_reason={getattr(choice, 'finish_reason', None)!r}, "
             f"refusal={refusal!r})")
+    # Normalize onto the module PostExtraction (metro: str) so post-processors
+    # and callers share one type regardless of the live Literal enum used for
+    # the OpenAI schema.
+    if not isinstance(parsed, PostExtraction):
+        parsed = PostExtraction.model_validate(parsed.model_dump())
     anchored = apply_relative_date_anchor(parsed, post_date=post_date, caption=caption)
     return apply_dual_start_time_guard(anchored, caption=caption)
 
