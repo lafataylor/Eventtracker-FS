@@ -296,7 +296,7 @@ def suggest_neighborhood_aliases(
     treat that as "no suggestions", not an error. Raises on transport/HTTP
     errors so the view can decide.
 
-    ``radius_m`` biases Text Search / Autocomplete (default ~40 km). Setup
+    ``radius_m`` biases Text Search / Autocomplete (default ~25 mi / 40 km). Setup
     only — never call from ingest. Phase 3: optional ServedCity coverage
     radius replaces the hard default when provided.
     """

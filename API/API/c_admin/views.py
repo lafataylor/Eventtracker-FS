@@ -4,12 +4,14 @@ from rest_framework.views import APIView
 
 from .models import Account, LastRun, Logs, Keywords, UserFeedback, GeocodingCache, AccountDetail, DETAIL_FIELD_CHOICES
 from .city_registry import (
+    coverage_radius_miles_from_request,
     create_served_city, list_served_cities, serialize_city,
     update_served_city,
 )
 from .gazetteer_suggest import (
+    km_to_miles,
     merge_alias_suggestion_lists,
-    radius_km_from_m,
+    radius_miles_from_m,
     resolve_coverage_radius_m,
     suggest_osm_aliases,
 )
@@ -1233,13 +1235,16 @@ class AdminCities(APIView):
         if validator.is_missing([name]):
             return MissingInformation()
         try:
+            radius_miles, _ = coverage_radius_miles_from_request(
+                request.data
+            )
             row = create_served_city(
                 name,
                 center_lat=request.data.get('center_lat'),
                 center_lng=request.data.get('center_lng'),
                 aliases=request.data.get('aliases'),
                 sort_order=request.data.get('sort_order'),
-                coverage_radius_km=request.data.get('coverage_radius_km'),
+                coverage_radius_miles=radius_miles,
                 out_of_region_miles=request.data.get('out_of_region_miles'),
             )
             return Success(serialize_city(row))
@@ -1256,7 +1261,9 @@ class AdminCities(APIView):
             return MissingInformation()
         try:
             # Only overwrite radius / miles when the client sent the field.
-            set_radius = 'coverage_radius_km' in request.data
+            radius_miles, set_radius = coverage_radius_miles_from_request(
+                request.data
+            )
             set_miles = 'out_of_region_miles' in request.data
             row = update_served_city(
                 city_id=city_id,
@@ -1264,7 +1271,7 @@ class AdminCities(APIView):
                 center_lat=request.data.get('center_lat'),
                 center_lng=request.data.get('center_lng'),
                 aliases=request.data.get('aliases'),
-                coverage_radius_km=request.data.get('coverage_radius_km'),
+                coverage_radius_miles=radius_miles,
                 set_coverage_radius=set_radius,
                 out_of_region_miles=request.data.get('out_of_region_miles'),
                 set_out_of_region_miles=set_miles,
@@ -1284,8 +1291,10 @@ def suggest_city_places(request):
     Setup-only: owner must click Suggest. Places uses GOOGLE_MAPS_API_KEY;
     OSM Overpass discovers admin wards/cities + place neighborhoods inside
     pin + coverage radius (no per-city seed lists; mirrors on Overpass 502).
-    Query: name (required), optional lat/lng, optional radius_km /
-    coverage_radius_km (default 40). Never call from post_ingest / scraper.
+    Query: name (required), optional lat/lng, optional radius_miles /
+    coverage_radius_miles (default ~25 mi). Legacy radius_km /
+    coverage_radius_km still accepted and converted. Never call from
+    post_ingest / scraper.
     """
     name = request.GET.get('name') or request.GET.get('city')
     if validator.is_missing([name]):
@@ -1293,16 +1302,24 @@ def suggest_city_places(request):
 
     lat = request.GET.get('lat') or request.GET.get('center_lat')
     lng = request.GET.get('lng') or request.GET.get('center_lng')
-    radius_raw = (
+    miles_raw = (
+        request.GET.get('radius_miles')
+        or request.GET.get('coverage_radius_miles')
+    )
+    km_raw = (
         request.GET.get('radius_km')
         or request.GET.get('coverage_radius_km')
     )
     try:
         lat_f = float(lat) if lat not in (None, '') else None
         lng_f = float(lng) if lng not in (None, '') else None
-        radius_m = resolve_coverage_radius_m(
-            None if radius_raw in (None, '') else radius_raw
-        )
+        if miles_raw not in (None, ''):
+            radius_m = resolve_coverage_radius_m(miles_raw)
+        elif km_raw not in (None, ''):
+            # Legacy km query → miles → meters (LAF-149).
+            radius_m = resolve_coverage_radius_m(km_to_miles(km_raw))
+        else:
+            radius_m = resolve_coverage_radius_m(None)
     except (TypeError, ValueError):
         return InvalidParameters()
 
@@ -1349,7 +1366,7 @@ def suggest_city_places(request):
         'name': name.strip(),
         # FE Accept UI still reads places_suggestions (merged Places + OSM).
         'places_suggestions': suggestions,
-        'coverage_radius_km': radius_km_from_m(radius_m),
+        'coverage_radius_miles': radius_miles_from_m(radius_m),
         'suggestion_sources': {
             'places': len(places),
             'osm': len(osm),

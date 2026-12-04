@@ -429,7 +429,7 @@ export type ServedCityPayload = {
   slug?: string;
   center_lat?: number | null;
   center_lng?: number | null;
-  coverage_radius_km?: number | null;
+  coverage_radius_miles?: number | null;
   out_of_region_miles?: number | null;
   aliases?: string[];
   sort_order?: number | null;
@@ -448,7 +448,7 @@ export function createAdminCity(data: {
   name: string;
   center_lat?: number | null;
   center_lng?: number | null;
-  coverage_radius_km?: number | null;
+  coverage_radius_miles?: number | null;
   out_of_region_miles?: number | null;
   aliases?: string[] | string;
 }) {
@@ -462,7 +462,7 @@ export function updateAdminCity(data: {
   name?: string;
   center_lat?: number | null;
   center_lng?: number | null;
-  coverage_radius_km?: number | null;
+  coverage_radius_miles?: number | null;
   out_of_region_miles?: number | null;
   aliases?: string[] | string;
 }) {
@@ -473,13 +473,13 @@ export function updateAdminCity(data: {
 
 /**
  * Neighborhood suggestions for New city… (Places + OSM Overpass).
- * Setup-only; owner must click Suggest. Optional radius_km biases both.
+ * Setup-only; owner must click Suggest. Optional radius_miles biases both.
  */
 export function suggestAdminCityPlaces(params: {
   name: string;
   lat?: number | null;
   lng?: number | null;
-  radius_km?: number | null;
+  radius_miles?: number | null;
 }) {
   const query: Record<string, string | number> = { name: params.name };
   if (typeof params.lat === 'number' && !Number.isNaN(params.lat)) {
@@ -489,11 +489,11 @@ export function suggestAdminCityPlaces(params: {
     query.lng = params.lng;
   }
   if (
-    typeof params.radius_km === 'number' &&
-    !Number.isNaN(params.radius_km) &&
-    params.radius_km > 0
+    typeof params.radius_miles === 'number' &&
+    !Number.isNaN(params.radius_miles) &&
+    params.radius_miles > 0
   ) {
-    query.radius_km = params.radius_km;
+    query.radius_miles = params.radius_miles;
   }
   return axiosClient.get('admin/cities/suggest/', {
     headers: getHeader(),

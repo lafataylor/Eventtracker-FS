@@ -110,40 +110,60 @@ class AdminCitiesApiTests(TestCase):
         self.assertIn('Pearl District', res.json()['aliases'])
         self.assertEqual(served_metro_for('Alberta'), 'Portland')
 
-    def test_coverage_radius_km_create_and_update(self):
+    def test_coverage_radius_miles_create_and_update(self):
         res = self.client.post(
             '/v1/admin/cities/',
             data={
                 'name': 'Tokyo',
                 'center_lat': 35.68,
                 'center_lng': 139.76,
-                'coverage_radius_km': 50,
+                'coverage_radius_miles': 50,
                 'aliases': ['Shibuya'],
             },
             content_type='application/json',
             **self._auth(),
         )
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.json()['coverage_radius_km'], 50.0)
+        self.assertEqual(res.json()['coverage_radius_miles'], 50.0)
         city_id = res.json()['id']
 
         listed = self.client.get('/v1/admin/cities/', **self._auth())
         tokyo = next(r for r in listed.json() if r['name'] == 'Tokyo')
-        self.assertEqual(tokyo['coverage_radius_km'], 50.0)
+        self.assertEqual(tokyo['coverage_radius_miles'], 50.0)
 
         put = self.client.put(
             '/v1/admin/cities/',
             data={
                 'id': city_id,
-                'coverage_radius_km': 60,
+                'coverage_radius_miles': 60,
                 'aliases': ['Shibuya', 'Harajuku'],
             },
             content_type='application/json',
             **self._auth(),
         )
         self.assertEqual(put.status_code, 200)
-        self.assertEqual(put.json()['coverage_radius_km'], 60.0)
+        self.assertEqual(put.json()['coverage_radius_miles'], 60.0)
         self.assertIn('Harajuku', put.json()['aliases'])
+
+    def test_coverage_radius_legacy_km_converted_on_create(self):
+        # Older clients may still POST coverage_radius_km; store miles.
+        res = self.client.post(
+            '/v1/admin/cities/',
+            data={
+                'name': 'Kyoto',
+                'center_lat': 35.01,
+                'center_lng': 135.77,
+                'coverage_radius_km': 32.18688,  # exactly 20 miles
+                'aliases': ['Gion'],
+            },
+            content_type='application/json',
+            **self._auth(),
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertAlmostEqual(
+            res.json()['coverage_radius_miles'], 20.0, places=5
+        )
+        self.assertNotIn('coverage_radius_km', res.json())
 
     def test_out_of_region_miles_default_and_update(self):
         # Phase 4: per-city display threshold; blank create → 20; public API

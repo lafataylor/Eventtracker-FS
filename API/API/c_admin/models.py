@@ -101,9 +101,10 @@ class ServedCity(models.Model):
     # JSON array of neighborhood / nickname strings. Null/empty → city name
     # alone (still enough for OTHER+city to keep events).
     aliases_json = models.TextField(null=True, blank=True)
-    # Setup-only Places/OSM suggestion bias (km). Null → Places default 40 km.
-    # Not used for keep/drop or out-of-region (Phase 3, 2026-12-04).
-    coverage_radius_km = models.FloatField(null=True, blank=True)
+    # Setup-only Places/OSM suggestion bias (miles). Null → ~25 mi default
+    # (~40 km historical). Not used for keep/drop or out-of-region
+    # (Phase 3 + LAF-149 miles, 2026-12-04).
+    coverage_radius_miles = models.FloatField(null=True, blank=True)
     # Display/sort only: venue farther than this many miles from the downtown
     # pin sorts/cues as out-of-region. Null → 20 (Phase 4, 2026-12-04).
     # Never deletes listings.

@@ -28,7 +28,7 @@ export type NewCityResult = {
   name: string;
   center_lat?: number | null;
   center_lng?: number | null;
-  coverage_radius_km?: number | null;
+  coverage_radius_miles?: number | null;
   out_of_region_miles?: number | null;
   aliases: string[];
 };
@@ -39,7 +39,7 @@ export type EditableCity = {
   name: string;
   center_lat?: number | null;
   center_lng?: number | null;
-  coverage_radius_km?: number | null;
+  coverage_radius_miles?: number | null;
   out_of_region_miles?: number | null;
   aliases?: string[];
 };
@@ -74,7 +74,7 @@ const NewCityDialog = ({
   const [aliasesText, setAliasesText] = useState('');
   const [lat, setLat] = useState('');
   const [lng, setLng] = useState('');
-  const [radiusKm, setRadiusKm] = useState('');
+  const [radiusMiles, setRadiusMiles] = useState('');
   const [outOfRegionMiles, setOutOfRegionMiles] = useState(
     DEFAULT_OUT_OF_REGION_MILES
   );
@@ -104,9 +104,9 @@ const NewCityDialog = ({
           ? String(initialCity.center_lng)
           : ''
       );
-      setRadiusKm(
-        typeof initialCity.coverage_radius_km === 'number'
-          ? String(initialCity.coverage_radius_km)
+      setRadiusMiles(
+        typeof initialCity.coverage_radius_miles === 'number'
+          ? String(initialCity.coverage_radius_miles)
           : ''
       );
       setOutOfRegionMiles(
@@ -125,7 +125,7 @@ const NewCityDialog = ({
       setAliasesText('');
       setLat('');
       setLng('');
-      setRadiusKm('');
+      setRadiusMiles('');
       setOutOfRegionMiles(DEFAULT_OUT_OF_REGION_MILES);
       setGeocodeStatus(null);
     }
@@ -140,9 +140,9 @@ const NewCityDialog = ({
 
   if (!open) return null;
 
-  const parsedRadiusKm = (): number | null => {
-    if (!radiusKm.trim()) return null;
-    const n = Number(radiusKm);
+  const parsedRadiusMiles = (): number | null => {
+    if (!radiusMiles.trim()) return null;
+    const n = Number(radiusMiles);
     return Number.isNaN(n) ? null : n;
   };
 
@@ -160,14 +160,14 @@ const NewCityDialog = ({
         coords?.lat ?? (lat.trim() ? Number(lat) : null);
       const lngNum =
         coords?.lng ?? (lng.trim() ? Number(lng) : null);
-      const radius = parsedRadiusKm();
+      const radius = parsedRadiusMiles();
       const res = await suggestAdminCityPlaces({
         name: trimmed,
         lat:
           typeof latNum === 'number' && !Number.isNaN(latNum) ? latNum : null,
         lng:
           typeof lngNum === 'number' && !Number.isNaN(lngNum) ? lngNum : null,
-        radius_km: radius != null && radius > 0 ? radius : null,
+        radius_miles: radius != null && radius > 0 ? radius : null,
       });
       const data = res.data || {};
       const rows = Array.isArray(data.places_suggestions)
@@ -257,7 +257,9 @@ const NewCityDialog = ({
     const aliases = parseAliasLines(aliasesText);
     const center_lat = lat.trim() ? Number(lat) : null;
     const center_lng = lng.trim() ? Number(lng) : null;
-    const coverage_radius_km = radiusKm.trim() ? Number(radiusKm) : null;
+    const coverage_radius_miles = radiusMiles.trim()
+      ? Number(radiusMiles)
+      : null;
     const milesRaw = outOfRegionMiles.trim();
     const out_of_region_miles = milesRaw ? Number(milesRaw) : 20;
     if (
@@ -268,8 +270,11 @@ const NewCityDialog = ({
       setSaving(false);
       return;
     }
-    if (radiusKm.trim() && Number.isNaN(coverage_radius_km as number)) {
-      setError('Coverage radius must be a number (kilometers).');
+    if (
+      radiusMiles.trim() &&
+      Number.isNaN(coverage_radius_miles as number)
+    ) {
+      setError('Coverage radius must be a number (miles).');
       setSaving(false);
       return;
     }
@@ -285,7 +290,7 @@ const NewCityDialog = ({
           name: trimmed,
           center_lat,
           center_lng,
-          coverage_radius_km,
+          coverage_radius_miles,
           out_of_region_miles,
           aliases,
         });
@@ -295,8 +300,8 @@ const NewCityDialog = ({
           name: data.name || trimmed,
           center_lat: data.center_lat ?? center_lat,
           center_lng: data.center_lng ?? center_lng,
-          coverage_radius_km:
-            data.coverage_radius_km ?? coverage_radius_km,
+          coverage_radius_miles:
+            data.coverage_radius_miles ?? coverage_radius_miles,
           out_of_region_miles:
             data.out_of_region_miles ?? out_of_region_miles,
           aliases: Array.isArray(data.aliases) ? data.aliases : aliases,
@@ -308,7 +313,7 @@ const NewCityDialog = ({
           name: trimmed,
           center_lat,
           center_lng,
-          coverage_radius_km,
+          coverage_radius_miles,
           out_of_region_miles,
           aliases,
         });
@@ -318,8 +323,8 @@ const NewCityDialog = ({
           name: data.name || trimmed,
           center_lat: data.center_lat ?? center_lat,
           center_lng: data.center_lng ?? center_lng,
-          coverage_radius_km:
-            data.coverage_radius_km ?? coverage_radius_km,
+          coverage_radius_miles:
+            data.coverage_radius_miles ?? coverage_radius_miles,
           out_of_region_miles:
             data.out_of_region_miles ?? out_of_region_miles,
           aliases: Array.isArray(data.aliases) ? data.aliases : aliases,
@@ -419,20 +424,20 @@ const NewCityDialog = ({
               )}
 
               <label className="block text-sm text-stone-gray mt-4 mb-1.5">
-                Coverage radius (km)
+                Coverage radius (miles)
               </label>
               <input
                 type="text"
                 inputMode="decimal"
-                value={radiusKm}
-                placeholder="40 (default)"
-                aria-label="Coverage radius in kilometers"
+                value={radiusMiles}
+                placeholder="25 (default)"
+                aria-label="Coverage radius in miles"
                 className="w-full rounded-xl bg-midnight border border-stone-gray/40 px-3.5 py-2.5 text-off-white text-sm outline-none focus:border-beaming-orange"
-                onChange={(e) => setRadiusKm(e.target.value)}
+                onChange={(e) => setRadiusMiles(e.target.value)}
               />
               <p className="text-xs text-stone-gray mt-1.5">
                 Biases Suggest (Places + OSM) around the pin. Not used to
-                keep or drop events. Leave blank for ~40 km.
+                keep or drop events. Leave blank for ~25 miles.
               </p>
 
               <label className="block text-sm text-stone-gray mt-4 mb-1.5">
