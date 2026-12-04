@@ -4,13 +4,14 @@ Uses the same GOOGLE_MAPS_API_KEY as /admin/geocode/. Text Search + Autocomplete
 (New) only — no Places JS. Inject `session`/`api_key` in tests so nothing hits
 Google. Never log the API key.
 
-Yield notes (2026-12-04, LAF-141 follow-up): Autocomplete (New) returns at most
-five predictions per call, and a single "neighborhoods in …" Text Search page
-often lands ~5–20 useful names after type filtering. To get dozens of aliases
-when Google has them we (1) run several area-worded Text Search queries,
-(2) page Text Search via nextPageToken (field mask must request it; max ~60
-per query), (3) fire several Autocomplete inputs with includedPrimaryTypes
-`(regions)`, and (4) keep a looser area-oriented type filter.
+Yield notes (2026-12-04): Autocomplete (New) returns at most five predictions
+per call; sparse Text Search is common for large metros (Tokyo live Suggest
+once returned ~6 chips). We (1) run several area-worded Text Search queries
+including wards/suburbs, (2) page Text Search via nextPageToken (field mask
+must request it; max ~60 per query), (3) Autocomplete with both `(regions)`
+and neighborhood/sublocality types, (4) letter-prefix Autocomplete biased to
+the pin for dense coverage, and (5) keep a looser area-oriented type filter.
+OSM Overpass (gazetteer_suggest) fills admin wards/cities when Places is thin.
 """
 from __future__ import annotations
 
@@ -76,10 +77,13 @@ _PAGE_SIZE = 20
 _MAX_TEXT_PAGES = 3
 
 # Several wordings: one query often returns overlapping / sparse sets.
+# Include ward/suburb phrasings — Tokyo-scale metros rarely fill "boroughs".
 _TEXT_QUERY_TEMPLATES = (
     'neighborhoods in %s',
     'districts in %s',
     'boroughs in %s',
+    'wards in %s',
+    'suburbs of %s',
     'areas in %s',
 )
 
@@ -88,9 +92,24 @@ _AUTOCOMPLETE_INPUT_TEMPLATES = (
     '%s',
     'neighborhoods in %s',
     'districts in %s',
+    'wards in %s',
     'boroughs in %s',
     '%s area',
 )
+
+# Concrete Table A/B types (max five). Prefer neighborhoods over (regions),
+# which for large metros mostly returns nearby cities (Akiruno, Kiyose, …).
+_AUTOCOMPLETE_AREA_TYPES = (
+    'neighborhood',
+    'sublocality',
+    'sublocality_level_1',
+    'locality',
+    'administrative_area_level_3',
+)
+
+# Letter-prefix Autocomplete: 5 hits × 26 letters fills neighborhood gaps when
+# Text Search is sparse (Tokyo live Suggest returned ~6 before this).
+_AUTOCOMPLETE_PREFIX_CHARS = tuple('abcdefghijklmnopqrstuvwxyz')
 
 
 def _normalize_label(value):
@@ -307,13 +326,25 @@ def suggest_neighborhood_aliases(
                 for label in _names_from_text_search(text_payload, city_key):
                     _add_suggestion(collected, seen, label, city_key)
 
-        # Autocomplete fills named sublocalities Text Search misses; (regions)
-        # is broader than listing a few Table B types, and multiple inputs
-        # dodge the hard five-suggestion cap.
+        # Autocomplete fills named sublocalities Text Search misses.
+        # 1) Phrased inputs with (regions) — still catches nearby municipalities.
+        # 2) Same phrased inputs with neighborhood/sublocality types.
+        # 3) Letter-prefix + area types — high yield for dense metros.
+        auto_rounds = []
         for template in _AUTOCOMPLETE_INPUT_TEMPLATES:
+            auto_rounds.append(
+                (template % name, list(_AUTOCOMPLETE_REGION_TYPES))
+            )
+            auto_rounds.append(
+                (template % name, list(_AUTOCOMPLETE_AREA_TYPES))
+            )
+        for ch in _AUTOCOMPLETE_PREFIX_CHARS:
+            auto_rounds.append((ch, list(_AUTOCOMPLETE_AREA_TYPES)))
+
+        for input_text, primary_types in auto_rounds:
             auto_body = {
-                'input': template % name,
-                'includedPrimaryTypes': list(_AUTOCOMPLETE_REGION_TYPES),
+                'input': input_text,
+                'includedPrimaryTypes': primary_types,
             }
             if bias:
                 auto_body['locationBias'] = bias

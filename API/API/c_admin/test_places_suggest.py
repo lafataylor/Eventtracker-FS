@@ -8,7 +8,10 @@ from django.test import TestCase
 from c_admin.places_suggest import (
     PLACES_AUTOCOMPLETE_URL,
     PLACES_TEXT_SEARCH_URL,
+    _AUTOCOMPLETE_AREA_TYPES,
     _AUTOCOMPLETE_INPUT_TEMPLATES,
+    _AUTOCOMPLETE_PREFIX_CHARS,
+    _AUTOCOMPLETE_REGION_TYPES,
     _TEXT_QUERY_TEMPLATES,
     suggest_neighborhood_aliases,
 )
@@ -121,10 +124,19 @@ class PlacesSuggestUnitTests(TestCase):
             [c['textQuery'] for c in text_calls],
             [t % 'Bogotá' for t in _TEXT_QUERY_TEMPLATES],
         )
-        self.assertEqual(len(auto_calls), len(_AUTOCOMPLETE_INPUT_TEMPLATES))
+        # Phrased inputs × (regions + area types) + letter-prefix area types.
+        expected_auto = (
+            len(_AUTOCOMPLETE_INPUT_TEMPLATES) * 2
+            + len(_AUTOCOMPLETE_PREFIX_CHARS)
+        )
+        self.assertEqual(len(auto_calls), expected_auto)
         self.assertEqual(
             auto_calls[0]['includedPrimaryTypes'],
-            ['(regions)'],
+            list(_AUTOCOMPLETE_REGION_TYPES),
+        )
+        self.assertEqual(
+            auto_calls[1]['includedPrimaryTypes'],
+            list(_AUTOCOMPLETE_AREA_TYPES),
         )
         # Coverage radius replaces the hard 40 km Places bias.
         self.assertEqual(
@@ -265,7 +277,7 @@ class PlacesSuggestUnitTests(TestCase):
             api_key='test-key-not-real',
             session=session,
         )
-        # 4 text queries × 60 + 5 autocomplete inputs × 5 = 265 unique labels.
+        # Multi-query text paging + phrased/prefix autocomplete → hundreds.
         self.assertGreaterEqual(len(names), 200)
         self.assertEqual(len(names), len(set(n.casefold() for n in names)))
 

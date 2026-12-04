@@ -1,16 +1,27 @@
-"""Free gazetteer alias suggestions for New city… setup (Phase 3, 2026-12-04).
+"""Free gazetteer alias suggestions for New city… setup (Phase 3+, 2026-12-04).
 
-Overpass (OSM) place nodes/ways/relations inside the city's pin + coverage
-radius. Setup-only — call from /admin/cities/suggest/ when the owner clicks
-Suggest. Never import from post_ingest or the scraper.
+Overpass (OSM) discovers administrative divisions and place names inside the
+city's pin + coverage radius — no per-city hardcoded lists. Setup-only: call
+from /admin/cities/suggest/ when the owner clicks Suggest. Never import from
+post_ingest or the scraper.
 
-Rate limits (owner must click Suggest; do not poll):
-- Overpass public instances: be polite; one query per Suggest click.
-- No API key required. Inject `session` in tests so nothing hits the network.
+Discovery (generalizes across metros):
+- Administrative boundaries (admin_level 6–10) → wards, boroughs, cities, towns
+- place=* nodes → neighbourhoods / suburbs / quarters / cities
+- Name tags (name:en, name, alt_name, …) plus suffix variants (X / X-ku / X City,
+  区 / 市 stems) so flyer spelling variants show up without per-metro seeds
+
+Reliability (2026-12-04): public overpass-api.de often 502s at capacity; try
+mirrors with short retries. Prefer node+relation queries (skip heavy ways).
+
+Rate limits: owner must click Suggest; do not poll. Inject `session` /
+`overpass_urls` in tests so nothing hits the network.
 """
 from __future__ import annotations
 
 import logging
+import re
+import time
 
 import requests
 
@@ -23,56 +34,243 @@ from .places_suggest import (
 
 logger = logging.getLogger('django')
 
+# Primary + mirrors. First entry is the usual public instance; others cover
+# capacity/timeouts (Tokyo-scale Suggest was OSM 0 when only .de returned 502).
 OVERPASS_URL = 'https://overpass-api.de/api/interpreter'
-
-# place=* values that behave like flyer neighborhoods / districts.
-_PLACE_REGEX = (
-    'neighbourhood|suburb|quarter|borough|district|city_block|'
-    'town|village|hamlet|municipality'
+OVERPASS_URLS = (
+    OVERPASS_URL,
+    'https://overpass.kumi.systems/api/interpreter',
+    'https://overpass.openstreetmap.fr/api/interpreter',
 )
 
-# Cap so Tokyo-scale dumps do not flood the Accept UI.
-_MAX_OSM_LABELS = 200
+# place=* values that behave like flyer neighborhoods / districts / cities.
+_PLACE_REGEX = (
+    'neighbourhood|suburb|quarter|borough|district|city_block|'
+    'city|town|village|hamlet|municipality'
+)
+
+# Cap so Tokyo-scale dumps do not flood the Accept UI (variants inflate count).
+_MAX_OSM_LABELS = 400
 
 _USER_AGENT = 'LafasList-CitySetup/1.0 (setup-only; owner-gated Suggest)'
 
+# Tiny / block-level names — keep wards and neighborhoods, drop chome noise
+# (ASCII "6-chome", fullwidth digits, or kanji 六丁目 / bare 丁目).
+_CHOME_RE = re.compile(
+    r'('
+    r'\d+\s*-?\s*ch[oō]me|'
+    r'[0-9０-９一二三四五六七八九十百]+\s*-?\s*ch[oō]me|'
+    r'丁目'
+    r')',
+    re.IGNORECASE,
+)
+
+# Strip these to derive a bare stem for variant expansion.
+_STEM_SUFFIX_RE = re.compile(
+    r'(?:'
+    r'\s+city|\s+ward|\s+borough|\s+district|\s+ku|'
+    r'-ku|-shi|'
+    r'区|市|郡|町|村'
+    r')$',
+    re.IGNORECASE,
+)
+
+_NAME_TAG_KEYS = (
+    'name:en',
+    'name',
+    'alt_name:en',
+    'alt_name',
+    'official_name:en',
+    'official_name',
+    'short_name:en',
+    'short_name',
+)
+
 
 def _overpass_ql(lat, lng, radius_m):
+    """Admin boundaries + place nodes inside radius (no ways — lighter/faster)."""
     r = max(1, int(round(float(radius_m))))
     return (
-        '[out:json][timeout:25];\n'
+        '[out:json][timeout:60];\n'
         '(\n'
+        # Wards / cities / boroughs / districts as admin polygons.
+        f'  relation["boundary"="administrative"]'
+        f'["admin_level"~"^[6-9]$"](around:{r},{lat},{lng});\n'
+        # Neighborhoods and municipalities as place nodes.
         f'  node["place"~"{_PLACE_REGEX}"](around:{r},{lat},{lng});\n'
-        f'  way["place"~"{_PLACE_REGEX}"](around:{r},{lat},{lng});\n'
-        f'  relation["place"~"{_PLACE_REGEX}"](around:{r},{lat},{lng});\n'
         ');\n'
         'out tags center;\n'
     )
 
 
-def _name_from_tags(tags):
+def _is_chome_noise(label):
+    return bool(_CHOME_RE.search(label or ''))
+
+
+def _stem_from_label(label):
+    """Bare place stem: 'Shibuya-ku' / 'Shibuya City' / '渋谷区' → stem."""
+    text = _normalize_label(label)
+    if not text:
+        return ''
+    prev = None
+    while prev != text:
+        prev = text
+        text = _STEM_SUFFIX_RE.sub('', text).strip(' -')
+    return text
+
+
+def _looks_ward_like(tags, label):
+    """Heuristic ward/ku/borough — not Tokyo-specific."""
     tags = tags or {}
-    for key in ('name:en', 'name', 'alt_name', 'official_name'):
+    place = (tags.get('place') or '').lower()
+    if place in ('suburb', 'borough', 'quarter'):
+        return True
+    name = _normalize_label(label)
+    name_ja = _normalize_label(tags.get('name') or '')
+    if name.endswith('-ku') or name.lower().endswith(' ward'):
+        return True
+    if name_ja.endswith('区') or name.endswith('区'):
+        return True
+    # Japan special wards often admin_level=7 with place=city; 区 in any name tag.
+    for key in _NAME_TAG_KEYS:
+        val = _normalize_label(tags.get(key) or '')
+        if val.endswith('区') or val.lower().endswith('-ku'):
+            return True
+    return False
+
+
+def _looks_city_like(tags, label):
+    tags = tags or {}
+    place = (tags.get('place') or '').lower()
+    if place in ('city', 'town', 'municipality'):
+        return True
+    name = _normalize_label(label)
+    if name.lower().endswith(' city') or name.lower().endswith('-shi'):
+        return True
+    if name.endswith('市'):
+        return True
+    for key in _NAME_TAG_KEYS:
+        val = _normalize_label(tags.get(key) or '')
+        if val.endswith('市') or val.lower().endswith(' city'):
+            return True
+    return False
+
+
+def _variant_labels(tags, primary_labels):
+    """Expand admin/place names into flyer spelling variants (general).
+
+    Wards/ku-like → stem, stem-ku, stem City (and JA 区 forms already in tags).
+    City/shi-like → stem, stem City.
+    Bare colliding stems (Chuo, Kita, …) stay; owner reviews before Accept.
+    """
+    out = []
+    seen = set()
+    tags = tags or {}
+
+    def add(label):
+        name = _normalize_label(label)
+        if not name or _is_chome_noise(name):
+            return
+        key = _label_key(name)
+        if key in seen:
+            return
+        seen.add(key)
+        out.append(name)
+
+    for label in primary_labels:
+        add(label)
+
+    # Prefer an English-ish stem when present for -ku / City variants.
+    en = _normalize_label(tags.get('name:en') or tags.get('alt_name:en') or '')
+    stem_source = en or (primary_labels[0] if primary_labels else '')
+    stem = _stem_from_label(stem_source)
+    if not stem or _is_chome_noise(stem):
+        return out
+
+    # ASCII stem only for -ku / City — avoid '渋谷-ku'.
+    ascii_stem = bool(re.fullmatch(r"[A-Za-z][A-Za-z .'-]*", stem))
+
+    ward_like = any(_looks_ward_like(tags, lab) for lab in primary_labels) or (
+        _looks_ward_like(tags, stem_source)
+    )
+    city_like = any(_looks_city_like(tags, lab) for lab in primary_labels) or (
+        _looks_city_like(tags, stem_source)
+    )
+
+    if ascii_stem and ward_like:
+        add(stem)
+        add('%s-ku' % stem)
+        add('%s City' % stem)
+    elif ascii_stem and city_like:
+        add(stem)
+        add('%s City' % stem)
+    elif ascii_stem and tags.get('boundary') == 'administrative':
+        # Unknown admin division: still offer bare + City (safe for flyers).
+        add(stem)
+        add('%s City' % stem)
+
+    return out
+
+
+def _primary_names_from_tags(tags):
+    tags = tags or {}
+    names = []
+    seen = set()
+    for key in _NAME_TAG_KEYS:
         value = tags.get(key)
-        if value:
-            # Prefer the first alt_name segment when semicolon-separated.
-            return str(value).split(';', 1)[0].strip()
-    return ''
+        if not value:
+            continue
+        # Prefer the first segment when semicolon-separated.
+        for part in str(value).split(';'):
+            label = _normalize_label(part.split(',', 1)[0])
+            if not label or _is_chome_noise(label):
+                continue
+            key_l = _label_key(label)
+            if key_l in seen:
+                continue
+            seen.add(key_l)
+            names.append(label)
+    return names
 
 
 def _names_from_overpass(payload, city_key):
     out = []
     seen = set()
     for element in (payload or {}).get('elements') or []:
-        label = _name_from_tags(element.get('tags') or {})
-        if not label:
+        tags = element.get('tags') or {}
+        primaries = _primary_names_from_tags(tags)
+        if not primaries:
             continue
-        # Drop multi-part "Ward, City" leftovers; keep the short name.
-        short = label.split(',')[0].strip()
-        _add_suggestion(out, seen, short, city_key)
-        if len(out) >= _MAX_OSM_LABELS:
-            break
+        for label in _variant_labels(tags, primaries):
+            _add_suggestion(out, seen, label, city_key)
+            if len(out) >= _MAX_OSM_LABELS:
+                return out
     return out
+
+
+def _post_overpass(session, url, body, timeout=45):
+    response = session.post(
+        url,
+        data=body,
+        headers={'User-Agent': _USER_AGENT},
+        timeout=timeout,
+    )
+    if response.status_code >= 400:
+        logger.warning(
+            'Overpass HTTP %s at %s: %s',
+            response.status_code,
+            url,
+            (response.text or '')[:300],
+        )
+        response.raise_for_status()
+    # Some mirrors return 200 HTML error pages — treat as failure.
+    content_type = (response.headers.get('Content-Type') or '').lower()
+    text_head = (response.text or '')[:40].lstrip().lower()
+    if 'json' not in content_type and not text_head.startswith('{'):
+        raise requests.RequestException(
+            'Overpass non-JSON response from %s' % url
+        )
+    return response.json()
 
 
 def suggest_osm_aliases(
@@ -83,11 +281,13 @@ def suggest_osm_aliases(
     radius_m=None,
     session=None,
     overpass_url=None,
+    overpass_urls=None,
 ):
-    """Return OSM place names inside pin + radius.
+    """Return OSM admin + place names inside pin + radius (with variants).
 
-    Empty list when lat/lng missing (cannot filter by radius) or Overpass
-    returns nothing. Raises on transport/HTTP errors so the view can decide.
+    Empty list when lat/lng missing (cannot filter by radius). Tries Overpass
+    mirrors on transport/HTTP failure. Raises only if every candidate fails,
+    so the view can decide; partial success returns names.
     """
     name = _normalize_label(city_name)
     if not name:
@@ -113,25 +313,34 @@ def suggest_osm_aliases(
     city_key = _label_key(name)
     own_session = session is None
     session = session or requests.Session()
-    url = overpass_url or OVERPASS_URL
     body = {'data': _overpass_ql(lat_f, lng_f, radius_m)}
 
+    if overpass_url:
+        urls = [overpass_url]
+    elif overpass_urls:
+        urls = list(overpass_urls)
+    else:
+        urls = list(OVERPASS_URLS)
+
+    last_error = None
     try:
-        response = session.post(
-            url,
-            data=body,
-            headers={'User-Agent': _USER_AGENT},
-            timeout=30,
-        )
-        if response.status_code >= 400:
-            logger.warning(
-                'Overpass HTTP %s: %s',
-                response.status_code,
-                (response.text or '')[:300],
-            )
-            response.raise_for_status()
-        payload = response.json()
-        return _names_from_overpass(payload, city_key)
+        for index, url in enumerate(urls):
+            try:
+                payload = _post_overpass(session, url, body)
+                return _names_from_overpass(payload, city_key)
+            except (requests.RequestException, ValueError, TypeError) as exc:
+                last_error = exc
+                logger.warning(
+                    'Overpass suggest failed at %s (%s); trying next mirror',
+                    url,
+                    exc,
+                )
+                # Brief pause before next mirror — polite + avoids stampede.
+                if index + 1 < len(urls):
+                    time.sleep(0.35)
+        if last_error is not None:
+            raise last_error
+        return []
     finally:
         if own_session:
             session.close()

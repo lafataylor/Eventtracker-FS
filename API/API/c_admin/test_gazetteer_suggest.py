@@ -1,4 +1,4 @@
-"""OSM Overpass gazetteer suggestions — mocked HTTP (Phase 3)."""
+"""OSM Overpass gazetteer suggestions — mocked HTTP (Phase 3+)."""
 from unittest.mock import MagicMock, patch
 
 import jwt
@@ -16,7 +16,9 @@ from c_auth.models import User
 def _ok_response(payload):
     response = MagicMock()
     response.status_code = 200
+    response.headers = {'Content-Type': 'application/json'}
     response.json.return_value = payload
+    response.text = '{}'
     response.raise_for_status = MagicMock()
     return response
 
@@ -49,10 +51,13 @@ class GazetteerUnitTests(TestCase):
                     },
                 },
                 {
-                    'type': 'way',
+                    'type': 'relation',
                     'tags': {
+                        'boundary': 'administrative',
+                        'admin_level': '7',
                         'place': 'suburb',
-                        'name': 'Shimokitazawa',
+                        'name:en': 'Shimokitazawa',
+                        'name': '下北沢',
                     },
                 },
             ]
@@ -63,12 +68,23 @@ class GazetteerUnitTests(TestCase):
             lng=139.76,
             radius_m=50000,
             session=session,
+            overpass_urls=[OVERPASS_URL],
         )
-        self.assertEqual(names, ['Shibuya', 'Harajuku', 'Shimokitazawa'])
+        # City name itself dropped; both EN + JA kept; ward-like variants.
+        self.assertIn('Shibuya', names)
+        self.assertIn('Shibuya-ku', names)
+        self.assertIn('Shibuya City', names)
+        self.assertIn('Harajuku', names)
+        self.assertIn('Shimokitazawa', names)
+        self.assertIn('下北沢', names)
+        self.assertNotIn('Tokyo', names)
         session.post.assert_called_once()
         kwargs = session.post.call_args.kwargs
         self.assertEqual(session.post.call_args.args[0], OVERPASS_URL)
-        self.assertIn('around:50000,35.68,139.76', kwargs['data']['data'])
+        ql = kwargs['data']['data']
+        self.assertIn('around:50000,35.68,139.76', ql)
+        self.assertIn('boundary', ql)
+        self.assertIn('admin_level', ql)
         self.assertIn('User-Agent', kwargs['headers'])
 
     def test_missing_pin_returns_empty_without_http(self):
@@ -179,3 +195,5 @@ class SetupOnlyGuardTests(TestCase):
             )
             self.assertNotIn('OVERPASS', src.upper())
             self.assertNotIn('overpass-api', src.lower())
+            # No per-city seed modules on the ingest path either.
+            self.assertNotIn('metro_seed', imported, name)
