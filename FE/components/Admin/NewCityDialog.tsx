@@ -28,6 +28,7 @@ export type NewCityResult = {
   name: string;
   center_lat?: number | null;
   center_lng?: number | null;
+  coverage_radius_km?: number | null;
   aliases: string[];
 };
 
@@ -37,6 +38,7 @@ export type EditableCity = {
   name: string;
   center_lat?: number | null;
   center_lng?: number | null;
+  coverage_radius_km?: number | null;
   aliases?: string[];
 };
 
@@ -51,9 +53,9 @@ type NewCityDialogProps = {
 };
 
 /**
- * New city… / Edit aliases… : name, geocode pin, editable neighborhood aliases.
- * Places (New) suggestions come from /admin/cities/suggest/ (server Maps key).
- * Phase 2: Accept all / Accept selected / clear for suggestion chips.
+ * New city… / Edit aliases… : name, geocode pin, coverage radius, aliases.
+ * Suggest merges Places (New) + OSM Overpass inside pin + radius (setup only).
+ * Phase 2 Accept UI; Phase 3 radius + free gazetteer fill.
  */
 const NewCityDialog = ({
   open,
@@ -67,6 +69,7 @@ const NewCityDialog = ({
   const [aliasesText, setAliasesText] = useState('');
   const [lat, setLat] = useState('');
   const [lng, setLng] = useState('');
+  const [radiusKm, setRadiusKm] = useState('');
   const [geocodeStatus, setGeocodeStatus] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [selectedSuggestionKeys, setSelectedSuggestionKeys] = useState<
@@ -93,6 +96,11 @@ const NewCityDialog = ({
           ? String(initialCity.center_lng)
           : ''
       );
+      setRadiusKm(
+        typeof initialCity.coverage_radius_km === 'number'
+          ? String(initialCity.coverage_radius_km)
+          : ''
+      );
       setGeocodeStatus(
         typeof initialCity.center_lat === 'number' &&
           typeof initialCity.center_lng === 'number'
@@ -104,6 +112,7 @@ const NewCityDialog = ({
       setAliasesText('');
       setLat('');
       setLng('');
+      setRadiusKm('');
       setGeocodeStatus(null);
     }
     setSuggestions([]);
@@ -116,6 +125,12 @@ const NewCityDialog = ({
   }, [open, initialCity]);
 
   if (!open) return null;
+
+  const parsedRadiusKm = (): number | null => {
+    if (!radiusKm.trim()) return null;
+    const n = Number(radiusKm);
+    return Number.isNaN(n) ? null : n;
+  };
 
   const runSuggest = async (
     cityName: string,
@@ -131,12 +146,14 @@ const NewCityDialog = ({
         coords?.lat ?? (lat.trim() ? Number(lat) : null);
       const lngNum =
         coords?.lng ?? (lng.trim() ? Number(lng) : null);
+      const radius = parsedRadiusKm();
       const res = await suggestAdminCityPlaces({
         name: trimmed,
         lat:
           typeof latNum === 'number' && !Number.isNaN(latNum) ? latNum : null,
         lng:
           typeof lngNum === 'number' && !Number.isNaN(lngNum) ? lngNum : null,
+        radius_km: radius != null && radius > 0 ? radius : null,
       });
       const data = res.data || {};
       const rows = Array.isArray(data.places_suggestions)
@@ -145,16 +162,24 @@ const NewCityDialog = ({
       const cleaned = rows
         .map((s: unknown) => String(s || '').trim())
         .filter(Boolean);
+      const sources = data.suggestion_sources || {};
+      const placesN =
+        typeof sources.places === 'number' ? sources.places : null;
+      const osmN = typeof sources.osm === 'number' ? sources.osm : null;
+      const sourceHint =
+        placesN != null && osmN != null
+          ? ` (Places ${placesN}, OSM ${osmN})`
+          : '';
       setSuggestions(cleaned);
       setSuggestStatus(
         cleaned.length
-          ? `${cleaned.length} suggestion${cleaned.length === 1 ? '' : 's'} from Google Places — select chips, then Accept.`
+          ? `${cleaned.length} suggestion${cleaned.length === 1 ? '' : 's'}${sourceHint} — select chips, then Accept.`
           : 'No neighborhood suggestions returned — type aliases by hand.'
       );
     } catch {
       setSuggestions([]);
       setSuggestStatus(
-        'Places suggestions unavailable — type aliases by hand.'
+        'Neighborhood suggestions unavailable — type aliases by hand.'
       );
     } finally {
       setSuggesting(false);
@@ -218,11 +243,17 @@ const NewCityDialog = ({
     const aliases = parseAliasLines(aliasesText);
     const center_lat = lat.trim() ? Number(lat) : null;
     const center_lng = lng.trim() ? Number(lng) : null;
+    const coverage_radius_km = radiusKm.trim() ? Number(radiusKm) : null;
     if (
       (lat.trim() && Number.isNaN(center_lat)) ||
       (lng.trim() && Number.isNaN(center_lng))
     ) {
       setError('Latitude and longitude must be numbers.');
+      setSaving(false);
+      return;
+    }
+    if (radiusKm.trim() && Number.isNaN(coverage_radius_km as number)) {
+      setError('Coverage radius must be a number (kilometers).');
       setSaving(false);
       return;
     }
@@ -233,6 +264,7 @@ const NewCityDialog = ({
           name: trimmed,
           center_lat,
           center_lng,
+          coverage_radius_km,
           aliases,
         });
         const data = res.data || {};
@@ -241,6 +273,8 @@ const NewCityDialog = ({
           name: data.name || trimmed,
           center_lat: data.center_lat ?? center_lat,
           center_lng: data.center_lng ?? center_lng,
+          coverage_radius_km:
+            data.coverage_radius_km ?? coverage_radius_km,
           aliases: Array.isArray(data.aliases) ? data.aliases : aliases,
         };
         onUpdated?.(result);
@@ -250,6 +284,7 @@ const NewCityDialog = ({
           name: trimmed,
           center_lat,
           center_lng,
+          coverage_radius_km,
           aliases,
         });
         const data = res.data || {};
@@ -258,6 +293,8 @@ const NewCityDialog = ({
           name: data.name || trimmed,
           center_lat: data.center_lat ?? center_lat,
           center_lng: data.center_lng ?? center_lng,
+          coverage_radius_km:
+            data.coverage_radius_km ?? coverage_radius_km,
           aliases: Array.isArray(data.aliases) ? data.aliases : aliases,
         });
         onClose();
@@ -354,6 +391,23 @@ const NewCityDialog = ({
                 </p>
               )}
 
+              <label className="block text-sm text-stone-gray mt-4 mb-1.5">
+                Coverage radius (km)
+              </label>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={radiusKm}
+                placeholder="40 (default)"
+                aria-label="Coverage radius in kilometers"
+                className="w-full rounded-xl bg-midnight border border-stone-gray/40 px-3.5 py-2.5 text-off-white text-sm outline-none focus:border-beaming-orange"
+                onChange={(e) => setRadiusKm(e.target.value)}
+              />
+              <p className="text-xs text-stone-gray mt-1.5">
+                Biases Suggest (Places + OSM) around the pin. Not used to
+                keep or drop events. Leave blank for ~40 km.
+              </p>
+
               <div className="mt-4 flex items-center justify-between gap-2">
                 <label className="block text-sm text-stone-gray">
                   Neighborhood aliases
@@ -364,7 +418,7 @@ const NewCityDialog = ({
                   onClick={() => void runSuggest(name)}
                   className="text-xs text-beaming-orange disabled:opacity-40"
                 >
-                  {suggesting ? 'Suggesting…' : 'Suggest from Places'}
+                  {suggesting ? 'Suggesting…' : 'Suggest neighborhoods'}
                 </button>
               </div>
               <textarea
@@ -444,9 +498,10 @@ const NewCityDialog = ({
               ) : (
                 <p className="text-xs text-stone-gray mt-1.5">
                   Aliases keep real neighborhood flyers when the AI marks them
-                  OTHER. The city name is always included. Suggestions use
-                  Places (New) on the server key — Accept all or Accept
-                  selected after Suggest.
+                  OTHER. The city name is always included. Suggest merges
+                  Google Places and free OSM places inside the coverage
+                  radius — owner click only (rate-limited); Accept all or
+                  Accept selected after Suggest.
                 </p>
               )}
 

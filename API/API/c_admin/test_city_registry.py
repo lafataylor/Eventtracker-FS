@@ -109,3 +109,38 @@ class AdminCitiesApiTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertIn('Pearl District', res.json()['aliases'])
         self.assertEqual(served_metro_for('Alberta'), 'Portland')
+
+    def test_coverage_radius_km_create_and_update(self):
+        res = self.client.post(
+            '/v1/admin/cities/',
+            data={
+                'name': 'Tokyo',
+                'center_lat': 35.68,
+                'center_lng': 139.76,
+                'coverage_radius_km': 50,
+                'aliases': ['Shibuya'],
+            },
+            content_type='application/json',
+            **self._auth(),
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()['coverage_radius_km'], 50.0)
+        city_id = res.json()['id']
+
+        listed = self.client.get('/v1/admin/cities/', **self._auth())
+        tokyo = next(r for r in listed.json() if r['name'] == 'Tokyo')
+        self.assertEqual(tokyo['coverage_radius_km'], 50.0)
+
+        put = self.client.put(
+            '/v1/admin/cities/',
+            data={
+                'id': city_id,
+                'coverage_radius_km': 60,
+                'aliases': ['Shibuya', 'Harajuku'],
+            },
+            content_type='application/json',
+            **self._auth(),
+        )
+        self.assertEqual(put.status_code, 200)
+        self.assertEqual(put.json()['coverage_radius_km'], 60.0)
+        self.assertIn('Harajuku', put.json()['aliases'])

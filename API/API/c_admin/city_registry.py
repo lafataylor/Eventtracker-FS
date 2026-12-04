@@ -170,6 +170,7 @@ def _builtin_rows():
             'slug': city_slug(name),
             'center_lat': lat,
             'center_lng': lng,
+            'coverage_radius_km': None,
             'aliases': aliases,
             'sort_order': i,
             'is_builtin': True,
@@ -188,6 +189,7 @@ def _row_from_db(obj):
         'slug': city_slug(name),
         'center_lat': obj.center_lat,
         'center_lng': obj.center_lng,
+        'coverage_radius_km': obj.coverage_radius_km,
         'aliases': aliases,
         'sort_order': obj.sort_order,
         'is_builtin': city_slug(name) in {
@@ -221,6 +223,8 @@ def list_served_cities():
                 '', '[]', 'null'
             ):
                 existing['aliases'] = row['aliases']
+            if row.get('coverage_radius_km') is not None:
+                existing['coverage_radius_km'] = row['coverage_radius_km']
             existing['id'] = row['id']
             existing['source'] = 'db-override'
             continue
@@ -278,17 +282,25 @@ def serialize_city(row, places_suggestions=None):
         'slug': row['slug'],
         'center_lat': row.get('center_lat'),
         'center_lng': row.get('center_lng'),
+        'coverage_radius_km': row.get('coverage_radius_km'),
         'aliases': list(row.get('aliases') or []),
         'sort_order': row.get('sort_order'),
         'is_builtin': bool(row.get('is_builtin')),
         # List/create leave this empty; GET /admin/cities/suggest/ fills it
-        # via Places API (New) so we do not bill on every cities list.
+        # via Places + OSM so we do not bill / hit Overpass on every list.
         'places_suggestions': list(places_suggestions or []),
     }
 
 
+def _coerce_coverage_radius_km(value):
+    """Optional float km; blank/None → None. Rejects non-numeric."""
+    if value is None or value == '':
+        return None
+    return float(value)
+
+
 def create_served_city(name, *, center_lat=None, center_lng=None, aliases=None,
-                       sort_order=None):
+                       sort_order=None, coverage_radius_km=None):
     """Create or update a ServedCity row. Returns the merged registry row."""
     from .models import ServedCity
 
@@ -306,6 +318,10 @@ def create_served_city(name, *, center_lat=None, center_lng=None, aliases=None,
         center_lat = float(center_lat)
     if center_lng is not None:
         center_lng = float(center_lng)
+    try:
+        coverage_radius_km = _coerce_coverage_radius_km(coverage_radius_km)
+    except (TypeError, ValueError) as e:
+        raise ValueError('coverage_radius_km must be a number') from e
 
     obj = ServedCity.objects.filter(name__iexact=name).first()
     if obj is None and existing and existing.get('id'):
@@ -330,6 +346,7 @@ def create_served_city(name, *, center_lat=None, center_lng=None, aliases=None,
             center_lat=center_lat,
             center_lng=center_lng,
             aliases_json=aliases_to_json(aliases),
+            coverage_radius_km=coverage_radius_km,
             sort_order=sort_order,
         )
         obj.save()
@@ -341,6 +358,8 @@ def create_served_city(name, *, center_lat=None, center_lng=None, aliases=None,
             obj.center_lng = center_lng
         if aliases is not None:
             obj.aliases_json = aliases_to_json(aliases)
+        if coverage_radius_km is not None:
+            obj.coverage_radius_km = coverage_radius_km
         if sort_order is not None:
             obj.sort_order = sort_order
         obj.save()
@@ -349,7 +368,8 @@ def create_served_city(name, *, center_lat=None, center_lng=None, aliases=None,
 
 
 def update_served_city(city_id=None, name=None, *, center_lat=None,
-                       center_lng=None, aliases=None):
+                       center_lng=None, aliases=None, coverage_radius_km=None,
+                       set_coverage_radius=False):
     from .models import ServedCity
 
     obj = None
@@ -364,6 +384,7 @@ def update_served_city(city_id=None, name=None, *, center_lat=None,
                 center_lat=center_lat,
                 center_lng=center_lng,
                 aliases=aliases,
+                coverage_radius_km=coverage_radius_km,
             )
     if obj is None:
         raise ValueError('City not found')
@@ -377,5 +398,12 @@ def update_served_city(city_id=None, name=None, *, center_lat=None,
     if aliases is not None:
         parsed = _ensure_name_alias(obj.name, parse_aliases(aliases))
         obj.aliases_json = aliases_to_json(parsed)
+    if set_coverage_radius:
+        try:
+            obj.coverage_radius_km = _coerce_coverage_radius_km(
+                coverage_radius_km
+            )
+        except (TypeError, ValueError) as e:
+            raise ValueError('coverage_radius_km must be a number') from e
     obj.save()
     return find_served_city(obj.name)

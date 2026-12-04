@@ -429,10 +429,12 @@ export type ServedCityPayload = {
   slug?: string;
   center_lat?: number | null;
   center_lng?: number | null;
+  coverage_radius_km?: number | null;
   aliases?: string[];
   sort_order?: number | null;
   is_builtin?: boolean;
   places_suggestions?: string[];
+  suggestion_sources?: { places?: number; osm?: number };
 };
 
 export function readAdminCities() {
@@ -445,6 +447,7 @@ export function createAdminCity(data: {
   name: string;
   center_lat?: number | null;
   center_lng?: number | null;
+  coverage_radius_km?: number | null;
   aliases?: string[] | string;
 }) {
   return axiosClient.post('admin/cities/', data, {
@@ -457,6 +460,7 @@ export function updateAdminCity(data: {
   name?: string;
   center_lat?: number | null;
   center_lng?: number | null;
+  coverage_radius_km?: number | null;
   aliases?: string[] | string;
 }) {
   return axiosClient.put('admin/cities/', data, {
@@ -464,11 +468,15 @@ export function updateAdminCity(data: {
   });
 }
 
-/** Places API (New) neighborhood suggestions for New city… (server key). */
+/**
+ * Neighborhood suggestions for New city… (Places + OSM Overpass).
+ * Setup-only; owner must click Suggest. Optional radius_km biases both.
+ */
 export function suggestAdminCityPlaces(params: {
   name: string;
   lat?: number | null;
   lng?: number | null;
+  radius_km?: number | null;
 }) {
   const query: Record<string, string | number> = { name: params.name };
   if (typeof params.lat === 'number' && !Number.isNaN(params.lat)) {
@@ -476,6 +484,13 @@ export function suggestAdminCityPlaces(params: {
   }
   if (typeof params.lng === 'number' && !Number.isNaN(params.lng)) {
     query.lng = params.lng;
+  }
+  if (
+    typeof params.radius_km === 'number' &&
+    !Number.isNaN(params.radius_km) &&
+    params.radius_km > 0
+  ) {
+    query.radius_km = params.radius_km;
   }
   return axiosClient.get('admin/cities/suggest/', {
     headers: getHeader(),
