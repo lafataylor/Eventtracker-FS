@@ -423,6 +423,66 @@ export function clearGeocode() {
   });
 }
 
+export type ServedCityPayload = {
+  id?: number | null;
+  name: string;
+  slug?: string;
+  center_lat?: number | null;
+  center_lng?: number | null;
+  aliases?: string[];
+  sort_order?: number | null;
+  is_builtin?: boolean;
+  places_suggestions?: string[];
+};
+
+export function readAdminCities() {
+  return axiosClient.get('admin/cities/', {
+    headers: getHeader(),
+  });
+}
+
+export function createAdminCity(data: {
+  name: string;
+  center_lat?: number | null;
+  center_lng?: number | null;
+  aliases?: string[] | string;
+}) {
+  return axiosClient.post('admin/cities/', data, {
+    headers: getHeader(),
+  });
+}
+
+export function updateAdminCity(data: {
+  id?: number | null;
+  name?: string;
+  center_lat?: number | null;
+  center_lng?: number | null;
+  aliases?: string[] | string;
+}) {
+  return axiosClient.put('admin/cities/', data, {
+    headers: getHeader(),
+  });
+}
+
+/** Places API (New) neighborhood suggestions for New city… (server key). */
+export function suggestAdminCityPlaces(params: {
+  name: string;
+  lat?: number | null;
+  lng?: number | null;
+}) {
+  const query: Record<string, string | number> = { name: params.name };
+  if (typeof params.lat === 'number' && !Number.isNaN(params.lat)) {
+    query.lat = params.lat;
+  }
+  if (typeof params.lng === 'number' && !Number.isNaN(params.lng)) {
+    query.lng = params.lng;
+  }
+  return axiosClient.get('admin/cities/suggest/', {
+    headers: getHeader(),
+    params: query,
+  });
+}
+
 export function editUser(data: any) {
   return axiosClient.put('auth/editUser/', data, {
     headers: getHeader()

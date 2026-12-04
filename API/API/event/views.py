@@ -1905,6 +1905,25 @@ def list_locations(request):
         return ServerProcessingError()
 
 
+@api_view(["GET"])
+def list_served_cities_public(request):
+    """Public served metros + map centers (builtins and admin-added)."""
+    try:
+        from c_admin.city_registry import list_served_cities
+        rows = []
+        for row in list_served_cities():
+            rows.append({
+                'name': row['name'],
+                'slug': row['slug'],
+                'lat': row.get('center_lat'),
+                'lng': row.get('center_lng'),
+            })
+        return Success(rows)
+    except Exception as e:
+        logger.error(f"Error listing served cities: {e}")
+        return ServerProcessingError()
+
+
 @api_view(["POST"])
 def report_client_error(request):
     """Record a browser-side crash reported by the FE ErrorBoundary.

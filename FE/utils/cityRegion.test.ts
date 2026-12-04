@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CITY_CENTERS,
+  mergeRegistryCityCenters,
   OUT_OF_REGION_MILES,
   cityCenterForLocation,
   coordsFromVenue,
@@ -109,4 +110,17 @@ test('eventIsOutsideRegion uses venue coords against the city page', () => {
     eventIsOutsideRegion({ venue: {} }, 'Los Angeles'),
     false
   );
+});
+
+test('registry centers merge into cityCenterForLocation', () => {
+  mergeRegistryCityCenters([], { replace: true });
+  assert.equal(cityCenterForLocation('Bogotá'), null);
+  mergeRegistryCityCenters([
+    { name: 'Bogotá', lat: 4.711, lng: -74.0721 },
+  ]);
+  assert.deepEqual(cityCenterForLocation('Bogotá'), {
+    lat: 4.711,
+    lng: -74.0721,
+  });
+  mergeRegistryCityCenters([], { replace: true });
 });

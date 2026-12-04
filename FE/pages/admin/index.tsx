@@ -6,6 +6,9 @@ import { FiFilter, FiSearch } from 'react-icons/fi';
 import AdminSideBar from '../../components/Admin/AdminSideBar';
 import ManageAccountsCitySelect from '../../components/Admin/ManageAccountsCitySelect';
 import ManageAccountsRow from '../../components/Admin/ManageAccountsRow';
+import NewCityDialog, {
+  NewCityResult,
+} from '../../components/Admin/NewCityDialog';
 import DeletionConfirmationOverlay from '../../components/Admin/DeletionConfirmationOverlay';
 import InfoOverlay from '../../components/Admin/InfoOverlay';
 import LoadingDialog from '../../components/overlay/LoadingDialog';
@@ -21,6 +24,7 @@ import {
   addUser,
   deleteAdminAccounts,
   readAdminAccounts,
+  readAdminCities,
   requestMiddleware,
 } from '../../services/lib/admin';
 import { isSuperAdminEmail } from '../../utils/superAdmin';
@@ -28,11 +32,14 @@ import {
   adminMainPaneClass,
   adminPageTitleClass,
 } from '../../utils/adminMobileLayout';
+import { mergeRegistryCityCenters } from '../../utils/cityRegion';
 import {
   ALL_CITIES,
   AccountFilterKind,
   AccountSortKey,
   DEFAULT_ACCOUNT_SORT_KEY,
+  KNOWN_MANAGE_CITIES,
+  NEW_CITY_OPTION,
   accountExistsInCity,
   buildCityOptions,
   canAddWithSelectedCity,
@@ -71,6 +78,10 @@ const Index = () => {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [selectedCity, setSelectedCity] = useState<string>(ALL_CITIES);
   const [cityReady, setCityReady] = useState(false);
+  const [knownCities, setKnownCities] = useState<string[]>([
+    ...KNOWN_MANAGE_CITIES,
+  ]);
+  const [showNewCity, setShowNewCity] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterKind, setFilterKind] = useState<AccountFilterKind>('all');
   const [sortKey, setSortKey] = useState<AccountSortKey>(DEFAULT_ACCOUNT_SORT_KEY);
@@ -129,17 +140,81 @@ const Index = () => {
     }
   };
 
+  const refreshKnownCities = async () => {
+    if (!(await requestMiddleware(dispatch))) return;
+    try {
+      const res = await readAdminCities();
+      const rows = Array.isArray(res.data) ? res.data : res.data?.data ?? [];
+      const names = rows
+        .map((row: { name?: string }) => (row?.name || '').trim())
+        .filter(Boolean);
+      if (names.length) {
+        setKnownCities(names);
+        mergeRegistryCityCenters(
+          rows.map(
+            (row: {
+              name?: string;
+              slug?: string;
+              center_lat?: number | null;
+              center_lng?: number | null;
+            }) => ({
+              name: row.name,
+              slug: row.slug,
+              lat: row.center_lat,
+              lng: row.center_lng,
+            })
+          ),
+          { replace: true }
+        );
+      }
+    } catch (error) {
+      console.error('Error fetching served cities:', error);
+    }
+  };
+
   useEffect(() => {
     refreshAccounts();
+    refreshKnownCities();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const onCityChange = (city: string) => {
+    if (city === NEW_CITY_OPTION) {
+      setShowNewCity(true);
+      return;
+    }
     setSelectedCity(city);
     writeRememberedCity(city, localStorage);
   };
 
-  const cityOptions = useMemo(() => buildCityOptions(accounts), [accounts]);
+  const onNewCityCreated = (city: NewCityResult) => {
+    setKnownCities((prev) => {
+      if (prev.some((c) => c.toLowerCase() === city.name.toLowerCase())) {
+        return prev;
+      }
+      return [...prev, city.name];
+    });
+    if (
+      typeof city.center_lat === 'number' &&
+      typeof city.center_lng === 'number'
+    ) {
+      mergeRegistryCityCenters([
+        {
+          name: city.name,
+          lat: city.center_lat,
+          lng: city.center_lng,
+        },
+      ]);
+    }
+    setSelectedCity(city.name);
+    writeRememberedCity(city.name, localStorage);
+    void refreshKnownCities();
+  };
+
+  const cityOptions = useMemo(
+    () => buildCityOptions(accounts, knownCities),
+    [accounts, knownCities]
+  );
 
   const visibleAccounts = useMemo(() => {
     let rows = filterAccountsByCity(accounts, selectedCity);
@@ -288,6 +363,11 @@ const Index = () => {
             options={cityOptions}
             value={selectedCity}
             onChange={onCityChange}
+          />
+          <NewCityDialog
+            open={showNewCity}
+            onClose={() => setShowNewCity(false)}
+            onCreated={onNewCityCreated}
           />
 
           <div className="mt-5">

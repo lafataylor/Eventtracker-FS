@@ -11,12 +11,15 @@ import re
 from django.db.models import Q
 from django.utils import timezone
 
+from c_admin.city_registry import city_slug as _registry_slug, served_city_names
+
 from .series import collapse_series
 
 
 ADMIN_EVENTS_ALL_CITIES = 'all'
 
-# Owner order under All cities — keep in lockstep with FE ADMIN_EVENTS_CITIES.
+# Fallback when the registry is unavailable (migrations). Prefer
+# admin_events_cities() at call time so New city… rows appear immediately.
 ADMIN_EVENTS_CITIES = (
     'Los Angeles',
     'Mexico City',
@@ -29,10 +32,17 @@ _PAGE_LIMIT_MAX = 100
 
 
 def _city_slug(value):
-    return re.sub(r'[-\s]+', '', (value or '').lower())
+    return _registry_slug(value) or re.sub(r'[-\s]+', '', (value or '').lower())
 
 
-_KNOWN_SLUGS = {_city_slug(c): c for c in ADMIN_EVENTS_CITIES}
+def admin_events_cities():
+    """Canonical metros for Manage Events (registry, then builtin fallback)."""
+    names = served_city_names()
+    return names if names else ADMIN_EVENTS_CITIES
+
+
+def _known_slugs():
+    return {_city_slug(c): c for c in admin_events_cities()}
 
 
 def normalize_admin_city(raw):
@@ -44,8 +54,7 @@ def normalize_admin_city(raw):
         return None
     if _city_slug(value) == ADMIN_EVENTS_ALL_CITIES or value.lower() == 'all cities':
         return ADMIN_EVENTS_ALL_CITIES
-    known = _KNOWN_SLUGS.get(_city_slug(value))
-    return known
+    return _known_slugs().get(_city_slug(value))
 
 
 def admin_event_city_tokens(event):
@@ -90,16 +99,18 @@ def collapsed_admin_inbox(Event):
 
 
 def city_summary_rows(events):
-    """All cities + four metros with collapsed-card counts."""
-    counts = {c: 0 for c in ADMIN_EVENTS_CITIES}
+    """All cities + served metros with collapsed-card counts."""
+    cities = admin_events_cities()
+    known = _known_slugs()
+    counts = {c: 0 for c in cities}
     total = 0
     for event in events:
         total += 1
         matched = False
         for token in admin_event_city_tokens(event):
-            known = _KNOWN_SLUGS.get(_city_slug(token))
-            if known:
-                counts[known] += 1
+            metro = known.get(_city_slug(token))
+            if metro:
+                counts[metro] += 1
                 matched = True
                 # One card can count in multiple metros when tagged with both.
         # Untagged / other-city cards still sit under All cities only.
@@ -109,7 +120,7 @@ def city_summary_rows(events):
         'label': 'All cities',
         'count': total,
     }]
-    for city in ADMIN_EVENTS_CITIES:
+    for city in cities:
         rows.append({'city': city, 'label': city, 'count': counts[city]})
     return rows
 

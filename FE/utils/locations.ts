@@ -1,4 +1,5 @@
 import { extractLocationsFromEvents } from './utils';
+import { fetchServedCities } from './servedCities';
 
 // Single source of truth for the API base URL. The trailing slash is
 // stripped because utils build `${base}/path` while the axios client appends
@@ -19,6 +20,10 @@ const formatTodayForApi = () => {
 export async function fetchAllLocations(
   apiBase: string = getApiBase()
 ): Promise<string[]> {
+  // Warm map centers for admin-added cities (LAF-141); ignore failures.
+  // servedCities does not import this module, so the cycle is one-way.
+  void fetchServedCities(apiBase);
+
   try {
     const res = await fetch(`${apiBase}/event/locations/`);
     if (res.ok) {

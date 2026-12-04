@@ -5,6 +5,7 @@ import {
   ALL_CITIES,
   DEFAULT_ACCOUNT_SORT_KEY,
   MANAGE_ACCOUNTS_CITY_KEY,
+  NEW_CITY_OPTION,
   accountExistsInCity,
   accountsCitySectionDefaultExpanded,
   accountsDesktopTableGridClass,
@@ -129,6 +130,15 @@ test('buildCityOptions puts All cities first with total count', () => {
   assert.equal(la?.count, 2);
   assert.ok(options.some((o) => o.value === 'Mexico City'));
   assert.ok(options.some((o) => o.value === 'general'));
+  const last = options[options.length - 1];
+  assert.equal(last.value, NEW_CITY_OPTION);
+  assert.equal(last.label, 'New city…');
+});
+
+test('buildCityOptions accepts registry known cities', () => {
+  const options = buildCityOptions([], ['Los Angeles', 'Bogotá']);
+  assert.ok(options.some((o) => o.value === 'Bogotá'));
+  assert.equal(options[options.length - 1].value, NEW_CITY_OPTION);
 });
 
 test('filters: city, kind (feed/stories/paused), search', () => {

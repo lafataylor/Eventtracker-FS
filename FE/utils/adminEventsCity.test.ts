@@ -131,15 +131,27 @@ test('build and search city options from API summary', () => {
     { city: 'all', label: 'All cities', count: 10 },
     { city: 'Los Angeles', count: 4 },
     { city: 'Berlin', count: 6 },
+    { city: 'Bogotá', count: 2 },
   ]);
   assert.equal(options[0].count, 10);
   assert.equal(options.find((o) => o.value === 'Los Angeles')?.count, 4);
-  assert.equal(options.find((o) => o.value === 'Bali')?.count, 0);
+  assert.equal(options.find((o) => o.value === 'Bogotá')?.count, 2);
+  // API row order is the source of truth (registry may add cities).
+  assert.equal(
+    options.some((o) => o.value === 'Bali'),
+    false
+  );
 
   const filtered = filterAdminEventsCityOptions(options, 'ber');
   assert.deepEqual(
     filtered.map((o) => o.value),
     ['Berlin']
+  );
+
+  const fallback = buildAdminEventsCityOptions([]);
+  assert.deepEqual(
+    fallback.map((o) => o.value),
+    [ADMIN_EVENTS_ALL_CITIES, ...ADMIN_EVENTS_CITIES]
   );
 });
 
@@ -157,7 +169,11 @@ test('remember last selected city in storage', () => {
   );
   writeRememberedAdminEventsCity('Berlin', storage);
   assert.equal(readRememberedAdminEventsCity(storage), 'Berlin');
-  writeRememberedAdminEventsCity('not-a-city', storage);
+  // Admin-added registry cities must survive a refresh even before the
+  // builtin list knows them (LAF-141).
+  writeRememberedAdminEventsCity('Bogotá', storage);
+  assert.equal(readRememberedAdminEventsCity(storage), 'Bogotá');
+  writeRememberedAdminEventsCity('', storage);
   assert.equal(
     readRememberedAdminEventsCity(storage),
     ADMIN_EVENTS_ALL_CITIES

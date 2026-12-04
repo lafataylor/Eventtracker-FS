@@ -26,6 +26,7 @@ class CustomAuthenticationMiddleware:
             # a page that has just crashed has no session to offer
             "event/clientError/",
             "event/locations/",
+            "event/served-cities/",
             "event/favorites/add/",
             "event/favorites/remove/",
             "event/favorites/",

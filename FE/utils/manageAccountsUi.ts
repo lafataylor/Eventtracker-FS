@@ -5,6 +5,9 @@
 export const ALL_CITIES = 'all';
 export const MANAGE_ACCOUNTS_CITY_KEY = 'manageAccountsSelectedCity';
 
+/** Sentinel value for the Manage Accounts "New city…" row. */
+export const NEW_CITY_OPTION = '__new_city__';
+
 /** Known programme cities always offered in the city dropdown. */
 export const KNOWN_MANAGE_CITIES = [
   'Los Angeles',
@@ -204,14 +207,17 @@ export function filterAccountsBySearch<T extends ManageAccountLike>(
   return accounts.filter((a) => (a.user || '').toLowerCase().includes(q));
 }
 
-export function buildCityOptions(accounts: ManageAccountLike[]): CityOption[] {
+export function buildCityOptions(
+  accounts: ManageAccountLike[],
+  knownCities: readonly string[] = KNOWN_MANAGE_CITIES
+): CityOption[] {
   const counts = new Map<string, number>();
   for (const account of accounts) {
     const city = accountCity(account);
     counts.set(city, (counts.get(city) || 0) + 1);
   }
 
-  for (const known of KNOWN_MANAGE_CITIES) {
+  for (const known of knownCities) {
     if (!counts.has(known)) counts.set(known, 0);
   }
 
@@ -234,6 +240,11 @@ export function buildCityOptions(accounts: ManageAccountLike[]): CityOption[] {
       count: counts.get(city) || 0,
     });
   }
+  options.push({
+    value: NEW_CITY_OPTION,
+    label: 'New city…',
+    count: 0,
+  });
   return options;
 }
 
