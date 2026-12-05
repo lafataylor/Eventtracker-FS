@@ -17,6 +17,7 @@ import {
   filterAccountsByCity,
   filterAccountsByKind,
   filterAccountsBySearch,
+  formatAccountsAddedDialog,
   formatLastRunLabel,
   igHandleInputAutofillProps,
   isAccountPaused,
@@ -30,6 +31,62 @@ import {
   sortManageAccounts,
   writeRememberedCity,
 } from './manageAccountsUi.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const manageAccountsPageSrc = fs.readFileSync(
+  path.join(here, '../pages/admin/index.tsx'),
+  'utf8'
+);
+
+test('formatAccountsAddedDialog is N-added with city and skips', () => {
+  assert.deepEqual(formatAccountsAddedDialog(1, 0, 'Los Angeles'), {
+    title: '1 added',
+    body: 'Saved to Los Angeles.',
+  });
+  assert.deepEqual(formatAccountsAddedDialog(3, 0, 'Berlin'), {
+    title: '3 added',
+    body: 'Saved to Berlin.',
+  });
+  assert.deepEqual(formatAccountsAddedDialog(2, 1, 'Bali'), {
+    title: '2 added',
+    body: 'Saved to Bali. 1 already existed for this city and was skipped.',
+  });
+  assert.deepEqual(formatAccountsAddedDialog(4, 2, 'Mexico City'), {
+    title: '4 added',
+    body:
+      'Saved to Mexico City. 2 already existed for this city and were skipped.',
+  });
+});
+
+test('Manage Accounts shows ActionDialog success after addUser (not confirm-before-save)', () => {
+  // CSV / Following / paste still call addUser immediately; success uses
+  // ActionDialog so the auto-save is obvious (owner 2026-03-04).
+  assert.match(manageAccountsPageSrc, /formatAccountsAddedDialog/);
+  assert.match(manageAccountsPageSrc, /showActionDialog/);
+  assert.match(manageAccountsPageSrc, /hideActionDialog/);
+  assert.match(manageAccountsPageSrc, /await addUser/);
+  // Import paths still auto-save through submitParsedUsernames — no confirm gate.
+  assert.match(manageAccountsPageSrc, /void submitParsedUsernames/);
+  assert.doesNotMatch(
+    manageAccountsPageSrc,
+    /Add N accounts|confirm before|Confirm add/i
+  );
+  // Success dialog title comes from formatAccountsAddedDialog ("N added").
+  const submitIdx = manageAccountsPageSrc.indexOf('const submitParsedUsernames');
+  const addUserIdx = manageAccountsPageSrc.indexOf('await addUser', submitIdx);
+  const dialogIdx = manageAccountsPageSrc.indexOf(
+    'showActionDialog',
+    addUserIdx
+  );
+  assert.ok(submitIdx >= 0 && addUserIdx >= 0 && dialogIdx >= 0);
+  assert.ok(
+    addUserIdx < dialogIdx,
+    'ActionDialog must follow successful addUser, not gate it'
+  );
+});
 
 test('igHandleInputAutofillProps avoids login-field heuristics', () => {
   const props = igHandleInputAutofillProps('manage-accounts-ig-handle');
