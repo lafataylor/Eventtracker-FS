@@ -10,6 +10,8 @@ import {
   displayLocationName,
   locationSlugMatches,
   cityPath,
+  citySlugFromPath,
+  favoritesExitPath,
   isMexicoCity,
   redirectHyphenatedCityPath,
   sharedEventCityPath,
@@ -115,4 +117,27 @@ test('the share URL is the only place that redirects on close', () => {
   assert.equal(isSharedEventPage('/event/share/12/'), true);
   assert.equal(isSharedEventPage('/losangeles'), false);
   assert.equal(isSharedEventPage('/mexicocity/'), false);
+});
+
+test('citySlugFromPath reads EN and ES city pages only', () => {
+  assert.equal(citySlugFromPath('/losangeles'), 'losangeles');
+  assert.equal(citySlugFromPath('/losangeles/'), 'losangeles');
+  assert.equal(citySlugFromPath('/es/berlin'), 'berlin');
+  assert.equal(citySlugFromPath('/es/bali/'), 'bali');
+  assert.equal(citySlugFromPath('/favorites'), null);
+  assert.equal(citySlugFromPath('/favorites/'), null);
+  assert.equal(citySlugFromPath('/es/favorites/'), null);
+  assert.equal(citySlugFromPath('/about'), null);
+  assert.equal(citySlugFromPath('/login'), null);
+  assert.equal(citySlugFromPath('/admin/events'), null);
+  assert.equal(citySlugFromPath('/'), null);
+});
+
+test('favoritesExitPath restores remembered city, else Mexico City', () => {
+  assert.equal(favoritesExitPath('en', 'losangeles'), '/losangeles');
+  assert.equal(favoritesExitPath('es', 'berlin'), '/es/berlin');
+  assert.equal(favoritesExitPath('en', 'Los Angeles'), '/losangeles');
+  assert.equal(favoritesExitPath('en', null), '/mexicocity');
+  assert.equal(favoritesExitPath('es'), '/es/mexicocity');
+  assert.equal(favoritesExitPath('en', ''), '/mexicocity');
 });

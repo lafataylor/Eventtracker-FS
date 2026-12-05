@@ -6,7 +6,7 @@ import { logout } from '../../store/actions/auth';
 import { useStore } from '../../store/store';
 import GeneralFeedbackDialog from './GeneralFeedbackDialog';
 import { FaBars } from 'react-icons/fa';
-import { cityPath, DEFAULT_CITY_NAME, toLocationSlug } from '../../utils/utils';
+import { cityPath, citySlugFromPath, DEFAULT_CITY_NAME } from '../../utils/utils';
 
 interface UserDropdownProps {
   isHomeSelected?: boolean; // Made optional
@@ -50,28 +50,13 @@ const UserDropdown: React.FC<UserDropdownProps> = ({ isHomeSelected = false, isF
   const handleNavigation = (path: string) => { 
     const curPath = router.asPath.split('?')[0]; // Get the current path without query parameters
 
-    // If navigating to About/FAQ, remember the current city (if any)
-    if (path === '/about') {
+    // Remember the city page we left so Favorites/About back can restore it
+    // instead of always dumping people on Mexico City (2026-12-04).
+    if (path === '/about' || path === '/favorites') {
       try {
-        const segments = curPath.split('/').filter(Boolean);
-        let citySlug: string | null = null;
-
-        if (segments.length === 1) {
-          // e.g. "/losangeles"
-          const candidate = segments[0];
-          if (!['about', 'favorites', 'login', 'register', 'admin', 'es'].includes(candidate)) {
-            citySlug = candidate;
-          }
-        } else if (segments.length === 2 && segments[0] === 'es') {
-          // e.g. "/es/losangeles"
-          const candidate = segments[1];
-          if (!['about', 'favorites', 'login', 'register', 'admin'].includes(candidate)) {
-            citySlug = candidate;
-          }
-        }
-
+        const citySlug = citySlugFromPath(curPath);
         if (citySlug) {
-          localStorage.setItem('lastCity', toLocationSlug(citySlug));
+          localStorage.setItem('lastCity', citySlug);
         }
       } catch (e) {
         // fail silently if localStorage is unavailable
