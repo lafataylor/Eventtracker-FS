@@ -41,6 +41,33 @@ test('radarLayout extends diameter to every map corner', () => {
   assert.equal(pinHeightPx, 50);
 });
 
+test('radarLayout pins origin to city-center pixels, not viewport fractions', () => {
+  // After pan/zoom the served city center can sit anywhere in the container
+  // (or even off-screen). Sweep geometry must follow that pixel, not 47%/57%.
+  const origin = { x: 80, y: 420 };
+  const layout = radarLayout(390, 500, origin);
+  assert.equal(layout.cx, 80);
+  assert.equal(layout.cy, 420);
+  assert.notEqual(layout.cx, 390 * RADAR_CENTER_X);
+  assert.notEqual(layout.cy, 500 * RADAR_CENTER_Y);
+
+  const corners: Array<[number, number]> = [
+    [0, 0],
+    [390, 0],
+    [0, 500],
+    [390, 500],
+  ];
+  const maxR = Math.max(
+    ...corners.map(([x, y]) => Math.hypot(x - origin.x, y - origin.y))
+  );
+  assert.equal(layout.diameterPx, 2 * maxR + 4);
+
+  // Null/undefined origin keeps prototype fraction fallback.
+  const fallback = radarLayout(390, 500, null);
+  assert.equal(fallback.cx, 390 * RADAR_CENTER_X);
+  assert.equal(fallback.cy, 500 * RADAR_CENTER_Y);
+});
+
 test('sweepAngleDeg matches 8s full rotation', () => {
   assert.equal(sweepAngleDeg(0), 0);
   assert.equal(sweepAngleDeg(RADAR_PERIOD_MS), 360);

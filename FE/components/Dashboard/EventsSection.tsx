@@ -12,6 +12,7 @@ import { geocodeLocation } from '../../utils/geocode';
 import { resolveGoogleMapsMapId } from '../../utils/googleMapsMapId';
 import { ViewMode } from '../../utils/viewMode';
 import {
+  cityCenterForLocation,
   coordsFromVenue,
   eventIsOutsideRegion,
   sortInRegionFirst,
@@ -303,7 +304,10 @@ const EventsSection = ({
   const [fadeOut, setFadeOut] = useState(false);
   const [isMapView, setIsMapView] = useState(false);
   const [eventCoordinates, setEventCoordinates] = useState<EventCoordinates>({});
-  const [mapCenter, setMapCenter] = useState<google.maps.LatLngLiteral>({ lat: 19.4326, lng: -99.1332 }); // Default to Mexico City
+  const cityMapCenter = cityCenterForLocation(locationName);
+  const [mapCenter, setMapCenter] = useState<google.maps.LatLngLiteral>(
+    () => cityMapCenter ?? { lat: 19.4326, lng: -99.1332 }
+  ); // Fallback Mexico City only when location has no registry center
   const [isGeocoding, setIsGeocoding] = useState(false);
   const [geocodingProgress, setGeocodingProgress] = useState({ processed: 0, total: 0 });
   const [radarHitIds, setRadarHitIds] = useState<Set<number>>(() => new Set());
@@ -312,6 +316,12 @@ const EventsSection = ({
   const eventCoordinatesRef = useRef<EventCoordinates>({});
   const radarMapContainerRef = useRef<HTMLDivElement>(null);
   eventCoordinatesRef.current = eventCoordinates;
+
+  // Keep defaultCenter aligned with the served city downtown pin.
+  useEffect(() => {
+    const center = cityCenterForLocation(locationName);
+    if (center) setMapCenter(center);
+  }, [locationName]);
 
   // Radar is a first-class view mode; Shift+M still toggles the standard map
   // overlay inside list/grid/cards/masonry.
@@ -669,6 +679,7 @@ const EventsSection = ({
                     {isRadar ? (
                       <RadarOverlay
                         eventCoordinates={eventCoordinates}
+                        origin={cityMapCenter}
                         containerRef={radarMapContainerRef}
                         onHitIdsChange={setRadarHitIds}
                         onLayoutChange={(layout) =>
