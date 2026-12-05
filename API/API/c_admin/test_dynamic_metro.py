@@ -131,7 +131,8 @@ class TokyoMetroKeepTests(TestCase):
             "Tokyo",
             center_lat=35.6812,
             center_lng=139.7671,
-            aliases=["Shibuya", "Harajuku", "Shimokitazawa"],
+            # Suggest stores local-script + Latin forms; both must match.
+            aliases=["渋谷", "下北沢", "Shibuya", "Harajuku", "Shimokitazawa"],
         )
         clear_metro_schema_cache()
 
@@ -163,6 +164,24 @@ class TokyoMetroKeepTests(TestCase):
             mk_event(event_name="Kept Tokyo", city="Shibuya", metro="Tokyo"),
         ])
         self.assertEqual([x["name"] for x in p], ["Kept Tokyo"])
+
+    def test_other_with_listed_local_script_alias_is_kept(self):
+        # LAF-156: OTHER + flyer city in any listed script must hit aliases
+        # (same as Latin). No transliteration converter. Assert alias match
+        # explicitly: broken normalize emptied non-Latin → fail-open "no
+        # place", which also keeps the row and looks green for the wrong reason.
+        from c_admin.post_ingest import served_metro_for
+        self.assertEqual(served_metro_for("渋谷"), "Tokyo")
+        self.assertEqual(served_metro_for("下北沢"), "Tokyo")
+        p = self._payloads([
+            mk_event(event_name="Shibuya night", city="渋谷", metro="OTHER"),
+            mk_event(event_name="Shimokita show", city="下北沢", metro="OTHER"),
+            mk_event(event_name="Dropped tour", city="Melbourne", metro="OTHER"),
+        ])
+        self.assertEqual(
+            [x["name"] for x in p],
+            ["Shibuya night", "Shimokita show"],
+        )
 
     def test_unknown_and_hollow_other_still_fail_open(self):
         p = self._payloads([

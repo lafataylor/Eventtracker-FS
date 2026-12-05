@@ -8,8 +8,9 @@ post_ingest or the scraper.
 Discovery (generalizes across metros):
 - Administrative boundaries (admin_level 6–10) → wards, boroughs, cities, towns
 - place=* nodes → neighbourhoods / suburbs / quarters / cities
-- Name tags (name:en, name, alt_name, …) plus suffix variants (X / X-ku / X City,
-  区 / 市 stems) so flyer spelling variants show up without per-metro seeds
+- Name tags on each element (name / name:* / alt / official / short — any
+  language) plus suffix variants (X / X-ku / X City, 区 / 市 stems) so flyer
+  spelling variants show up without per-metro seeds or machine translate
 
 Reliability (2026-12-04): public overpass-api.de often 502s at capacity; try
 mirrors with short retries. Prefer node+relation queries (skip heavy ways).
@@ -76,7 +77,13 @@ _STEM_SUFFIX_RE = re.compile(
     re.IGNORECASE,
 )
 
-_NAME_TAG_KEYS = (
+# OSM name-like keys we harvest as Suggest aliases (2026-12-04 LAF-156).
+# Prefer name:en / name first so ASCII stems for -ku / City stay stable;
+# then every other name / alt_name / official_name / short_name (+ any
+# language subtag) present on the element. Not city- or Japan-specific —
+# never invent via translate; only tags OSM already carries.
+_NAME_TAG_ROOTS = ('name', 'alt_name', 'official_name', 'short_name')
+_NAME_TAG_PREFERRED = (
     'name:en',
     'name',
     'alt_name:en',
@@ -86,6 +93,25 @@ _NAME_TAG_KEYS = (
     'short_name:en',
     'short_name',
 )
+
+
+def _is_name_tag_key(key):
+    key = key or ''
+    for root in _NAME_TAG_ROOTS:
+        if key == root or key.startswith(root + ':'):
+            return True
+    return False
+
+
+def _name_tag_keys(tags):
+    """Preferred keys first, then any other name-like keys on this element."""
+    tags = tags or {}
+    preferred = [k for k in _NAME_TAG_PREFERRED if k in tags]
+    others = sorted(
+        k for k in tags
+        if _is_name_tag_key(k) and k not in _NAME_TAG_PREFERRED
+    )
+    return preferred + others
 
 
 def _overpass_ql(lat, lng, radius_m):
@@ -133,7 +159,7 @@ def _looks_ward_like(tags, label):
     if name_ja.endswith('区') or name.endswith('区'):
         return True
     # Japan special wards often admin_level=7 with place=city; 区 in any name tag.
-    for key in _NAME_TAG_KEYS:
+    for key in _name_tag_keys(tags):
         val = _normalize_label(tags.get(key) or '')
         if val.endswith('区') or val.lower().endswith('-ku'):
             return True
@@ -150,7 +176,7 @@ def _looks_city_like(tags, label):
         return True
     if name.endswith('市'):
         return True
-    for key in _NAME_TAG_KEYS:
+    for key in _name_tag_keys(tags):
         val = _normalize_label(tags.get(key) or '')
         if val.endswith('市') or val.lower().endswith(' city'):
             return True
@@ -217,7 +243,7 @@ def _primary_names_from_tags(tags):
     tags = tags or {}
     names = []
     seen = set()
-    for key in _NAME_TAG_KEYS:
+    for key in _name_tag_keys(tags):
         value = tags.get(key)
         if not value:
             continue
