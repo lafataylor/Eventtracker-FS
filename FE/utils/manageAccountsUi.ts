@@ -408,6 +408,28 @@ export function accountExistsInCity(
   );
 }
 
+/**
+ * Copy for the Manage Accounts success dialog after addUser.
+ * CSV / Following List (and paste) auto-save; this is the clear "N added"
+ * feedback so a silent file-pick save does not feel surprising
+ * (owner 2026-03-04).
+ */
+export function formatAccountsAddedDialog(
+  addedCount: number,
+  skippedCount: number,
+  city: string
+): { title: string; body: string } {
+  const title = addedCount === 1 ? '1 added' : `${addedCount} added`;
+  let body = `Saved to ${city}.`;
+  if (skippedCount > 0) {
+    body +=
+      skippedCount === 1
+        ? ' 1 already existed for this city and was skipped.'
+        : ` ${skippedCount} already existed for this city and were skipped.`;
+  }
+  return { title, body };
+}
+
 // --- Legacy layout helpers (AccountsSection / AccountsListItem) ---
 
 /** City / location accordion starts collapsed when Manage Accounts opens. */

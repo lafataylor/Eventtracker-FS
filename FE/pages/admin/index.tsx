@@ -18,6 +18,10 @@ import ActionDialog from '../../components/overlay/ActionDialog';
 import { Account } from '../../interface/objects/simpleObject';
 import { useStore } from '../../store/store';
 import {
+  hideActionDialog,
+  showActionDialog,
+} from '../../store/actions/actionDialog';
+import {
   hideLoadingDialog,
   showLoadingDialog,
 } from '../../store/actions/loadingState';
@@ -51,6 +55,7 @@ import {
   filterAccountsByKind,
   filterAccountsBySearch,
   findEditableCityRow,
+  formatAccountsAddedDialog,
   igHandleInputAutofillProps,
   parseAccountUsernames,
   parseAccountsFromFollowingList,
@@ -113,8 +118,6 @@ const Index = () => {
     count: 0,
     error: null as string | null,
   });
-  const [infoMessage, setInfoMessage] = useState<string | null>(null);
-  const [dynamicValue, setDynamicValue] = useState<string | null>(null);
 
   useEffect(() => {
     const adminEmailFromSession = localStorage.getItem('adminEmail');
@@ -124,11 +127,6 @@ const Index = () => {
     }
     setSelectedCity(readRememberedCity(localStorage));
     setCityReady(true);
-
-    const storedInfoMessage = localStorage.getItem('infoMessage');
-    const storedDynamicValue = localStorage.getItem('dynamicValue');
-    if (storedInfoMessage) setInfoMessage(storedInfoMessage);
-    if (storedDynamicValue) setDynamicValue(storedDynamicValue);
   }, [router]);
 
   const refreshAccounts = async () => {
@@ -377,15 +375,27 @@ const Index = () => {
       addInputValueRef.current = '';
       if (addInputRef.current) addInputRef.current.value = '';
       const skipped = valid.length - fresh.length;
-      const message =
-        skipped > 0
-          ? ` added (${skipped} already existed for this city).`
-          : ' added.';
-      setDynamicValue(String(fresh.length));
-      setInfoMessage(message);
-      localStorage.setItem('infoMessage', message);
-      localStorage.setItem('dynamicValue', String(fresh.length));
       await refreshAccounts();
+      // Auto-save stays on for CSV / Following / paste; show a dismissible
+      // ActionDialog so the save is obvious (not a 2s toast).
+      const { title, body } = formatAccountsAddedDialog(
+        fresh.length,
+        skipped,
+        selectedCity
+      );
+      showActionDialog({
+        title,
+        body,
+        buttons: [
+          {
+            type: 'submit',
+            label: 'OK',
+            onClick: () => {
+              hideActionDialog()(dispatch);
+            },
+          },
+        ],
+      })(dispatch);
     } catch (error) {
       setAddError(`Could not add accounts: ${error}`);
     } finally {
@@ -468,13 +478,6 @@ const Index = () => {
 
   const clearDeletionResult = () => {
     setDeletionResult({ success: false, count: 0, error: null });
-  };
-
-  const handleCloseInfo = () => {
-    setInfoMessage(null);
-    setDynamicValue(null);
-    localStorage.removeItem('infoMessage');
-    localStorage.removeItem('dynamicValue');
   };
 
   if (!cityReady) {
@@ -801,13 +804,6 @@ const Index = () => {
         <InfoOverlay
           message={overlay.message}
           onClose={() => dispatch({ type: HIDE_INFO_OVERLAY })}
-        />
-      )}
-      {infoMessage && (
-        <InfoOverlay
-          message={infoMessage}
-          dynamicValue={dynamicValue}
-          onClose={handleCloseInfo}
         />
       )}
       {isFollowingListFetchModalOpen ? (
