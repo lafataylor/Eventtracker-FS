@@ -1,6 +1,8 @@
 import { extractLocationsFromEvents } from './utils';
 import { fetchServedCities } from './servedCities';
 
+export { resolveHeaderLocations } from './headerLocations';
+
 // Single source of truth for the API base URL. The trailing slash is
 // stripped because utils build `${base}/path` while the axios client appends
 // its own '/' — a doubled slash turns into '/v1//...' which the auth
