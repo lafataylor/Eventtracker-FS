@@ -79,6 +79,7 @@ import {
 } from '../../utils/adminEventsDense';
 import {
   EVENT_DETAILS_ADDRESS_CLASS,
+  EVENT_DETAILS_ARTIST_NAMES_CLASS,
   EVENT_DETAILS_CARD_CLASS,
   EVENT_DETAILS_COPY_CTA_CLASS,
   EVENT_DETAILS_FOOTER_CLASS,
@@ -1093,14 +1094,19 @@ function EventDetails({
                       ) : (
                         <div
                           className={
-                            EVENT_DETAILS_PEOPLE_VALUE_CLASS + ' flex-1'
+                            EVENT_DETAILS_PEOPLE_VALUE_CLASS +
+                            ' ' +
+                            EVENT_DETAILS_ARTIST_NAMES_CLASS
                           }
                         >
                           {artistDisplayParts(
                             eventDetailsDialog.event.artist,
                             eventDetailsDialog.event.artist_instagram
                           ).map((part, idx, arr) => (
-                            <React.Fragment key={`${part.name}-${idx}`}>
+                            <span
+                              key={`${part.name}-${idx}`}
+                              className="inline-flex max-w-full"
+                            >
                               {part.url ? (
                                 <a
                                   href={part.url}
@@ -1114,8 +1120,8 @@ function EventDetails({
                               ) : (
                                 <span>{part.name}</span>
                               )}
-                              {idx < arr.length - 1 ? ', ' : null}
-                            </React.Fragment>
+                              {idx < arr.length - 1 ? ',' : null}
+                            </span>
                           ))}
                         </div>
                       )}

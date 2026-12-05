@@ -59,6 +59,13 @@ export const EVENT_DETAILS_PEOPLE_VALUE_CLASS =
   EVENT_DETAILS_LABEL_VALUE_CLASS +
   ' flex items-center self-stretch leading-snug';
 
+// LAF-167 (2026-12-04): Artists render as many flex children (one per
+// linked name). Without wrap they squeeze into overlapping columns;
+// Host stays a single text node so it never hit this. Keep people-card
+// plain text (not genre chips) — wrap + gap, commas stay with each name.
+export const EVENT_DETAILS_ARTIST_NAMES_CLASS =
+  'flex-1 min-w-0 flex-wrap gap-x-1.5 gap-y-1';
+
 // Section titles (Genres / Includes) stay left; people-card label
 // pills handle their own horizontal centering via the pill class.
 // 2026-11-29: medium weight for Genres / Includes (not semibold).

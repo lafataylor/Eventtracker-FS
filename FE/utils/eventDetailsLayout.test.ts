@@ -12,6 +12,7 @@ import {
   EVENT_DETAILS_LABEL_PILL_CLASS,
   EVENT_DETAILS_LABEL_VALUE_CLASS,
   EVENT_DETAILS_OUTLINE_CTA_CLASS,
+  EVENT_DETAILS_ARTIST_NAMES_CLASS,
   EVENT_DETAILS_PEOPLE_CARD_CLASS,
   EVENT_DETAILS_PEOPLE_ROW_CLASS,
   EVENT_DETAILS_PEOPLE_VALUE_CLASS,
@@ -410,6 +411,27 @@ test('people values vertically center against the label badge', () => {
   // Label pills stay horizontally centered; row keeps items-center.
   assert.match(EVENT_DETAILS_LABEL_PILL_CLASS, /justify-center/);
   assert.match(EVENT_DETAILS_LABEL_PILL_CLASS, /text-center/);
+});
+
+test('Artists names wrap with gap instead of overlapping flex columns', () => {
+  // LAF-167: multi-name Artists must flex-wrap; Host stays single-node.
+  assert.match(EVENT_DETAILS_ARTIST_NAMES_CLASS, /flex-wrap/);
+  assert.match(EVENT_DETAILS_ARTIST_NAMES_CLASS, /gap-x-1\.5/);
+  assert.match(EVENT_DETAILS_ARTIST_NAMES_CLASS, /gap-y-1/);
+  assert.match(EVENT_DETAILS_ARTIST_NAMES_CLASS, /min-w-0/);
+  assert.match(eventDetailsSrc, /EVENT_DETAILS_ARTIST_NAMES_CLASS/);
+  assert.match(eventDetailsSrc, /artistDisplayParts/);
+  // Each name keeps its trailing comma so wrap does not orphan ", ".
+  assert.match(
+    eventDetailsSrc,
+    /artistDisplayParts\([\s\S]*?\.map\(\(part, idx, arr\) =>[\s\S]*?<span[\s\S]*?idx < arr\.length - 1 \? ','/
+  );
+  // Still people-card plain text — not genre Tag chips on this row.
+  const artistsBlock = eventDetailsSrc.match(
+    /artistDisplayParts\([\s\S]*?\.map\(\(part, idx, arr\) =>[\s\S]*?<\/span>\s*\)\)/
+  );
+  assert.ok(artistsBlock, 'expected artists map block');
+  assert.doesNotMatch(artistsBlock![0], /EVENT_DETAILS_PILL_CLASS/);
 });
 
 test('EventDetails flyer has no permanent midnight card under the image', () => {
