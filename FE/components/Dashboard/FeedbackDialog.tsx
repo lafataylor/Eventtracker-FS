@@ -216,7 +216,7 @@ const FeedbackDialog = ({ existingEvent, language }: FeedbackDialogProps) => {
 
   return (
     <div
-      className="fixed top-0 left-0 z-30 flex justify-center items-center w-[100vw] h-[100vh] backdrop-blur-sm"
+      className="fixed top-0 left-0 z-[70] flex justify-center items-center w-[100vw] h-[100vh] backdrop-blur-sm"
       onClick={() => hideFeedbackDialog()(dispatch)}
     >
       <div

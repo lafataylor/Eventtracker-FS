@@ -69,12 +69,16 @@ test('in-flow spacer clears header+toolbar and is mobile-only', () => {
 });
 
 test('edit overlay clears dense chrome without changing list spacer (LAF-91)', () => {
-  // Default (public / non-dense admin): full-viewport overlay.
+  // Default (public / non-dense admin): full-viewport overlay above city header.
   const plain = adminEventsDenseEditOverlayClass(false);
   assert.match(plain, /\bfixed\b/);
   assert.match(plain, /\btop-0\b/);
   assert.match(plain, /\bh-full\b/);
   assert.doesNotMatch(plain, /top-\[120px\]/);
+  // LAF-179: city sticky Search header is z-50; sheet must cover it so the
+  // close X is tappable (was z-20 under the header on phone).
+  assert.match(plain, /z-\[60\]/);
+  assert.doesNotMatch(plain, /(?:^|\s)z-20(?:\s|$)/);
 
   // Manage Events mobile: sit below header(56)+toolbar(64).
   const dense = adminEventsDenseEditOverlayClass(true);
@@ -82,6 +86,8 @@ test('edit overlay clears dense chrome without changing list spacer (LAF-91)', (
   assert.match(dense, /h-\[calc\(100%-120px\)\]/);
   assert.match(dense, /\bmd:top-0\b/);
   assert.match(dense, /\bmd:h-full\b/);
+  assert.match(dense, /(?:^|\s)z-20(?:\s|$)/);
+  assert.doesNotMatch(dense, /z-\[60\]/);
   // Must not reuse / alter the list in-flow spacer contract (LAF-81 / #66).
   const spacer = adminEventsDenseScrollSpacerClass();
   assert.match(spacer, /h-\[120px\]/);

@@ -13,6 +13,8 @@ test('backdrop fills the viewport and is the dismiss surface (no solid gray pane
   assert.match(cls, /\bfixed\b/);
   assert.match(cls, /w-\[100vw\]/);
   assert.match(cls, /h-\[100vh\]/);
+  // Above public EventDetails (z-[60]) and city sticky header (z-50).
+  assert.match(cls, /z-\[70\]/);
   // Opaque slate chrome above/below the photo was the complaint after #68.
   assert.doesNotMatch(cls, /bg-slate-black/);
   assert.doesNotMatch(cls, /\bpx-\d+\b/);
