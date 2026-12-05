@@ -47,7 +47,9 @@ export function majorityFavoritesMapLocation(
     else counts.set(key, { label: hint, n: 1 });
   }
   let best: { label: string; n: number } | null = null;
-  for (const row of counts.values()) {
+  // Array.from: tsconfig target is es5; for-of over Map.values() needs
+  // downlevelIteration and breaks `next build` (FAILED deploy 2026-12-04).
+  for (const row of Array.from(counts.values())) {
     if (!best || row.n > best.n) best = row;
   }
   return best?.label ?? null;
