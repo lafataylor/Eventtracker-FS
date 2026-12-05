@@ -1,6 +1,7 @@
 import { useStore } from '../../../store/store';
 import React, { useState, useEffect, useMemo } from 'react';
 import EventsSection from '../../../components/Dashboard/EventsSection';
+import TodayEventsSections from '../../../components/Dashboard/TodayEventsSections';
 import EventDetails from '../../../components/Dashboard/EventDetails';
 import { closePopup } from '../../../store/actions/popup';
 import { BiSortAlt2 } from 'react-icons/bi';
@@ -248,30 +249,12 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
         }
 
         try {
+          // Overnight prior-day spillover is split in TodayEventsSections
+          // ("Antes esta noche"); do not fold tomorrow's early-AM clocks into
+          // Today (that path was sifted back out — LAF-177).
           const tomorrowData = await EventService.getEventByDate({
             date: formatDate(tomorrow),
           });
-          const filteredTomorrowEvents = tomorrowData.data.data.filter(
-            (event: Event) => {
-              if (!event.start_time) return false;
-
-              const eventTime = event.start_time.match(
-                /(\d+):(\d+)\s*(AM|PM)/
-              );
-              if (!eventTime) return false;
-
-              const [hours, minutes, period] = eventTime?.slice(1);
-              let eventHours = parseInt(hours, 10);
-              if (period === 'PM' && eventHours !== 12) eventHours += 12;
-              if (period === 'AM' && eventHours === 12) eventHours = 0;
-              return eventHours <= 5;
-            }
-          );
-
-          setTodayEvents((prevTodayEvents) => [
-            ...(prevTodayEvents || []),
-            ...filterEventsByLocation(filteredTomorrowEvents, location),
-          ]);
           setTomorrowEvents(
             filterEventsByLocation(tomorrowData.data.data, location)
           );
@@ -1091,20 +1074,17 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
 
               const sections = [];
 
-              // Today
+              // Today (overnight: "Antes esta noche" + weekday day-name)
               sections.push(
-                <EventsSection
+                <TodayEventsSections
                   key="todayEvents"
-                  title="Hoy"
-                  subTitle={`(${days[dayOfWeek]})`}
+                  todayTitle="Hoy"
                   events={getSiftedEvents(
                     sortedEvents,
                     'todayEvents',
                     appliedFilters
                   )}
-                  sectionDayStartMs={todayMidnight}
                   isAlt={lastClickedSection !== 'today'}
-                  defaultIsExpanded={true}
                   highlightedFields={highlightedFields}
                   onClick={() => setLastClickedSection('today')}
                   isLoading={isTodayLoading}
