@@ -1,8 +1,9 @@
 // Run: npm test
 //
-// Event detail polish + redesign (LAF-92): quiet disclaimer, no RSVP/Ticket
-// Details buttons, no bio line, Instagram handle is a compact profile link,
-// Copy Event Link is the filled orange CTA, View Original Post is outlined.
+// Event detail polish + redesign (LAF-92): quiet disclaimer, no RSVP CTA,
+// no bio line, Instagram handle is a compact profile link, Copy Event Link
+// is the filled orange CTA, View Original Post is outlined.
+// LAF-181: Tickets returns when ticket_link is a real sales URL.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -13,7 +14,9 @@ import {
   copyEventLinkLabel,
   eventDetailDisclaimer,
   instagramProfileUrl,
+  resolveTicketSalesUrl,
   shouldShowTicketDetailsButton,
+  ticketDetailsLabel,
 } from './eventDetailCopy.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -49,12 +52,54 @@ test('instagramProfileUrl strips leading @ and builds a profile URL', () => {
   assert.equal(instagramProfileUrl('@'), null);
 });
 
-// 2026-11-17: owner — hide Ticket Details entirely (same as RSVP Details).
-test('Ticket Details and RSVP Details stay hidden', () => {
-  assert.equal(shouldShowTicketDetailsButton(true), false);
-  assert.equal(shouldShowTicketDetailsButton(false), false);
+test('resolveTicketSalesUrl keeps real sales URLs', () => {
+  assert.equal(
+    resolveTicketSalesUrl('https://linktr.ee/rlounge_tokyo'),
+    'https://linktr.ee/rlounge_tokyo'
+  );
+  assert.equal(
+    resolveTicketSalesUrl('  https://dice.fm/event/abc  '),
+    'https://dice.fm/event/abc'
+  );
+  assert.equal(
+    resolveTicketSalesUrl('ra.co/events/123'),
+    'https://ra.co/events/123'
+  );
+});
+
+test('resolveTicketSalesUrl rejects missing, junk, and Instagram URLs', () => {
+  assert.equal(resolveTicketSalesUrl(null), null);
+  assert.equal(resolveTicketSalesUrl(''), null);
+  assert.equal(resolveTicketSalesUrl('   '), null);
+  assert.equal(resolveTicketSalesUrl('not a url'), null);
+  assert.equal(resolveTicketSalesUrl('ftp://files.example/tix'), null);
+  // Legacy extractor wrote the Instagram post into ticket_link.
+  assert.equal(
+    resolveTicketSalesUrl('https://www.instagram.com/p/Dgkrzd4yRir/'),
+    null
+  );
+  assert.equal(
+    resolveTicketSalesUrl('https://instagram.com/rlounge_tokyo'),
+    null
+  );
+  // Do not invent a profile URL from link_in_bio alone.
+  assert.equal(resolveTicketSalesUrl(undefined), null);
+});
+
+test('Tickets shows only when ticket_link resolves to a sales URL', () => {
+  assert.equal(shouldShowTicketDetailsButton('https://tickets.example'), true);
+  assert.equal(
+    shouldShowTicketDetailsButton('https://instagram.com/p/abc'),
+    false
+  );
   assert.equal(shouldShowTicketDetailsButton(null), false);
-  assert.equal(shouldShowTicketDetailsButton(undefined), false);
+  assert.equal(shouldShowTicketDetailsButton(''), false);
+});
+
+test('ticketDetailsLabel is short and bilingual', () => {
+  assert.equal(ticketDetailsLabel('en'), 'Tickets');
+  assert.equal(ticketDetailsLabel('es'), 'Boletos');
+  assert.equal(ticketDetailsLabel(null), 'Tickets');
 });
 
 test('copyEventLinkLabel is bilingual', () => {
@@ -63,26 +108,35 @@ test('copyEventLinkLabel is bilingual', () => {
   assert.equal(copyEventLinkLabel(null), 'Copy Event Link');
 });
 
-test('EventDetails wires disclaimer, IG link, left-align, no bio, no ticket/RSVP CTA', () => {
+test('EventDetails wires Tickets outline CTA from resolveTicketSalesUrl', () => {
   assert.match(eventDetailsSrc, /eventDetailDisclaimer/);
   assert.match(eventDetailsSrc, /instagramProfileUrl/);
   assert.match(eventDetailsSrc, /copyEventLinkLabel/);
-  assert.doesNotMatch(eventDetailsSrc, /shouldShowTicketDetailsButton/);
+  assert.match(eventDetailsSrc, /resolveTicketSalesUrl/);
+  assert.match(eventDetailsSrc, /ticketDetailsLabel/);
   assert.doesNotMatch(
     eventDetailsSrc,
     /Link was found in user|Link encontrado en la bio/
   );
-  // No user-facing ticket/RSVP CTA labels (comments may mention the history).
+  // RSVP CTA stays gone.
   assert.doesNotMatch(
     eventDetailsSrc,
-    /['"`](RSVP Details|Detalles de RSVP|Ticket Details|Detalles del boleto)['"`]/
+    /['"`](RSVP Details|Detalles de RSVP)['"`]/
+  );
+  // Tickets uses the same outline class as View Original Post, below Copy.
+  assert.match(
+    eventDetailsSrc,
+    /ticketHref[\s\S]*?EVENT_DETAILS_OUTLINE_CTA_CLASS[\s\S]*?ticketDetailsLabel/
+  );
+  assert.match(
+    eventDetailsSrc,
+    /copyEventLinkLabel[\s\S]*?ticketHref[\s\S]*?viewOriginalPostLabel|ticketDetailsLabel[\s\S]*?viewOriginalPostLabel/
   );
   // Footer source block left-aligned.
   assert.match(eventDetailsSrc, /self-start[\s\S]*?text-left/);
 });
 
 // 2026-11-16: owner — "Instagram text should not be full width button."
-// poster.user must be a compact inline orange underline <a>, not a padded CTA.
 test('IG handle is a compact inline link, not a full-width button', () => {
   const handleAnchor = eventDetailsSrc.match(
     /href=\{posterProfileUrl\}[\s\S]*?className="([^"]*)"[\s\S]*?\{posterHandle\}/
@@ -100,12 +154,10 @@ test('IG handle is a compact inline link, not a full-width button', () => {
   assert.match(eventDetailsSrc, /postedByLabel/);
 });
 
-// 2026-11-17 / LAF-92: Copy Event Link is the filled orange CTA via layout helper.
 test('Copy Event Link is a centered filled orange CTA, not a midnight underline bar', () => {
   assert.match(eventDetailsSrc, /copyEventLinkLabel/);
   assert.match(eventDetailsSrc, /EVENT_DETAILS_COPY_CTA_CLASS/);
   assert.match(eventDetailsSrc, /handleCopyLink/);
-  // Centering lives on the shared CTA class (self-center), not duplicated inline.
   const layoutSrc = readFileSync(
     join(here, './eventDetailsLayout.ts'),
     'utf8'

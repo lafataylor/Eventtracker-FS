@@ -80,6 +80,8 @@ import {
   copyEventLinkLabel,
   eventDetailDisclaimer,
   instagramProfileUrl,
+  resolveTicketSalesUrl,
+  ticketDetailsLabel,
 } from '../../utils/eventDetailCopy';
 import { artistDisplayParts } from '../../utils/artistInstagram';
 import {
@@ -676,6 +678,10 @@ function EventDetails({
   );
   const hasGenres = genreTags.length > 0;
   const hasIncludes = includeTags.length > 0;
+  // LAF-181: only a real sales URL — never invent from link_in_bio / IG.
+  const ticketHref = resolveTicketSalesUrl(
+    eventDetailsDialog.event.ticket_link
+  );
 
   const specsVisible = showSpecsCard({
     isEdit,
@@ -1248,7 +1254,7 @@ function EventDetails({
                 </div>
               )}
 
-              {/* CTAs — Copy full width; Original content-width + centered */}
+              {/* CTAs — Copy (filled); Tickets + Original (outline, LAF-181). */}
               {!isEdit && (
                 <div className="flex flex-col items-center gap-3 mt-1 w-full">
                   <button
@@ -1261,6 +1267,19 @@ function EventDetails({
                       {copyEventLinkLabel(lang)}
                     </span>
                   </button>
+
+                  {ticketHref ? (
+                    <a
+                      href={ticketHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={EVENT_DETAILS_OUTLINE_CTA_CLASS}
+                      title={ticketHref}
+                    >
+                      <FaTicket className="w-4 h-4" />
+                      <span>{ticketDetailsLabel(lang)}</span>
+                    </a>
+                  ) : null}
 
                   {eventDetailsDialog.event.orig_link ? (
                     <a
