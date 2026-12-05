@@ -19,7 +19,6 @@ export type BuildListChipsInput = {
   genres?: string | null;
   age_barrier?: string | null;
   is_age_restricted?: boolean;
-  ticket_link?: string | null;
 };
 
 function splitChipField(value: string | null | undefined): string[] {
@@ -41,13 +40,9 @@ function hasChip(chips: string[], label: string) {
   return chips.some((c) => c.toLowerCase() === lower);
 }
 
-function appendAgeAndTickets(
+function appendAge(
   chips: string[],
-  {
-    age_barrier,
-    is_age_restricted,
-    ticket_link,
-  }: BuildListChipsInput
+  { age_barrier, is_age_restricted }: BuildListChipsInput
 ): string[] {
   const out = [...chips];
   const age = firstToken(age_barrier);
@@ -56,26 +51,21 @@ function appendAgeAndTickets(
   } else if (is_age_restricted && !out.some((c) => /21/.test(c))) {
     out.push('21+');
   }
-  if (ticket_link && !hasChip(out, 'Tickets')) {
-    out.push('Tickets');
-  }
+  // LAF-181 (2026-12-05): ticket_link is a detail/share link, never a list
+  // chip. Offering tags that are exactly ticket/tickets stay filtered above.
   return out;
 }
 
-/** Desktop list: offerings → age → Tickets. Genres stay out (subtitle only). */
+/** Desktop list: offerings → age. Genres stay out (subtitle only). */
 export function buildDesktopListChips(input: BuildListChipsInput): string[] {
-  // LAF-108: never surface ticket/tickets as an offering chip; the intentional
-  // Tickets chip still comes from ticket_link via appendAgeAndTickets.
-  return appendAgeAndTickets(
-    filterOfferingTags(splitChipField(input.offering)),
-    input
-  );
+  // LAF-108: never surface ticket/tickets as an offering chip.
+  return appendAge(filterOfferingTags(splitChipField(input.offering)), input);
 }
 
 /**
  * Genres (when any) → offerings, case-insensitive dedupe.
- * No age / Tickets — used by flyer-card sparkle row and anywhere that
- * wants the same tag set as list chips without the age/Tickets tail (LAF-158).
+ * No age — used by flyer-card sparkle row and anywhere that wants the same
+ * tag set as list chips without the age tail (LAF-158).
  */
 export function buildGenreOfferingChips(input: BuildListChipsInput): string[] {
   const genres = splitChipField(input.genres);
@@ -88,10 +78,10 @@ export function buildGenreOfferingChips(input: BuildListChipsInput): string[] {
 }
 
 /**
- * Mobile list: genres (when any) → offerings → age → Tickets.
+ * Mobile list: genres (when any) → offerings → age.
  * Offerings that already appeared as a genre are skipped so the row
  * does not show the same label twice.
  */
 export function buildMobileListChips(input: BuildListChipsInput): string[] {
-  return appendAgeAndTickets(buildGenreOfferingChips(input), input);
+  return appendAge(buildGenreOfferingChips(input), input);
 }

@@ -1,7 +1,8 @@
-// Event detail view copy and small helpers. 2026-11-16: owner asked for a
-// quiet accuracy disclaimer, no RSVP/Ticket Details buttons, no "found in bio"
-// line, a real Instagram profile link for the source handle, and Copy Event
-// Link as the filled orange CTA (not a midnight underline bar).
+// Event detail view copy and small helpers. 2026-11-16: quiet accuracy
+// disclaimer, no RSVP Details, no "found in bio" line, Instagram profile
+// link for the source handle, Copy Event Link as the filled orange CTA.
+// LAF-181 (2026-12-05): Tickets is a real sales-page link again when
+// ticket_link is usable — not a list chip, not an Instagram fallback.
 
 export const EVENT_DETAIL_DISCLAIMER_EN =
   'Some details may be incorrect, always confirm before you pull up.';
@@ -27,12 +28,66 @@ export function instagramProfileUrl(
   return `https://instagram.com/${username}`;
 }
 
-// 2026-11-17: hide Ticket Details and RSVP Details for now (owner). Keep the
-// helper so a later restore is one flip; rsvpRequired is unused on purpose.
+/**
+ * Prefer a real ticket_link sales URL. Do not invent one from link_in_bio /
+ * Instagram profile / orig_link (those were the historical dead ends).
+ *
+ * Returns a trimmed absolute http(s) URL, or null when the value is missing,
+ * unparseable, or an Instagram post/profile URL (legacy extractor often wrote
+ * the post URL into ticket_link; that is not a ticket sales page).
+ */
+export function resolveTicketSalesUrl(
+  ticketLink?: string | null
+): string | null {
+  if (ticketLink == null) return null;
+  let raw = String(ticketLink).trim();
+  if (!raw) return null;
+
+  if (!/^https?:\/\//i.test(raw)) {
+    // Bare domains from older rows — only promote when they look like a host.
+    if (/^[a-z0-9.-]+\.[a-z]{2,}([/:?#].*)?$/i.test(raw)) {
+      raw = `https://${raw}`;
+    } else {
+      return null;
+    }
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return null;
+  }
+
+  const host = parsed.hostname.replace(/^www\./i, '').toLowerCase();
+  // Instagram is the flyer source, not a ticket booth. Hiding the button is
+  // better than opening a post/profile and calling it Tickets.
+  if (
+    host === 'instagram.com' ||
+    host === 'instagr.am' ||
+    host.endsWith('.instagram.com')
+  ) {
+    return null;
+  }
+
+  return parsed.toString();
+}
+
+/** Show Tickets only when resolveTicketSalesUrl finds a usable sales URL. */
 export function shouldShowTicketDetailsButton(
-  _rsvpRequired?: boolean | null
+  ticketLink?: string | null
 ): boolean {
-  return false;
+  return resolveTicketSalesUrl(ticketLink) != null;
+}
+
+export function ticketDetailsLabel(
+  viewingLanguage: string | null | undefined
+): string {
+  // Short label to match "View Original Post" outline CTAs (LAF-181).
+  return viewingLanguage === 'es' ? 'Boletos' : 'Tickets';
 }
 
 export function copyEventLinkLabel(

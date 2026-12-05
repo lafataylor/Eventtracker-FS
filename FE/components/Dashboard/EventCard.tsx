@@ -273,7 +273,8 @@ function EventCard({
   };
 
   // Flyer / expanded card sparkle row: genres + offerings as list Tag
-  // chips (LAF-158). Age / Tickets stay on the list chip strip only.
+  // chips (LAF-158). Age stays on the list chip strip only; ticket_link
+  // is a detail/share link, not a chip (LAF-181).
   const flyerTagChips = buildGenreOfferingChips({
     offering: event.offering,
     genres: event.genres,
@@ -360,14 +361,12 @@ function EventCard({
     genres: event.genres,
     age_barrier: event.age_barrier,
     is_age_restricted: event.is_age_restricted,
-    ticket_link: event.ticket_link,
   });
   const mobileListChips = buildMobileListChips({
     offering: event.offering,
     genres: event.genres,
     age_barrier: event.age_barrier,
     is_age_restricted: event.is_age_restricted,
-    ticket_link: event.ticket_link,
   });
 
   const listDateParts = listDateStack(
