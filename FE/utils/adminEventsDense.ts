@@ -107,9 +107,11 @@ export function adminEventsDenseEditOverlayClass(
 ): string {
   if (!denseAdminChrome) {
     // Above city sticky header (z-50); child overlays are z-[70]+.
+    // Dim the city list under the sheet so it cannot peek through the
+    // my-10 gap and look like a second page blocking the detail (LAF-183).
     return (
       'fixed left-0 top-0 z-[60] h-full overflow-y-auto w-full ' +
-      'backdrop-blur-sm '
+      'bg-black/70 backdrop-blur-sm '
     );
   }
   return (

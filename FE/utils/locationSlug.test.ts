@@ -15,6 +15,7 @@ import {
   isMexicoCity,
   redirectHyphenatedCityPath,
   sharedEventCityPath,
+  sharedEventClosePath,
   isSharedEventPage,
 } from './locationSlug.ts';
 
@@ -140,4 +141,33 @@ test('favoritesExitPath restores remembered city, else Mexico City', () => {
   assert.equal(favoritesExitPath('en', null), '/mexicocity');
   assert.equal(favoritesExitPath('es'), '/es/mexicocity');
   assert.equal(favoritesExitPath('en', ''), '/mexicocity');
+});
+
+test('sharedEventClosePath prefers remembered browsing city over forLocation', () => {
+  // LAF-183: LA web clip → Tokyo dropdown → detail close must stay on Tokyo
+  // even when the row's account forLocation is still Los Angeles.
+  assert.equal(
+    sharedEventClosePath(
+      { forLocation: 'Los Angeles' },
+      'en',
+      'tokyo'
+    ),
+    '/tokyo'
+  );
+  assert.equal(
+    sharedEventClosePath(
+      { forLocation: 'Los Angeles', viewing_language: 'es' },
+      'en',
+      'tokyo'
+    ),
+    '/es/tokyo'
+  );
+  assert.equal(
+    sharedEventClosePath({ forLocation: 'Berlin' }, 'en', null),
+    '/berlin'
+  );
+  assert.equal(
+    sharedEventClosePath({ forLocation: 'Berlin' }, 'en', ''),
+    '/berlin'
+  );
 });

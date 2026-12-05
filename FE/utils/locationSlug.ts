@@ -76,6 +76,31 @@ export const favoritesExitPath = (
   return cityPath(slug || DEFAULT_CITY_NAME, language);
 };
 
+// Persisted so Favorites/About/share-close can restore the city the user
+// was actually browsing. City dropdown and city pages write this; do not
+// only set it when opening Favorites (LAF-183: LA home screen → Tokyo
+// then detail close must not snap back to LA).
+export const LAST_CITY_STORAGE_KEY = 'lastCity';
+
+export const rememberLastCity = (nameOrSlug?: string | null): void => {
+  const slug = toLocationSlug(nameOrSlug);
+  if (!slug || typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LAST_CITY_STORAGE_KEY, slug);
+  } catch {
+    // Private mode / blocked storage — browsing still works.
+  }
+};
+
+export const readLastCity = (): string | null => {
+  if (typeof window === 'undefined') return null;
+  try {
+    return toLocationSlug(window.localStorage.getItem(LAST_CITY_STORAGE_KEY)) || null;
+  } catch {
+    return null;
+  }
+};
+
 export const isSharedEventPage = (pathname: string): boolean =>
   pathname === '/event/share/[id]' || /\/event\/share\/[^/]+/.test(pathname);
 
@@ -97,6 +122,26 @@ export const sharedEventCityPath = (
     !first || first.toLowerCase() === 'general' ? DEFAULT_CITY_NAME : first;
   const lang = event.viewing_language === 'es' ? 'es' : language;
   return cityPath(city, lang);
+};
+
+// Prefer the city the user was already browsing (Tokyo after a dropdown
+// switch) over the event's account forLocation (often still LA). Used when
+// leaving /event/share/:id so close does not undo the city switch.
+export const sharedEventClosePath = (
+  event: {
+    forLocation?: string | null;
+    poster?: { forLocation?: string | null } | null;
+    viewing_language?: string;
+  },
+  language: 'en' | 'es' = 'en',
+  rememberedCity?: string | null
+): string => {
+  const remembered = toLocationSlug(rememberedCity);
+  if (remembered) {
+    const lang = event.viewing_language === 'es' ? 'es' : language;
+    return cityPath(remembered, lang);
+  }
+  return sharedEventCityPath(event, language);
 };
 
 export const isMexicoCity = (nameOrSlug?: string | null): boolean =>

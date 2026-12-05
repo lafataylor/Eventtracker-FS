@@ -441,10 +441,14 @@ export {
   cityPath,
   citySlugFromPath,
   favoritesExitPath,
+  rememberLastCity,
+  readLastCity,
+  LAST_CITY_STORAGE_KEY,
   isMexicoCity,
   isSanFrancisco,
   DEFAULT_CITY_NAME,
   sharedEventCityPath,
+  sharedEventClosePath,
   isSharedEventPage,
 } from './locationSlug';
 

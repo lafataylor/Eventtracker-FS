@@ -3,7 +3,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import { FaChevronDown } from 'react-icons/fa';
-import { formatLocationSlug, normalizeLocationSlug, cityPath } from '../../utils/utils';
+import {
+  formatLocationSlug,
+  normalizeLocationSlug,
+  cityPath,
+  rememberLastCity,
+} from '../../utils/utils';
 
 interface LocationDropdownProps {
   currentLocation: string;
@@ -71,6 +76,9 @@ const LocationDropdown: React.FC<LocationDropdownProps> = ({
   };
 
   const handleNavigate = (slug: string) => {
+    // Remember before navigate so Favorites/share-close restore Tokyo after
+    // an LA → Tokyo hop, not the PWA start city (LAF-183).
+    rememberLastCity(slug);
     const path = cityPath(slug, language);
     setIsOpen(false);
     router.push(path);

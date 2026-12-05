@@ -6,7 +6,16 @@ import EventDetails from '../../components/Dashboard/EventDetails';
 import { closePopup } from '../../store/actions/popup';
 import { BiSortAlt2 } from 'react-icons/bi';
 import EventService from '../../services/lib/event';
-import { formatDate, displayLocationName, isSanFrancisco, locationSlugMatches, isStateCode } from '../../utils/utils';
+import {
+  formatDate,
+  displayLocationName,
+  isSanFrancisco,
+  locationSlugMatches,
+  isStateCode,
+  rememberLastCity,
+} from '../../utils/utils';
+import { eventIdFromQuery } from '../../utils/eventDetailDeepLink';
+import { showEvent } from '../../store/actions/eventDetailsDialog';
 import {
   fetchAllLocations,
   resolveHeaderLocations,
@@ -138,6 +147,37 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
     console.log('Router Query:', router.query);
     console.log('Router Pathname:', router.pathname);
   }, [locationName, router.query, router.pathname]);
+
+  // Keep lastCity in sync on every city page view so Favorites / share-close
+  // restore Tokyo after an LA → Tokyo hop (LAF-183).
+  useEffect(() => {
+    rememberLastCity(locationName);
+  }, [locationName]);
+
+  // /event/share/:id redirects here with ?event=:id — open the in-app sheet
+  // on this city page instead of nesting Home under the share route.
+  useEffect(() => {
+    if (!router.isReady) return;
+    const id = eventIdFromQuery(router.query);
+    if (!id) return;
+
+    let cancelled = false;
+    EventService.getEvent({ id })
+      .then((res) => {
+        if (cancelled || res.status !== 200 || !res.data) return;
+        showEvent({
+          ...(res.data as Event),
+          viewing_language: 'en',
+        })(dispatch);
+        const body = document.querySelector('body');
+        if (body != null) body.style.overflow = 'hidden';
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [router.isReady, router.query.event, dispatch]);
 
   // Show signup toast for non-logged in users
   useEffect(() => {
