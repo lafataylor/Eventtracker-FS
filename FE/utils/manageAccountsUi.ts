@@ -119,6 +119,34 @@ export function parseAccountUsernames(input: string): {
   return { valid, invalid };
 }
 
+/**
+ * Parse a CSV/txt import body the way the old AddAccount panel did: free
+ * text of handles separated by commas, whitespace, or newlines. Validation
+ * matches Manage Accounts paste-add (report invalid; do not POST them).
+ */
+export function parseAccountsFromImportFile(text: string): {
+  valid: string[];
+  invalid: string[];
+} {
+  return parseAccountUsernames(text ?? '');
+}
+
+/**
+ * Normalize an Apify following-list payload into the same valid/invalid
+ * shape as paste and CSV import.
+ */
+export function parseAccountsFromFollowingList(
+  accounts: readonly string[] | null | undefined
+): {
+  valid: string[];
+  invalid: string[];
+} {
+  if (!accounts || accounts.length === 0) {
+    return { valid: [], invalid: [] };
+  }
+  return parseAccountUsernames(accounts.join(','));
+}
+
 export function readRememberedCity(
   storage?: StorageLike | null,
   fallback: string = ALL_CITIES

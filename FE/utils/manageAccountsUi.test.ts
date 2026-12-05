@@ -23,6 +23,8 @@ import {
   isValidInstagramUsername,
   normalizeUsername,
   parseAccountUsernames,
+  parseAccountsFromFollowingList,
+  parseAccountsFromImportFile,
   parseLastRunMs,
   readRememberedCity,
   sortManageAccounts,
@@ -93,6 +95,33 @@ test('parseAccountUsernames handles single, bulk, dupes, invalid', () => {
   );
   assert.deepEqual(parsed.valid, ['alpha', 'beta', 'ok_user']);
   assert.deepEqual(parsed.invalid, ['gamma!']);
+});
+
+test('parseAccountsFromImportFile accepts CSV/txt handle blobs', () => {
+  const parsed = parseAccountsFromImportFile(
+    '@club.one, club.two\nclub.one\nno!pe,ok_user'
+  );
+  assert.deepEqual(parsed.valid, ['club.one', 'club.two', 'ok_user']);
+  assert.deepEqual(parsed.invalid, ['no!pe']);
+});
+
+test('parseAccountsFromFollowingList normalizes Apify payloads', () => {
+  assert.deepEqual(parseAccountsFromFollowingList(undefined), {
+    valid: [],
+    invalid: [],
+  });
+  assert.deepEqual(parseAccountsFromFollowingList([]), {
+    valid: [],
+    invalid: [],
+  });
+  const parsed = parseAccountsFromFollowingList([
+    '@Alpha',
+    'beta',
+    'Alpha',
+    'no!pe',
+  ]);
+  assert.deepEqual(parsed.valid, ['alpha', 'beta']);
+  assert.deepEqual(parsed.invalid, ['no!pe']);
 });
 
 test('city memory round-trips and defaults to All cities', () => {
