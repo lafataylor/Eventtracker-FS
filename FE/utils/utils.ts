@@ -450,6 +450,11 @@ export {
   sharedEventCityPath,
   sharedEventClosePath,
   isSharedEventPage,
+  pwaManifestHref,
+  pwaStartUrlFromPath,
+  buildWebManifest,
+  rootRedirectPath,
+  WEB_MANIFEST_PATH,
 } from './locationSlug';
 
 export const extractLocationsFromEvents = (events: Event[]): string[] => {

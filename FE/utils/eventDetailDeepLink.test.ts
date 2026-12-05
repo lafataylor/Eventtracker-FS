@@ -15,12 +15,13 @@ const shareSrc = readFileSync(
   join(here, '../pages/event/share/[id].tsx'),
   'utf8'
 );
-const manifestSrc = readFileSync(
-  join(here, '../public/manifest.webmanifest'),
-  'utf8'
-);
 const documentSrc = readFileSync(
   join(here, '../pages/_document.tsx'),
+  'utf8'
+);
+const appSrc = readFileSync(join(here, '../pages/_app.tsx'), 'utf8');
+const manifestApiSrc = readFileSync(
+  join(here, '../pages/api/manifest.ts'),
   'utf8'
 );
 const locationDropdownSrc = readFileSync(
@@ -68,14 +69,15 @@ test('share page redirects into city ?event= deep link, does not nest Home', () 
   assert.doesNotMatch(shareSrc, /<Home\s*\/>/);
 });
 
-test('web manifest scopes the whole site so city hops stay in-app (LAF-183)', () => {
-  const manifest = JSON.parse(manifestSrc);
-  assert.equal(manifest.scope, '/');
-  assert.equal(manifest.display, 'standalone');
-  assert.equal(manifest.start_url, '/');
-  assert.match(documentSrc, /rel="manifest"/);
+test('web manifest scopes the whole site; start_url is city-aware (LAF-183/184)', () => {
+  // Dynamic /api/manifest keeps scope "/" (city hops stay in-app) while
+  // start_url follows the page via _app → pwaManifestHref (LAF-184).
+  assert.match(manifestApiSrc, /buildWebManifest/);
+  assert.match(manifestApiSrc, /scope/);
+  assert.match(appSrc, /pwaManifestHref/);
+  assert.match(appSrc, /rel="manifest"/);
   assert.match(documentSrc, /apple-mobile-web-app-capable/);
-  assert.match(documentSrc, /manifest\.webmanifest/);
+  assert.doesNotMatch(documentSrc, /manifest\.webmanifest/);
 });
 
 test('city dropdown remembers lastCity before navigating', () => {

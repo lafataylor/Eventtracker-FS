@@ -6,19 +6,10 @@ const nextConfig = {
   },
   trailingSlash: true,
   async redirects() {
-    // Dashless city URLs — same rule as FE/utils/locationSlug.ts.
-    return [
-      {
-        source: '/',
-        destination: '/mexicocity',
-        permanent: true,
-      },
-      {
-        source: '/es',
-        destination: '/es/mexicocity',
-        permanent: true,
-      },
-    ];
+    // Root "/" and "/es" redirect in middleware so lastCity can win over a
+    // hardcoded Mexico City start (LAF-184). Dashless city URLs — same rule
+    // as FE/utils/locationSlug.ts.
+    return [];
   },
 };
 
