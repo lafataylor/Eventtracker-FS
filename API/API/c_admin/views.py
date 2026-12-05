@@ -16,6 +16,12 @@ from .gazetteer_suggest import (
     suggest_osm_aliases,
 )
 from .places_suggest import suggest_neighborhood_aliases
+from .script_forms import (
+    expand_missing_script_forms,
+    local_places_language_codes,
+    script_fill_language_codes,
+    scripts_added_count,
+)
 from event.models import Execution, Feedback
 from .serializers import AccountSerializer, LogsSerializer, KeywordsSerializer, UserFeedbackSerializer, GeocodingCacheSerializer, AccountDetailSerializer
 from event.serializers import EventSerializer, ExecutionSerializer, FeedbackSerializer
@@ -1325,14 +1331,21 @@ def suggest_city_places(request):
         return InvalidParameters()
 
     places = []
+    places_local = []
     osm = []
     places_error = None
     osm_error = None
+    # LAF-157: for metros whose primary language uses a non-Latin script,
+    # also ask Places in that language (trusted local names) and expand
+    # deterministic kana from Latin stems after merge.
+    local_langs = local_places_language_codes(lat_f, lng_f, name)
+    fill_langs = script_fill_language_codes(lat_f, lng_f, name)
 
     # Run Places + OSM together. After #132 Places can issue dozens of Google
     # calls; waiting for them before Overpass made Regenerate exceed the FE
     # axios timeout → "Neighborhood suggestions unavailable" with 0 chips
     # even when OSM would have returned Tokyo wards (LAF-151 / live after #135).
+    # Local-script Places (text-search only) runs in parallel when needed.
     def _run_places():
         return suggest_neighborhood_aliases(
             name,
@@ -1340,6 +1353,17 @@ def suggest_city_places(request):
             lng=lng_f,
             radius_m=radius_m,
             api_key=GOOGLE_MAPS_API_KEY,
+        )
+
+    def _run_places_local(language_code):
+        return suggest_neighborhood_aliases(
+            name,
+            lat=lat_f,
+            lng=lng_f,
+            radius_m=radius_m,
+            api_key=GOOGLE_MAPS_API_KEY,
+            language_code=language_code,
+            text_search_only=True,
         )
 
     def _run_osm():
@@ -1350,11 +1374,14 @@ def suggest_city_places(request):
             radius_m=radius_m,
         )
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    workers = 2 + len(local_langs)
+    with ThreadPoolExecutor(max_workers=max(2, workers)) as pool:
         futures = {
             pool.submit(_run_places): 'places',
             pool.submit(_run_osm): 'osm',
         }
+        for lang in local_langs:
+            futures[pool.submit(_run_places_local, lang)] = 'places_local:%s' % lang
         for future in as_completed(futures):
             source = futures[future]
             try:
@@ -1363,38 +1390,58 @@ def suggest_city_places(request):
                 if source == 'places':
                     places_error = e
                     logger.error('Places suggest request failed: %s', e)
-                else:
+                elif source == 'osm':
                     osm_error = e
                     logger.error(
                         'OSM gazetteer suggest request failed: %s', e
+                    )
+                else:
+                    logger.warning(
+                        'Places local-script suggest failed (%s): %s',
+                        source, e,
                     )
                 continue
             except Exception as e:
                 if source == 'places':
                     places_error = e
                     logger.error('Places suggest failed: %s', e)
-                else:
+                elif source == 'osm':
                     osm_error = e
                     logger.error('OSM gazetteer suggest failed: %s', e)
+                else:
+                    logger.warning(
+                        'Places local-script suggest failed (%s): %s',
+                        source, e,
+                    )
                 continue
             if source == 'places':
                 places = result
-            else:
+            elif source == 'osm':
                 osm = result
+            else:
+                places_local.extend(result)
 
-    suggestions = merge_alias_suggestion_lists(places, osm)
+    suggestions = merge_alias_suggestion_lists(places, places_local, osm)
     if not suggestions and places_error and osm_error:
         return ServerProcessingError(
             message='Neighborhood suggestions unavailable right now')
 
+    before_expand = list(suggestions)
+    suggestions = expand_missing_script_forms(
+        suggestions, languages=fill_langs, city_name=name,
+    )
+
     return Success({
         'name': name.strip(),
-        # FE Accept UI still reads places_suggestions (merged Places + OSM).
+        # FE Accept UI still reads places_suggestions (merged Places + OSM
+        # + local-script Places + deterministic kana fills).
         'places_suggestions': suggestions,
         'coverage_radius_miles': radius_miles_from_m(radius_m),
         'suggestion_sources': {
             'places': len(places),
             'osm': len(osm),
+            'places_local': len(places_local),
+            'local_scripts': scripts_added_count(before_expand, suggestions),
         },
     })
 

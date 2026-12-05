@@ -441,12 +441,15 @@ class PlacesSuggestApiTests(TestCase):
         body = res.json()
         self.assertEqual(body['name'], 'Berlin')
         self.assertEqual(body['places_suggestions'], ['Kreuzberg', 'Neukölln'])
+        # Latin-script metro: one Places pass (no local-script dual pass).
         mock_suggest.assert_called_once()
         mock_osm.assert_called_once()
         kwargs = mock_suggest.call_args.kwargs
         self.assertAlmostEqual(kwargs['lat'], 52.52)
         self.assertAlmostEqual(kwargs['lng'], 13.40)
         self.assertAlmostEqual(kwargs['radius_m'], 40000.0)
+        self.assertEqual(body['suggestion_sources']['places'], 2)
+        self.assertEqual(body['suggestion_sources']['local_scripts'], 0)
 
     def test_suggest_requires_name(self):
         res = self.client.get('/v1/admin/cities/suggest/', **self._auth())
@@ -472,14 +475,13 @@ class PlacesSuggestApiTests(TestCase):
         )
         self.assertEqual(res.status_code, 200)
         body = res.json()
-        self.assertEqual(
-            body['places_suggestions'],
-            ['Shibuya-ku', 'Harajuku'],
-        )
-        self.assertEqual(
-            body['suggestion_sources'],
-            {'places': 0, 'osm': 2},
-        )
+        suggestions = body['places_suggestions']
+        self.assertEqual(suggestions[0:2], ['Shibuya-ku', 'Harajuku'])
+        # Kana still filled from the OSM Latin labels after Places fails.
+        self.assertIn('シブヤ', suggestions)
+        self.assertIn('ハラジュク', suggestions)
+        self.assertEqual(body['suggestion_sources']['places'], 0)
+        self.assertEqual(body['suggestion_sources']['osm'], 2)
 
     @patch('c_admin.views.suggest_osm_aliases')
     @patch('c_admin.views.suggest_neighborhood_aliases')
@@ -514,8 +516,8 @@ class PlacesSuggestApiTests(TestCase):
         self.assertEqual(res.status_code, 200)
         body = res.json()
         suggestions = body['places_suggestions']
+        # Synthetic P-/O- labels are not romaji place stems — no kana inflation.
         self.assertEqual(len(suggestions), 650)
-        self.assertEqual(
-            body['suggestion_sources'],
-            {'places': 200, 'osm': 450},
-        )
+        self.assertEqual(body['suggestion_sources']['places'], 200)
+        self.assertEqual(body['suggestion_sources']['osm'], 450)
+        self.assertEqual(body['suggestion_sources']['local_scripts'], 0)

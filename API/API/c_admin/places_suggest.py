@@ -262,17 +262,21 @@ def _post_json(session, url, api_key, field_mask, body, timeout=12):
     return response.json()
 
 
-def _text_search_pages(session, api_key, text_query, bias, errors=None):
+def _text_search_pages(
+        session, api_key, text_query, bias, errors=None, language_code=None):
     """Yield Text Search payloads, following nextPageToken up to _MAX_TEXT_PAGES.
 
     Soft-fails a page on transport/HTTP error (log + stop that query) so one
     bad page does not wipe earlier Places chips. Appends the exception to
-    ``errors`` when provided.
+    ``errors`` when provided. Optional ``language_code`` asks Google for
+    display names in that language (LAF-157 local-script Suggest pass).
     """
     body = {
         'textQuery': text_query,
         'pageSize': _PAGE_SIZE,
     }
+    if language_code:
+        body['languageCode'] = language_code
     if bias:
         body['locationBias'] = bias
     page_token = None
@@ -303,6 +307,12 @@ def _text_search_pages(session, api_key, text_query, bias, errors=None):
             break
 
 
+# Local-script Places pass (LAF-157): Text Search only — skip the heavy
+# letter-prefix Autocomplete rounds. Runs in parallel with the default pass;
+# shorter wall clock so Regenerate stays under the FE timeout.
+_LOCAL_SCRIPT_PLACES_WALL_CLOCK_SEC = 45.0
+
+
 def suggest_neighborhood_aliases(
     city_name,
     *,
@@ -311,6 +321,8 @@ def suggest_neighborhood_aliases(
     radius_m=None,
     api_key=None,
     session=None,
+    language_code=None,
+    text_search_only=False,
 ):
     """Return neighborhood / district name strings for a city.
 
@@ -324,6 +336,11 @@ def suggest_neighborhood_aliases(
     ``radius_m`` biases Text Search / Autocomplete (default ~25 mi / 40 km). Setup
     only — never call from ingest. Phase 3: optional ServedCity coverage
     radius replaces the hard default when provided.
+
+    ``language_code`` (e.g. ``ja``) asks Places for display names in that
+    language so Suggest can fill local scripts from trusted Google labels
+    (LAF-157). ``text_search_only`` skips Autocomplete — used for the parallel
+    local-script pass to keep cost/latency down.
     """
     name = _normalize_label(city_name)
     if not name:
@@ -343,7 +360,12 @@ def suggest_neighborhood_aliases(
     collected = []
     seen = set()
     errors = []
-    deadline = time.monotonic() + _PLACES_WALL_CLOCK_SEC
+    wall = (
+        _LOCAL_SCRIPT_PLACES_WALL_CLOCK_SEC
+        if (language_code or text_search_only)
+        else _PLACES_WALL_CLOCK_SEC
+    )
+    deadline = time.monotonic() + wall
 
     def _timed_out():
         return time.monotonic() >= deadline
@@ -354,11 +376,17 @@ def suggest_neighborhood_aliases(
                 break
             text_query = template % name
             for text_payload in _text_search_pages(
-                    session, key, text_query, bias, errors=errors):
+                    session, key, text_query, bias, errors=errors,
+                    language_code=language_code):
                 for label in _names_from_text_search(text_payload, city_key):
                     _add_suggestion(collected, seen, label, city_key)
                 if _timed_out():
                     break
+
+        if text_search_only:
+            if not collected and errors:
+                raise errors[-1]
+            return collected
 
         # Autocomplete fills named sublocalities Text Search misses.
         # 1) Phrased inputs with (regions) — still catches nearby municipalities.
@@ -384,6 +412,8 @@ def suggest_neighborhood_aliases(
                 'input': input_text,
                 'includedPrimaryTypes': primary_types,
             }
+            if language_code:
+                auto_body['languageCode'] = language_code
             if bias:
                 auto_body['locationBias'] = bias
             try:
