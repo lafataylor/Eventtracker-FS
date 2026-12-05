@@ -29,6 +29,12 @@ import {
   venueForGeocode,
   venueGeocodeQueries,
 } from '../../utils/venueGeocodeQuery';
+import { persistVenueCoords } from '../../utils/persistVenueCoords';
+import {
+  eventsNeedingGeocode,
+  seedCoordsFromEvents,
+  shouldBlockMapForGeocode,
+} from '../../utils/progressiveVenueGeocode';
 
 interface EventsSectionProps {
   title: string;
@@ -272,6 +278,8 @@ const EventsSection = ({
   const [isGeocoding, setIsGeocoding] = useState(false);
   const [geocodingProgress, setGeocodingProgress] = useState({ processed: 0, total: 0 });
   const hasGeocoded = useRef(false);
+  const eventCoordinatesRef = useRef<EventCoordinates>({});
+  eventCoordinatesRef.current = eventCoordinates;
 
   // Add keyboard shortcut handler for Shift+M
   useEffect(() => {
@@ -321,150 +329,142 @@ const EventsSection = ({
     setUserFirstName(userFirstNameFromSession || '');
   }, []);
 
-  // Seed map pins from GeocodingCache coords already on the venue payload
-  // so out-of-region styling works before any live geocode round-trip.
+  // Seed map pins from coords already on the venue payload (persisted or
+  // GeocodingCache enrichment) so Shift+M paints immediately.
   useEffect(() => {
     if (!events?.length) return;
+    const seeded = seedCoordsFromEvents(events);
+    if (!Object.keys(seeded).length) return;
     setEventCoordinates((prev) => {
       let changed = false;
       const next = { ...prev };
-      for (const event of events) {
-        if (next[event.id]) continue;
-        const cached = coordsFromVenue(event.venue);
-        if (cached) {
-          next[event.id] = cached;
-          changed = true;
-        }
+      for (const [idStr, coords] of Object.entries(seeded)) {
+        const id = Number(idStr);
+        if (next[id]) continue;
+        next[id] = coords;
+        changed = true;
       }
       return changed ? next : prev;
     });
   }, [events]);
 
-  // Geocode event addresses when map view is activated
+  // Progressive fill: known pins already on the map; geocode missing
+  // name/street venues in the background and persist each hit (LAF-171).
   useEffect(() => {
-    // Only geocode if map view is active, there are events, and we haven't geocoded yet
-    if (isMapView && events && events.length > 0 && !hasGeocoded.current) {
-      const geocodeEvents = async () => {
-        setIsGeocoding(true);
-        setGeocodingProgress({ processed: 0, total: events.length });
-        let validCoordinates: google.maps.LatLngLiteral[] = [];
-        let processedCount = 0;
-        
-        console.log(`Starting geocoding for ${events.length} events`);
-        
-        // Process events in batches to avoid rate limits
-        const batch = 5;
-        for (let i = 0; i < events.length; i += batch) {
-          const batchEvents = events.slice(i, i + batch);
-          
-          await Promise.all(
-            batchEvents.map(async (event) => {
-              // Prefer coords already on the venue or from an earlier pass.
-              // Functional update so seeds that landed after this effect
-              // closed over an empty eventCoordinates are still honored.
-              const seeded = coordsFromVenue(event.venue);
-              let existing: google.maps.LatLngLiteral | null = null;
-              setEventCoordinates((prev) => {
-                existing = prev[event.id] || seeded;
-                if (!existing) return prev;
-                if (prev[event.id]) return prev;
-                return { ...prev, [event.id]: existing };
-              });
-              if (existing) {
-                console.log(
-                  `Event ${event.id} already has coordinates:`,
-                  existing
-                );
-                validCoordinates.push(existing);
-                processedCount++;
-                return;
-              }
+    if (!isMapView || !events?.length || hasGeocoded.current) return;
 
-              // Cards show venue.name even when address is null (~60% of
-              // rows). Try street, then name+region, then city-only.
-              // Borrow forLocation when venue.city is empty (Tokyo Blue Note).
-              const queries = venueGeocodeQueries(
-                venueForGeocode(event.venue, [
-                  event.forLocation,
-                  event.poster?.forLocation,
-                  locationName,
-                ])
-              );
-              if (queries.length === 0) {
-                console.log(
-                  `Event ${event.id} has no geocodeable venue fields`
-                );
-                processedCount++;
-                return;
-              }
+    let cancelled = false;
 
-              try {
-                let placed = false;
-                for (const query of queries) {
-                  console.log(
-                    `Geocoding event ${event.id} with query: ${query}`
-                  );
-                  const coords = await geocodeLocation(query);
-                  if (coords) {
-                    console.log(
-                      `Successfully geocoded event ${event.id}:`,
-                      coords
-                    );
-                    setEventCoordinates((prev) => ({
-                      ...prev,
-                      [event.id]: coords,
-                    }));
-                    validCoordinates.push(coords);
-                    placed = true;
-                    break;
-                  }
-                }
-                if (!placed) {
-                  console.log(
-                    `No coordinates returned for event ${event.id} after ${queries.length} queries`
-                  );
-                }
-              } catch (error) {
-                console.error(
-                  `Failed to geocode venue for event ${event.id}:`,
-                  error
-                );
-              }
-
-              processedCount++;
-            })
-          );
-          
-          // Update progress after each batch
-          setGeocodingProgress(prev => ({ ...prev, processed: processedCount }));
-          
-          // Small delay between batches to avoid rate limits
-          if (i + batch < events.length) {
-            await new Promise(resolve => setTimeout(resolve, 200));
+    const geocodeMissing = async () => {
+      const seeds = seedCoordsFromEvents(events);
+      const baseline: Record<number, google.maps.LatLngLiteral | null> = {
+        ...eventCoordinatesRef.current,
+        ...seeds,
+      };
+      setEventCoordinates((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const [idStr, coords] of Object.entries(seeds)) {
+          const id = Number(idStr);
+          if (!next[id]) {
+            next[id] = coords;
+            changed = true;
           }
         }
-        
-        console.log(`Geocoding complete. Found coordinates for ${validCoordinates.length} events`);
-        
-        // Prefer in-region pins when fitting the map (out-of-region still drawn).
-        const inRegionCoords = validCoordinates.filter(
-          (coords) => !eventIsOutsideRegion({ venue: null }, locationName, coords)
-        );
-        const fitCoords =
-          inRegionCoords.length > 0 ? inRegionCoords : validCoordinates;
-        if (fitCoords.length > 0) {
-          const centerLat = fitCoords.reduce((sum, coord) => sum + coord.lat, 0) / fitCoords.length;
-          const centerLng = fitCoords.reduce((sum, coord) => sum + coord.lng, 0) / fitCoords.length;
-          setMapCenter({ lat: centerLat, lng: centerLng });
-        }
-        
-        setIsGeocoding(false);
-        setGeocodingProgress({ processed: 0, total: 0 });
+        return changed ? next : prev;
+      });
+
+      const missing = eventsNeedingGeocode(events, baseline);
+      if (missing.length === 0) {
         hasGeocoded.current = true;
-      };
-      
-      geocodeEvents();
-    }
+        return;
+      }
+
+      setIsGeocoding(true);
+      setGeocodingProgress({ processed: 0, total: missing.length });
+      console.log(
+        `Progressive geocode: ${Object.keys(seeds).length} seeded, ${missing.length} to look up`
+      );
+
+      const batch = 5;
+      let processedCount = 0;
+
+      for (let i = 0; i < missing.length; i += batch) {
+        if (cancelled) return;
+        const batchEvents = missing.slice(i, i + batch);
+
+        await Promise.all(
+          batchEvents.map(async (event) => {
+            if (cancelled) return;
+            if (eventCoordinatesRef.current[event.id]) {
+              processedCount++;
+              return;
+            }
+
+            const queries = venueGeocodeQueries(
+              venueForGeocode(event.venue, [
+                event.forLocation,
+                event.poster?.forLocation,
+                locationName,
+              ])
+            );
+            if (queries.length === 0) {
+              processedCount++;
+              return;
+            }
+
+            try {
+              for (const query of queries) {
+                if (cancelled) return;
+                const coords = await geocodeLocation(query);
+                if (!coords) continue;
+                setEventCoordinates((prev) => ({
+                  ...prev,
+                  [event.id]: coords,
+                }));
+                const venueId = event.venue?.id;
+                if (typeof venueId === 'number') {
+                  void persistVenueCoords({
+                    venueId,
+                    lat: coords.lat,
+                    lng: coords.lng,
+                    address: query,
+                  });
+                }
+                break;
+              }
+            } catch (error) {
+              console.error(
+                `Failed to geocode venue for event ${event.id}:`,
+                error
+              );
+            }
+            processedCount++;
+          })
+        );
+
+        if (!cancelled) {
+          setGeocodingProgress((prev) => ({
+            ...prev,
+            processed: processedCount,
+          }));
+        }
+
+        if (i + batch < missing.length) {
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+      }
+
+      if (cancelled) return;
+      setIsGeocoding(false);
+      setGeocodingProgress({ processed: 0, total: 0 });
+      hasGeocoded.current = true;
+    };
+
+    void geocodeMissing();
+    return () => {
+      cancelled = true;
+    };
   }, [isMapView, events, locationName]);
 
   const resolveOutside = (event: Event) =>
@@ -636,25 +636,21 @@ const EventsSection = ({
                     <Spinner colorClass={'text-beaming-orange'} size={48} />
                   </div>
                 )}
-                {isGeocoding && !isLoading && Object.keys(eventCoordinates).length === 0 && (
-                  <div className="absolute top-0 left-0 w-full h-full flex items-center justify-center bg-slate-black bg-opacity-30 rounded-xl">
-                    <div className="bg-white rounded-lg p-4 flex flex-col items-center gap-3">
-                      <Spinner colorClass={'text-beaming-orange'} size={24} />
-                      <span className="text-midnight font-medium">Loading event locations...</span>
-                      <div className="text-xs text-midnight opacity-70">
-                        {geocodingProgress.processed} of {geocodingProgress.total} events processed
-                      </div>
-                    </div>
-                  </div>
-                )}
-                
-                {/* Show a subtle loading indicator when geocoding but we already have some markers */}
-                {isGeocoding && !isLoading && Object.keys(eventCoordinates).length > 0 && (
+                {/* Never block first paint — seeded pins show immediately;
+                    missing name geocodes fill in the corner (LAF-171). */}
+                {isGeocoding &&
+                  !isLoading &&
+                  !shouldBlockMapForGeocode(
+                    Object.keys(eventCoordinates).length,
+                    isGeocoding
+                  ) && (
                   <div className="absolute top-4 right-4 bg-white rounded-lg px-3 py-2 shadow-md">
                     <div className="flex items-center gap-2">
                       <Spinner colorClass={'text-beaming-orange'} size={16} />
                       <span className="text-xs text-midnight">
-                        Processing events...
+                        {geocodingProgress.total > 0
+                          ? `${geocodingProgress.processed}/${geocodingProgress.total} locations…`
+                          : 'Finding locations…'}
                       </span>
                     </div>
                   </div>

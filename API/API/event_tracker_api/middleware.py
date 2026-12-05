@@ -31,6 +31,7 @@ class CustomAuthenticationMiddleware:
             "event/favorites/remove/",
             "event/favorites/",
             "admin/geocode/",
+            "admin/geocode/persist/",
             "admin/geocode/stats/"
         ]
     ]

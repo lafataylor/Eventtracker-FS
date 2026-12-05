@@ -64,8 +64,8 @@ export interface Venue {
   city: string | null;
   state: string | null;
   country: string | null;
-  // Optional: filled from GeocodingCache when that address was already
-  // geocoded (map view). Used for out-of-region sort; not a Venue column.
+  // Optional: Venue columns (on-demand persist) and/or GeocodingCache
+  // enrichment on the feed. Used for map pins + out-of-region sort.
   latitude?: number | null;
   longitude?: number | null;
 }

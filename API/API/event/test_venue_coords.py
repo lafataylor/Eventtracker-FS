@@ -117,8 +117,10 @@ class EventSerializerVenueCoordsTests(TestCase):
         )
         event = Event.objects.create(name='Day', venue=venue, is_event=True)
         data = EventSerializer(event).data
-        self.assertNotIn('latitude', data['venue'])
-        self.assertNotIn('longitude', data['venue'])
+        # Venue columns exist (LAF-171); uncached rows stay null rather than
+        # omitting the keys.
+        self.assertIsNone(data['venue'].get('latitude'))
+        self.assertIsNone(data['venue'].get('longitude'))
 
     def test_many_serializer_attaches_cached_coords_once(self):
         from event.models import Event

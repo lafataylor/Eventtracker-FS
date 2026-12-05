@@ -125,40 +125,6 @@ function venueHasPlaceFields(venue?: VenueLike | null): boolean {
 }
 
 /**
- * Detail modal: only make the venue line a map link when we have a real
- * destination (street/region and/or cached coords). Name alone — Club Harlem
- * with null address/city/coords — used to look clickable, then openMap built
- * an empty Google Maps search from address fields only. Bare-name geocode is
- * also ambiguous (Harlem NY). 2026-12-04.
- */
-export function venueHasMapLinkDestination(
-  venue?: VenueMapLinkLike | null
-): boolean {
-  if (!venue) return false;
-  if (coordsFromMapLinkVenue(venue)) return true;
-  return venueHasPlaceFields(venue);
-}
-
-/**
- * Query for MapDialog / Open in Maps. Null when the venue line should not
- * link. Prefer name+region / street when place fields exist; coords-only
- * falls back to lat,lng (never bare name). Does not borrow forLocation —
- * that bias is for Favorites pins, not the public detail destination.
- */
-export function venueMapLinkQuery(
-  venue?: VenueMapLinkLike | null
-): string | null {
-  if (!venueHasMapLinkDestination(venue)) return null;
-  if (venueHasPlaceFields(venue)) {
-    const q = primaryVenueGeocodeQuery(venue);
-    if (q) return q;
-  }
-  const coords = coordsFromMapLinkVenue(venue);
-  if (coords) return `${coords.lat},${coords.lng}`;
-  return null;
-}
-
-/**
  * Fill missing venue.city from event/poster forLocation so a name-only
  * venue like "Blue Note" with forLocation=Tokyo becomes "Blue Note, Tokyo".
  */
@@ -173,6 +139,51 @@ export function venueForGeocode(
     .find((h) => h && h !== 'N/A' && h !== '...');
   if (!hint) return venue;
   return { ...venue, city: hint };
+}
+
+/**
+ * Detail modal: link when we have coords, street/region, or a venue name
+ * plus a metro hint (forLocation / account city). Bare name with no city
+ * bias stays unlinked — "Club Harlem" alone geocodes to NYC. 2026-12-04;
+ * LAF-171: on-demand name+metro is allowed so map/detail can geocode once
+ * and persist the pin for later viewers.
+ */
+export function venueHasMapLinkDestination(
+  venue?: VenueMapLinkLike | null,
+  locationHints?: Array<string | null | undefined>
+): boolean {
+  if (!venue) return false;
+  if (coordsFromMapLinkVenue(venue)) return true;
+  if (venueHasPlaceFields(venue)) return true;
+  if (!(venue.name || '').trim()) return false;
+  const withHint = venueForGeocode(venue, locationHints);
+  return Boolean((withHint?.city || '').trim());
+}
+
+/**
+ * Query for MapDialog / Open in Maps. Null when the venue line should not
+ * link. Prefer street / name+region; borrow forLocation when city empty so
+ * on-demand geocode can run and persist. Coords-only → lat,lng.
+ */
+export function venueMapLinkQuery(
+  venue?: VenueMapLinkLike | null,
+  locationHints?: Array<string | null | undefined>
+): string | null {
+  if (!venueHasMapLinkDestination(venue, locationHints)) return null;
+  const enriched = venueForGeocode(venue, locationHints) || venue;
+  // Street/region (or name+metro after hint) before raw lat,lng.
+  if (venueHasPlaceFields(enriched)) {
+    const q = primaryVenueGeocodeQuery(enriched);
+    if (q) return q;
+  }
+  const coords = coordsFromMapLinkVenue(venue);
+  if (coords) return `${coords.lat},${coords.lng}`;
+  // Name + borrowed metro only — never bare name.
+  if ((enriched?.name || '').trim() && (enriched?.city || '').trim()) {
+    const q = primaryVenueGeocodeQuery(enriched);
+    if (q) return q;
+  }
+  return null;
 }
 
 /** Honest map footer: warn only when some listed events lack pins. */

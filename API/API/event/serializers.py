@@ -4,14 +4,33 @@ from .models import Event, Venue, Account, Execution, Feedback
 from .venue_coords import build_venue_coords_map
 
 
+def _metro_hint_for_event(event):
+    raw = getattr(event, 'forLocation', None)
+    if not (raw or '').strip():
+        poster = getattr(event, 'poster', None)
+        raw = getattr(poster, 'forLocation', None) if poster else None
+    if not (raw or '').strip():
+        return None
+    return raw.split(',', 1)[0].strip() or None
+
+
 class EventListSerializer(ListSerializer):
-    """Bulk-attach GeocodingCache coords once per page of events."""
+    """Bulk-attach stored / cached coords once per page of events."""
 
     def to_representation(self, data):
         iterable = data.all() if hasattr(data, 'all') else data
         events = list(iterable)
         venues = [getattr(event, 'venue', None) for event in events]
-        self.child.context['venue_coords'] = build_venue_coords_map(venues)
+        metro_hints = {}
+        for event in events:
+            venue = getattr(event, 'venue', None)
+            if venue is None:
+                continue
+            hint = _metro_hint_for_event(event)
+            if hint:
+                metro_hints[venue.id] = hint
+        self.child.context['venue_coords'] = build_venue_coords_map(
+            venues, metro_hints=metro_hints)
         return super().to_representation(events)
 
 
@@ -32,15 +51,25 @@ class EventSerializer(ModelSerializer):
         if obj.venue is None:
             return None
         _venue = VenueSerializer(obj.venue, many=False).data
-        coords_map = self.context.get('venue_coords')
-        if coords_map is None:
-            # Single-event serialize (detail / favorites item): one lookup.
-            coords_map = build_venue_coords_map([obj.venue])
-            self.context['venue_coords'] = coords_map
-        coords = coords_map.get(obj.venue_id)
-        if coords is not None:
-            _venue['latitude'] = coords[0]
-            _venue['longitude'] = coords[1]
+        # Prefer columns already on the venue; fill from cache when empty.
+        has_stored = (
+            _venue.get('latitude') is not None
+            and _venue.get('longitude') is not None
+        )
+        if not has_stored:
+            coords_map = self.context.get('venue_coords')
+            if coords_map is None:
+                hint = _metro_hint_for_event(obj)
+                metro_hints = (
+                    {obj.venue_id: hint} if hint and obj.venue_id else None
+                )
+                coords_map = build_venue_coords_map(
+                    [obj.venue], metro_hints=metro_hints)
+                self.context['venue_coords'] = coords_map
+            coords = coords_map.get(obj.venue_id)
+            if coords is not None:
+                _venue['latitude'] = coords[0]
+                _venue['longitude'] = coords[1]
         return _venue
 
     def get_poster(self, obj):

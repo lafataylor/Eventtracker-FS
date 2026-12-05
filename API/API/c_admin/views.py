@@ -744,6 +744,46 @@ def geocode_address(request):
         return ServerProcessingError(message=f"Unexpected error: {str(e)}")
 
 
+@api_view(["POST"])
+def persist_venue_geocode(request):
+    """Fill-empty persist of on-demand map/detail geocode onto a Venue.
+
+    Public (same allowlist as /admin/geocode/): the first viewer who opens
+    the day map pays one Maps call; this writes lat/lng so later viewers
+    get the pin from the feed without re-calling Google. Never overwrites
+    an existing pin. Optional address also seeds GeocodingCache.
+    LAF-171 / 2026-12-04.
+    """
+    from event.models import Venue
+    from event.venue_coords import persist_venue_coords
+
+    body = request.data if isinstance(request.data, dict) else {}
+    venue_id = body.get('venue_id') or body.get('venueId')
+    latitude = body.get('latitude', body.get('lat'))
+    longitude = body.get('longitude', body.get('lng'))
+    address = body.get('address') or body.get('query')
+
+    if venue_id is None or latitude is None or longitude is None:
+        return MissingInformation()
+
+    try:
+        venue = Venue.objects.filter(pk=venue_id).first()
+        if venue is None:
+            return MissingInformation()
+        wrote_venue, wrote_cache = persist_venue_coords(
+            venue, latitude, longitude, address=address)
+        return Success({
+            'venue_id': venue.id,
+            'latitude': venue.latitude,
+            'longitude': venue.longitude,
+            'wrote_venue': wrote_venue,
+            'wrote_cache': wrote_cache,
+        })
+    except Exception as e:
+        logger.error(f'persist_venue_geocode failed: {e}')
+        return ServerProcessingError(message=f'Persist failed: {str(e)}')
+
+
 @api_view(["GET"])
 def get_cached_geocoding_stats(request):
     """

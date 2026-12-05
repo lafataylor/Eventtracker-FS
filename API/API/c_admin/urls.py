@@ -18,6 +18,7 @@ urlpatterns = [
     path("admin/feedback/", AdminFeedback.as_view()),
     path("admin/uploadImage/", upload_image),
     path("admin/geocode/", geocode_address),
+    path("admin/geocode/persist/", persist_venue_geocode),
     path("admin/geocode/stats/", get_cached_geocoding_stats),
     path("admin/geocode/clear/", clear_geocoding_cache),
     path("admin/details/", AdminAccountDetails.as_view()),

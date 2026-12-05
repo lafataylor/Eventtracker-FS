@@ -9,6 +9,10 @@ class Venue(models.Model):
     city = models.CharField(max_length=50, null=True)
     state = models.CharField(max_length=50, null=True)
     country = models.CharField(max_length=50, null=True)
+    # Filled by on-demand map/detail geocode (LAF-171). First viewer pays
+    # one Maps call; later feeds reuse these without re-calling Google.
+    latitude = models.FloatField(null=True, blank=True)
+    longitude = models.FloatField(null=True, blank=True)
 
 
 class Execution(models.Model):
