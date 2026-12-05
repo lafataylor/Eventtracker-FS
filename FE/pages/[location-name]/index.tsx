@@ -870,7 +870,9 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
         <meta name="twitter:card" content="summary_large_image" />
       </Head>
       <nav
-        className={`fixed top-0 left-0 w-[100vw] flex md:flex-row flex-wrap flex-col gap-4 justify-between py-4 border-0 z-10 bg-midnight transition-transform duration-300 ex:gap-6 ex:mx-10 ex:ml-0 ex:pl-10 ex:py-6 ex:px-0 ex:pr-[56px] ${
+        // z-50: Google Maps / Radar stacking must not cover the city switcher
+        // (owner could not hop CDMX → LA while Radar was open, 2026-12-04).
+        className={`fixed top-0 left-0 w-[100vw] flex md:flex-row flex-wrap flex-col gap-4 justify-between py-4 border-0 z-50 bg-midnight transition-transform duration-300 ex:gap-6 ex:mx-10 ex:ml-0 ex:pl-10 ex:py-6 ex:px-0 ex:pr-[56px] ${
           isNavbarVisible ? 'translate-y-0' : '-translate-y-full'
         } ${isAtTop ? 'border-0' : 'border-b-[2px] border-slate-black'}`}
       >

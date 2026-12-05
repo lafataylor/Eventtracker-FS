@@ -126,3 +126,31 @@ export function detectSweepCrossing(
 export function isRadarSettled(elapsedMs: number, periodMs = RADAR_PERIOD_MS): boolean {
   return elapsedMs >= periodMs;
 }
+
+/**
+ * True when Radar should drop .settled and restart the strong first sweep —
+ * city origin moved (e.g. LA flash → Mexico City pin) or first origin landed.
+ */
+export function shouldRestartRadarSweep(
+  prevOrigin: { lat: number; lng: number } | null | undefined,
+  nextOrigin: { lat: number; lng: number } | null | undefined
+): boolean {
+  if (
+    !nextOrigin ||
+    !Number.isFinite(nextOrigin.lat) ||
+    !Number.isFinite(nextOrigin.lng)
+  ) {
+    return false;
+  }
+  if (
+    !prevOrigin ||
+    !Number.isFinite(prevOrigin.lat) ||
+    !Number.isFinite(prevOrigin.lng)
+  ) {
+    return true;
+  }
+  return (
+    prevOrigin.lat.toFixed(5) !== nextOrigin.lat.toFixed(5) ||
+    prevOrigin.lng.toFixed(5) !== nextOrigin.lng.toFixed(5)
+  );
+}

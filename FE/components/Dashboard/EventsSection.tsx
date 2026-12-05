@@ -373,11 +373,19 @@ const EventsSection = ({
   const radarMapContainerRef = useRef<HTMLDivElement>(null);
   eventCoordinatesRef.current = eventCoordinates;
 
-  // Keep non-Radar mapCenter on this city page's downtown; drop stale geo.
+  // City switcher while Radar/map is open: drop the previous city's pins,
+  // geo, and geocode latch so LA actually replaces CDMX (2026-12-04).
   useEffect(() => {
     const center = cityCenterForLocation(locationName);
     if (center) setMapCenter(center);
     setUserGeo(null);
+    setEventCoordinates({});
+    hasGeocoded.current = false;
+    setRadarHitIds(new Set());
+    setRadarPinLayout(null);
+    setIsGeocoding(false);
+    setGeocodingProgress({ processed: 0, total: 0 });
+    radarMapContainerRef.current?.classList.remove('settled');
   }, [locationName]);
 
   // Radar: in-metro geolocation pans after mount; seed stays city downtown.
@@ -438,6 +446,14 @@ const EventsSection = ({
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isExpanded, isMapView, isRadar]);
+
+  // Leaving Radar must clear .settled on the stable container so the next
+  // entry gets a strong sweep (class survives Map remounts).
+  useEffect(() => {
+    if (!isRadar) {
+      radarMapContainerRef.current?.classList.remove('settled');
+    }
+  }, [isRadar]);
 
   // Entering radar view should re-check missing venue coords.
   useEffect(() => {
@@ -747,10 +763,14 @@ const EventsSection = ({
                     key={
                       isRadar
                         ? `radar-${locationName ?? 'x'}-${radarSeedCenter.lat.toFixed(4)},${radarSeedCenter.lng.toFixed(4)}`
-                        : 'map'
+                        : `map-${locationName ?? 'x'}`
                     }
                     defaultZoom={12}
-                    defaultCenter={isRadar ? radarSeedCenter : mapCenter}
+                    defaultCenter={
+                      isRadar
+                        ? radarSeedCenter
+                        : cityMapCenter ?? mapCenter
+                    }
                     mapId={resolveGoogleMapsMapId()}
                     className="w-full h-full rounded-xl"
                     streetViewControl={false}
@@ -776,6 +796,9 @@ const EventsSection = ({
                     <LocationButton />
                     {isRadar ? (
                       <RadarOverlay
+                        // Remount with the city seed so a leftover .settled
+                        // sweep from the LA flash cannot mute CDMX Radar.
+                        key={`radar-overlay-${locationName ?? 'x'}-${radarSeedCenter.lat.toFixed(4)},${radarSeedCenter.lng.toFixed(4)}`}
                         eventCoordinates={eventCoordinates}
                         origin={radarOrigin}
                         containerRef={radarMapContainerRef}

@@ -215,6 +215,25 @@ export default function RadarOverlay({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, eventCoordinates, origin]);
 
+  // When the city origin changes (LA flash → CDMX settle, or city switch),
+  // restart the strong first sweep. The .settled class lives on the stable
+  // radar-view container outside <Map>, so a Map remount alone left a nearly
+  // invisible beam (opacity 0.2) after the wait (2026-12-04).
+  const originKey =
+    origin && Number.isFinite(origin.lat) && Number.isFinite(origin.lng)
+      ? `${origin.lat.toFixed(5)},${origin.lng.toFixed(5)}`
+      : '';
+
+  useEffect(() => {
+    elapsedRef.current = 0;
+    prevTsRef.current = null;
+    setSettled(false);
+    containerRef.current?.classList.remove('settled');
+    Array.from(pinsRef.current.values()).forEach((pin) => {
+      pin.last = -1;
+    });
+  }, [originKey, containerRef]);
+
   useEffect(() => {
     let raf = 0;
     const reduced =
@@ -257,13 +276,18 @@ export default function RadarOverlay({
         if (pin.timer) clearTimeout(pin.timer);
       });
     };
+    // Restart the rAF loop when origin changes so a remounted/settled city
+    // gets a fresh strong sweep, not a leftover muted angle.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [originKey]);
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     el.classList.toggle('settled', settled);
+    return () => {
+      el.classList.remove('settled');
+    };
   }, [settled, containerRef]);
 
   if (!layout) return null;
