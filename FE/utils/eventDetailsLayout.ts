@@ -65,9 +65,12 @@ export const EVENT_DETAILS_PEOPLE_VALUE_CLASS =
 export const EVENT_DETAILS_SECTION_HEADING_CLASS =
   'flex items-center gap-2 text-[15px] font-medium text-off-white';
 
+// LAF-158: same Tag rectangles as list-view chips (not rounded-full pills).
+// String duplicated from listChipStyles.ts — node:test cannot resolve
+// extensionless sibling imports; tsc rejects a .ts extension. Tests assert
+// EVENT_DETAILS_PILL_CLASS === DESKTOP_LIST_CHIP_CLASS.
 export const EVENT_DETAILS_PILL_CLASS =
-  'inline-flex items-center rounded-full bg-[#333231] ' +
-  'px-3 py-1 text-[13px] font-normal text-ash-beige';
+  'text-[11px] text-mist-white bg-[#353432] rounded-md px-2.5 py-[3px] whitespace-nowrap shrink-0';
 
 export const EVENT_DETAILS_FOOTER_CLASS =
   'text-[13px] font-normal text-light-beige';

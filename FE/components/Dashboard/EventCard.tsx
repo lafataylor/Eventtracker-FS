@@ -13,6 +13,7 @@ import { FaCalendar } from 'react-icons/fa';
 import { Constants } from '../../utils/constants';
 import {
   buildDesktopListChips,
+  buildGenreOfferingChips,
   buildMobileListChips,
 } from '../../utils/buildListChips';
 import {
@@ -20,6 +21,10 @@ import {
   MOBILE_LIST_CHIP_MAX_ROWS,
   fitOfferingChips,
 } from '../../utils/fitOfferingChips';
+import {
+  DESKTOP_LIST_CHIP_CLASS,
+  MOBILE_LIST_CHIP_CLASS,
+} from '../../utils/listChipStyles';
 import {
   effectiveEndDateInput,
   formatEventDateSpan,
@@ -81,11 +86,6 @@ function OutsideRegionLabel({ language }: { language?: string }) {
     </span>
   );
 }
-
-const DESKTOP_LIST_CHIP_CLASS =
-  'text-[11px] text-mist-white bg-[#353432] rounded-md px-2.5 py-[3px] whitespace-nowrap shrink-0';
-const MOBILE_LIST_CHIP_CLASS =
-  'text-[10px] text-mist-white/80 bg-[#353432] rounded-md px-1.5 py-[2px] whitespace-nowrap shrink-0';
 
 const desktopListChipWidthCache = new Map<string, number>();
 const mobileListChipWidthCache = new Map<string, number>();
@@ -271,6 +271,13 @@ function EventCard({
     }
     return event.offering ?? null;
   };
+
+  // Flyer / expanded card sparkle row: genres + offerings as list Tag
+  // chips (LAF-158). Age / Tickets stay on the list chip strip only.
+  const flyerTagChips = buildGenreOfferingChips({
+    offering: event.offering,
+    genres: event.genres,
+  });
 
   const getValue = (
     value: string | null,
@@ -1162,20 +1169,24 @@ function EventCard({
           </div>
         ) : null}
         {!hasVenueDisplay && <div className="h-[5px]" />}
-        {getGenreOrOffering(event) && (
-          <div className={`flex gap-2 items-start justify-start w-[80%] mb-2 ${isInListView ? 'hidden' : ''}`}>
-            <div className="!w-[10%] ml-[-1px] mt-[1px] mr-[-1px]">
+        {flyerTagChips.length > 0 && (
+          <div
+            className={`flex gap-2 items-start justify-start w-full mb-2 ${isInListView ? 'hidden' : ''}`}
+          >
+            <div className="shrink-0 ml-[-1px] mt-[3px] mr-[-1px]">
               <img
                 src="/images/offering.svg"
-                className="w-[14px] h-[14px] text-beaming-orange-dark mt-[1px]"
+                className="w-[14px] h-[14px] text-beaming-orange-dark"
+                alt=""
               />
             </div>
-            <span
-              className={`text-[0.8rem] font-semibold text-mist-white ${genreOrOfferingStyle} max-w-[82%]`}
+            <div
+              className={`min-w-0 flex flex-wrap items-center gap-x-1.5 gap-y-1 ${genreOrOfferingStyle}`}
             >
-              {formatProperty(getGenreOrOffering(event))}
-              {/* getValue(venue.city)}, {getValue(venue.country)} */}
-            </span>
+              {flyerTagChips.map((chip, i) => (
+                <ListOfferingChip key={`${chip}-${i}`} label={chip} />
+              ))}
+            </div>
           </div>
         )}
       </div>

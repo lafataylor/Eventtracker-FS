@@ -309,7 +309,33 @@ test('cards and buttons keep existing radii; people labels slightly less round',
   // Contributor labels only: lg → md so they feel less button-like.
   assert.match(EVENT_DETAILS_LABEL_PILL_CLASS, /rounded-md/);
   assert.doesNotMatch(EVENT_DETAILS_LABEL_PILL_CLASS, /rounded-lg/);
-  assert.match(EVENT_DETAILS_PILL_CLASS, /rounded-full/);
+  // LAF-158: match list Tag rectangles (rounded-md), not rounded-full pills.
+  assert.match(EVENT_DETAILS_PILL_CLASS, /rounded-md/);
+  assert.doesNotMatch(EVENT_DETAILS_PILL_CLASS, /rounded-full/);
+});
+
+test('detail tag chips use the same class string as list-view chips', async () => {
+  const { DESKTOP_LIST_CHIP_CLASS } = await import('./listChipStyles.ts');
+  assert.equal(EVENT_DETAILS_PILL_CLASS, DESKTOP_LIST_CHIP_CLASS);
+});
+
+test('flyer card sparkle row renders genre+offering Tag chips, not plain text', () => {
+  const eventCardSrc = readFileSync(
+    join(here, '../components/Dashboard/EventCard.tsx'),
+    'utf8'
+  );
+  assert.match(eventCardSrc, /buildGenreOfferingChips/);
+  assert.match(eventCardSrc, /flyerTagChips/);
+  assert.match(eventCardSrc, /ListOfferingChip/);
+  // The expanded-card sparkle row must map chips, not dump getGenreOrOffering text.
+  assert.match(
+    eventCardSrc,
+    /flyerTagChips\.map\(\(chip, i\) => \(\s*<ListOfferingChip/
+  );
+  assert.doesNotMatch(
+    eventCardSrc,
+    /formatProperty\(getGenreOrOffering\(event\)\)/
+  );
 });
 
 test('muted location + footer use lightened light-beige (not stone-gray)', () => {
