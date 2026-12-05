@@ -230,16 +230,18 @@ class GazetteerApiTests(TestCase):
         )
         self.assertEqual(res.status_code, 200)
         body = res.json()
-        self.assertEqual(
-            body['places_suggestions'],
-            ['Shibuya', 'Harajuku', 'Shimokitazawa'],
-        )
+        suggestions = body['places_suggestions']
+        # Latin merge first; LAF-157 then appends missing kana forms.
+        self.assertEqual(suggestions[0:3], ['Shibuya', 'Harajuku', 'Shimokitazawa'])
+        self.assertIn('シブヤ', suggestions)
+        self.assertIn('シモキタザワ', suggestions)
         self.assertEqual(body['coverage_radius_miles'], 50.0)
-        self.assertEqual(
-            body['suggestion_sources'],
-            {'places': 2, 'osm': 2},
-        )
-        places_kw = mock_places.call_args.kwargs
+        self.assertEqual(body['suggestion_sources']['places'], 2)
+        self.assertEqual(body['suggestion_sources']['osm'], 2)
+        self.assertGreaterEqual(body['suggestion_sources']['local_scripts'], 1)
+        # Default Places + local-script Places (ja) + OSM.
+        self.assertGreaterEqual(mock_places.call_count, 2)
+        places_kw = mock_places.call_args_list[0].kwargs
         osm_kw = mock_osm.call_args.kwargs
         self.assertAlmostEqual(places_kw['radius_m'], 80467.2)
         self.assertAlmostEqual(osm_kw['radius_m'], 80467.2)
@@ -317,6 +319,8 @@ class SetupOnlyGuardTests(TestCase):
             self.assertNotIn(
                 'suggest_neighborhood_aliases', imported, name
             )
+            self.assertNotIn('script_forms', imported, name)
+            self.assertNotIn('expand_missing_script_forms', imported, name)
             self.assertNotIn('OVERPASS', src.upper())
             self.assertNotIn('overpass-api', src.lower())
             # No per-city seed modules on the ingest path either.

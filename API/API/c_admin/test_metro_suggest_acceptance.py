@@ -300,7 +300,12 @@ class TokyoSuggestApiAcceptanceTests(TestCase):
         self.assertIn('Shibuya-ku', chips)
         self.assertIn('Mitaka City', chips)
         self.assertIn('Harajuku', chips)
-        self.assertEqual(
-            body['suggestion_sources'],
-            {'places': 2, 'osm': 7},
+        # LAF-157: kana fills + local Places pass show up in sources; Places
+        # / OSM counts stay the default-pass tallies.
+        self.assertEqual(body['suggestion_sources']['places'], 2)
+        self.assertEqual(body['suggestion_sources']['osm'], 7)
+        self.assertGreaterEqual(
+            body['suggestion_sources']['local_scripts'], 1,
         )
+        self.assertIn('シブヤ', chips)
+        self.assertIn('ハラジュク', chips)
