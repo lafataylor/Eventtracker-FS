@@ -87,6 +87,11 @@ export const rememberLastCity = (nameOrSlug?: string | null): void => {
   if (!slug || typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(LAST_CITY_STORAGE_KEY, slug);
+    // Cookie so middleware can send "/" (PWA start_url fallback) to the
+    // last city instead of hardcoded Mexico City (LAF-184, 2026-12-05).
+    document.cookie = `${LAST_CITY_STORAGE_KEY}=${encodeURIComponent(
+      slug
+    )};path=/;max-age=31536000;samesite=lax`;
   } catch {
     // Private mode / blocked storage — browsing still works.
   }
@@ -179,4 +184,110 @@ export const redirectHyphenatedCityPath = (pathname: string): string | null => {
   const slug = match[2];
   if (RESERVED_CITY_PATHS.has(slug) || !slug.includes('-')) return null;
   return `/${prefix}${slug.replace(/-/g, '')}/`;
+};
+
+// --- PWA / Add to Home Screen (LAF-184) ---------------------------------
+// Kept in this file (no sibling imports) so node --test can load it.
+// #163 set start_url "/"; icons saved from /losangeles/ opened Mexico City.
+// Prefer the current city path; "/" falls through middleware → lastCity.
+
+export const WEB_MANIFEST_PATH = '/api/manifest';
+
+/** Path only (no query/hash), with a trailing slash to match trailingSlash. */
+export const normalizeAppPath = (raw: string): string => {
+  const path = (raw || '/').split('?')[0].split('#')[0] || '/';
+  if (path === '/') return '/';
+  return path.endsWith('/') ? path : `${path}/`;
+};
+
+/**
+ * City page → that city's path. Anything else → "/" so lastCity / default
+ * can decide (Favorites, About, share landings, root).
+ */
+export const pwaStartUrlFromPath = (asPath: string): string => {
+  const path = normalizeAppPath(asPath);
+  const slug = citySlugFromPath(path);
+  if (!slug) return '/';
+  const isEs = path === '/es/' || path.startsWith('/es/');
+  return `${cityPath(slug, isEs ? 'es' : 'en')}/`;
+};
+
+/**
+ * Only allow /{city}/ or /es/{city}/ (or root). Rejects absolute URLs,
+ * protocol-relative hosts, and reserved site sections.
+ */
+export const sanitizeManifestStartUrl = (
+  raw?: string | string[] | null
+): string => {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (!value || typeof value !== 'string') return '/';
+  let decoded = value;
+  try {
+    decoded = decodeURIComponent(value);
+  } catch {
+    return '/';
+  }
+  const path = normalizeAppPath(decoded.trim());
+  if (path === '/') return '/';
+  if (!path.startsWith('/') || path.startsWith('//')) return '/';
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(path)) return '/';
+
+  const segments = path.split('/').filter(Boolean);
+  if (segments.length === 1) {
+    const slug = toLocationSlug(segments[0]);
+    if (!slug || RESERVED_CITY_PATHS.has(slug) || slug === 'es') return '/';
+    return `/${slug}/`;
+  }
+  if (segments.length === 2 && segments[0] === 'es') {
+    const slug = toLocationSlug(segments[1]);
+    if (!slug || RESERVED_CITY_PATHS.has(slug)) return '/';
+    return `/es/${slug}/`;
+  }
+  return '/';
+};
+
+export const pwaManifestHref = (asPath: string): string => {
+  const start = pwaStartUrlFromPath(asPath);
+  if (start === '/') return WEB_MANIFEST_PATH;
+  return `${WEB_MANIFEST_PATH}?start=${encodeURIComponent(start)}`;
+};
+
+export const buildWebManifest = (startUrl: string) => {
+  const start_url = sanitizeManifestStartUrl(startUrl);
+  return {
+    name: "Lafa's List",
+    short_name: "Lafa's List",
+    description:
+      'Live events in Mexico City, Los Angeles, Berlin, Bali, and more.',
+    start_url,
+    scope: '/',
+    display: 'standalone' as const,
+    background_color: '#0B0B0B',
+    theme_color: '#0B0B0B',
+    icons: [
+      {
+        src: '/favicon-96x96.png',
+        sizes: '96x96',
+        type: 'image/png',
+        purpose: 'any',
+      },
+      {
+        src: '/favicon.svg',
+        sizes: 'any',
+        type: 'image/svg+xml',
+        purpose: 'any',
+      },
+    ],
+  };
+};
+
+/** Root /es landings: remembered city if safe, else Mexico City. */
+export const rootRedirectPath = (
+  pathname: string,
+  storedCity?: string | null
+): string => {
+  const isEs =
+    pathname === '/es' || pathname === '/es/' || pathname.startsWith('/es/');
+  const slug = toLocationSlug(storedCity) || toLocationSlug(DEFAULT_CITY_NAME);
+  return `${cityPath(slug, isEs ? 'es' : 'en')}/`;
 };
