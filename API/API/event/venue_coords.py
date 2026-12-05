@@ -11,11 +11,14 @@ from c_admin.models import GeocodingCache
 def venue_address_candidates(venue):
     """Address strings that may already sit in GeocodingCache.
 
-    Matches the formats EventsSection / geocode.ts have historically sent
-    (full street line, then city/state/country only).
+    Matches the formats EventsSection / venueGeocodeQuery send: full street
+    line, name+region (cards often show name with address null), then
+    city/state/country only. 2026-12-04: name forms so Favorites map pins
+    reuse cache hits after the first live geocode.
     """
     if venue is None:
         return []
+    name = (venue.name or '').strip()
     address = (venue.address or '').strip()
     city = (venue.city or '').strip()
     state = (venue.state or '').strip()
@@ -25,6 +28,12 @@ def venue_address_candidates(venue):
         full = ', '.join(p for p in (address, city, state, country) if p)
         candidates.append(full)
         candidates.append(address)
+    if name:
+        name_line = ', '.join(p for p in (name, city, state, country) if p)
+        if name_line:
+            candidates.append(name_line)
+        if name and not (city or state or country or address):
+            candidates.append(name)
     city_line = ', '.join(p for p in (city, state, country) if p)
     if city_line:
         candidates.append(city_line)

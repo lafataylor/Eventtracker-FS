@@ -24,6 +24,11 @@ import {
   resolveMapFitCoords,
   shouldRefitMap,
 } from '../../utils/mapFit';
+import {
+  mapLocationFooterMessage,
+  venueForGeocode,
+  venueGeocodeQueries,
+} from '../../utils/venueGeocodeQuery';
 
 interface EventsSectionProps {
   title: string;
@@ -354,58 +359,79 @@ const EventsSection = ({
           
           await Promise.all(
             batchEvents.map(async (event) => {
-              // Prefer coords already on the venue or from an earlier pass
-              const existing =
-                eventCoordinates[event.id] || coordsFromVenue(event.venue);
+              // Prefer coords already on the venue or from an earlier pass.
+              // Functional update so seeds that landed after this effect
+              // closed over an empty eventCoordinates are still honored.
+              const seeded = coordsFromVenue(event.venue);
+              let existing: google.maps.LatLngLiteral | null = null;
+              setEventCoordinates((prev) => {
+                existing = prev[event.id] || seeded;
+                if (!existing) return prev;
+                if (prev[event.id]) return prev;
+                return { ...prev, [event.id]: existing };
+              });
               if (existing) {
-                console.log(`Event ${event.id} already has coordinates:`, existing);
-                setEventCoordinates((prev) =>
-                  prev[event.id] ? prev : { ...prev, [event.id]: existing }
+                console.log(
+                  `Event ${event.id} already has coordinates:`,
+                  existing
                 );
                 validCoordinates.push(existing);
                 processedCount++;
                 return;
               }
-              
-              if (event.venue && event.venue.address) {
-                const address = `${event.venue.address}, ${event.venue.city || ''}, ${event.venue.state || ''}, ${event.venue.country || ''}`;
-                console.log(`Geocoding address for event ${event.id}: ${address}`);
-                
-                try {
-                  const coords = await geocodeLocation(address);
-                  if (coords) {
-                    console.log(`Successfully geocoded event ${event.id}:`, coords);
-                    // Update coordinates immediately for this event
-                    setEventCoordinates(prev => ({ ...prev, [event.id]: coords }));
-                    validCoordinates.push(coords);
-                  } else {
-                    // Try alternative address format
-                    const altAddress = `${event.venue.city || ''}, ${event.venue.state || ''}, ${event.venue.country || ''}`;
-                    if (altAddress.trim() !== ', , ') {
-                      console.log(`Trying alternative address format for event ${event.id}: ${altAddress}`);
-                      const altCoords = await geocodeLocation(altAddress);
-                      if (altCoords) {
-                        console.log(`Successfully geocoded event ${event.id} with alternative format:`, altCoords);
-                        // Update coordinates immediately for this event
-                        setEventCoordinates(prev => ({ ...prev, [event.id]: altCoords }));
-                        validCoordinates.push(altCoords);
-                      } else {
-                        console.log(`No coordinates returned for event ${event.id} with alternative format`);
-                      }
-                    } else {
-                      console.log(`No coordinates returned for event ${event.id}`);
-                    }
-                  }
-                } catch (error) {
-                  console.error(`Failed to geocode address for event ${event.id}:`, error);
-                }
-                
-                // Update progress after processing each event
+
+              // Cards show venue.name even when address is null (~60% of
+              // rows). Try street, then name+region, then city-only.
+              // Borrow forLocation when venue.city is empty (Tokyo Blue Note).
+              const queries = venueGeocodeQueries(
+                venueForGeocode(event.venue, [
+                  event.forLocation,
+                  event.poster?.forLocation,
+                  locationName,
+                ])
+              );
+              if (queries.length === 0) {
+                console.log(
+                  `Event ${event.id} has no geocodeable venue fields`
+                );
                 processedCount++;
-              } else {
-                console.log(`Event ${event.id} has no venue or address information`);
-                processedCount++;
+                return;
               }
+
+              try {
+                let placed = false;
+                for (const query of queries) {
+                  console.log(
+                    `Geocoding event ${event.id} with query: ${query}`
+                  );
+                  const coords = await geocodeLocation(query);
+                  if (coords) {
+                    console.log(
+                      `Successfully geocoded event ${event.id}:`,
+                      coords
+                    );
+                    setEventCoordinates((prev) => ({
+                      ...prev,
+                      [event.id]: coords,
+                    }));
+                    validCoordinates.push(coords);
+                    placed = true;
+                    break;
+                  }
+                }
+                if (!placed) {
+                  console.log(
+                    `No coordinates returned for event ${event.id} after ${queries.length} queries`
+                  );
+                }
+              } catch (error) {
+                console.error(
+                  `Failed to geocode venue for event ${event.id}:`,
+                  error
+                );
+              }
+
+              processedCount++;
             })
           );
           
@@ -640,16 +666,18 @@ const EventsSection = ({
                 Press Shift+M to toggle map view
               </div>
               
-              {/* Event count info */}
+              {/* Event count info — warn only for true misses */}
               {events && events.length > 0 && (
                 <div className="mt-2 text-center text-xs text-white opacity-70">
-                  {Object.keys(eventCoordinates).length > 0 ? (
-                    `Some events may not have location data.`
-                  ) : isGeocoding ? (
-                    `Processing ${geocodingProgress.processed} of ${geocodingProgress.total} events...`
-                  ) : (
-                    `No events have location data. Check console for geocoding details.`
-                  )}
+                  {mapLocationFooterMessage({
+                    eventCount: events.length,
+                    pinCount: Object.values(eventCoordinates).filter(Boolean)
+                      .length,
+                    isGeocoding,
+                    processed: geocodingProgress.processed,
+                    total: geocodingProgress.total,
+                    language,
+                  })}
                 </div>
               )}
             </div>

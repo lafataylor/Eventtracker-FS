@@ -31,6 +31,17 @@ class VenueAddressCandidatesTests(TestCase):
         self.assertEqual(venue_address_candidates(None), [])
         self.assertEqual(venue_address_candidates(Venue()), [])
 
+    def test_name_only_venue_is_a_candidate(self):
+        venue = Venue(name='darling')
+        self.assertEqual(venue_address_candidates(venue), ['darling'])
+
+    def test_name_plus_region_without_street(self):
+        venue = Venue(name='Blue Note', city='Tokyo', country='Japan')
+        self.assertEqual(
+            venue_address_candidates(venue),
+            ['Blue Note, Tokyo, Japan', 'Tokyo, Japan'],
+        )
+
 
 class CachedCoordsLookupTests(TestCase):
     def test_coords_for_venue_hits_cache_on_full_address(self):
