@@ -17,6 +17,13 @@ import {
   sortInRegionFirst,
 } from '../../utils/cityRegion';
 import { sortDayListEvents } from '../../utils/eventDateSpan';
+import {
+  MAP_FIT_DEBOUNCE_MS,
+  coordsSetSignature,
+  planMapFit,
+  resolveMapFitCoords,
+  shouldRefitMap,
+} from '../../utils/mapFit';
 
 interface EventsSectionProps {
   title: string;
@@ -46,7 +53,8 @@ interface EventCoordinates {
   [key: number]: google.maps.LatLngLiteral | null;
 }
 
-// MapController component to handle map centering
+// Fit camera to in-region pins. Do not permanently lock after the first
+// partial set — seeded/geocoded coords arrive over time (2026-12-04).
 const MapController = ({
   eventCoordinates,
   preferCoords,
@@ -55,30 +63,41 @@ const MapController = ({
   preferCoords?: google.maps.LatLngLiteral[];
 }) => {
   const map = useMap();
-  const hasInitialized = useRef(false);
-  
+  const lastFitSignature = useRef('');
+  const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
-    if (map && Object.keys(eventCoordinates).length > 0 && !hasInitialized.current) {
-      // Prefer in-region pins when fitting; fall back to all pins.
-      const preferred =
-        preferCoords && preferCoords.length > 0
-          ? preferCoords
-          : (Object.values(eventCoordinates).filter(Boolean) as google.maps.LatLngLiteral[]);
-      if (preferred.length === 0) return;
+    if (!map || Object.keys(eventCoordinates).length === 0) return;
 
-      const bounds = new google.maps.LatLngBounds();
-      preferred.forEach((coords) => bounds.extend(coords));
+    const allCoords = Object.values(eventCoordinates).filter(
+      Boolean
+    ) as google.maps.LatLngLiteral[];
+    const preferred = resolveMapFitCoords(preferCoords, allCoords);
+    if (!shouldRefitMap(lastFitSignature.current, preferred)) return;
 
-      if (preferred.length > 1) {
-        map.fitBounds(bounds, 50); // 50px padding
+    const plan = planMapFit(preferred);
+    if (!plan) return;
+
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    debounceTimer.current = setTimeout(() => {
+      // Re-check in case a newer effect already applied a later set.
+      if (!shouldRefitMap(lastFitSignature.current, preferred)) return;
+      if (plan.mode === 'bounds') {
+        const bounds = new google.maps.LatLngBounds();
+        plan.coords.forEach((coords) => bounds.extend(coords));
+        map.fitBounds(bounds, plan.padding);
       } else {
-        map.setCenter(preferred[0]);
-        map.setZoom(14);
+        map.setCenter(plan.center);
+        map.setZoom(plan.zoom);
       }
-      hasInitialized.current = true;
-    }
+      lastFitSignature.current = coordsSetSignature(preferred);
+    }, MAP_FIT_DEBOUNCE_MS);
+
+    return () => {
+      if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    };
   }, [map, eventCoordinates, preferCoords]);
-  
+
   return null;
 };
 
