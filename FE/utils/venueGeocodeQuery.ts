@@ -18,6 +18,14 @@ export type VenueLike = {
   country?: string | null;
 };
 
+/** Venue fields the detail map link cares about (text + optional pin). */
+export type VenueMapLinkLike = VenueLike & {
+  latitude?: number | null;
+  longitude?: number | null;
+  lat?: number | null;
+  lng?: number | null;
+};
+
 function joinParts(
   ...vals: Array<string | null | undefined>
 ): string {
@@ -83,6 +91,71 @@ export function primaryVenueGeocodeQuery(
 ): string | null {
   const queries = venueGeocodeQueries(venue);
   return queries[0] ?? null;
+}
+
+function coordsFromMapLinkVenue(
+  venue?: VenueMapLinkLike | null
+): { lat: number; lng: number } | null {
+  if (!venue) return null;
+  const lat =
+    typeof venue.latitude === 'number'
+      ? venue.latitude
+      : typeof venue.lat === 'number'
+        ? venue.lat
+        : null;
+  const lng =
+    typeof venue.longitude === 'number'
+      ? venue.longitude
+      : typeof venue.lng === 'number'
+        ? venue.lng
+        : null;
+  if (lat == null || lng == null) return null;
+  if (Number.isNaN(lat) || Number.isNaN(lng)) return null;
+  return { lat, lng };
+}
+
+function venueHasPlaceFields(venue?: VenueLike | null): boolean {
+  if (!venue) return false;
+  return Boolean(
+    (venue.address || '').trim() ||
+      (venue.city || '').trim() ||
+      (venue.state || '').trim() ||
+      (venue.country || '').trim()
+  );
+}
+
+/**
+ * Detail modal: only make the venue line a map link when we have a real
+ * destination (street/region and/or cached coords). Name alone — Club Harlem
+ * with null address/city/coords — used to look clickable, then openMap built
+ * an empty Google Maps search from address fields only. Bare-name geocode is
+ * also ambiguous (Harlem NY). 2026-12-04.
+ */
+export function venueHasMapLinkDestination(
+  venue?: VenueMapLinkLike | null
+): boolean {
+  if (!venue) return false;
+  if (coordsFromMapLinkVenue(venue)) return true;
+  return venueHasPlaceFields(venue);
+}
+
+/**
+ * Query for MapDialog / Open in Maps. Null when the venue line should not
+ * link. Prefer name+region / street when place fields exist; coords-only
+ * falls back to lat,lng (never bare name). Does not borrow forLocation —
+ * that bias is for Favorites pins, not the public detail destination.
+ */
+export function venueMapLinkQuery(
+  venue?: VenueMapLinkLike | null
+): string | null {
+  if (!venueHasMapLinkDestination(venue)) return null;
+  if (venueHasPlaceFields(venue)) {
+    const q = primaryVenueGeocodeQuery(venue);
+    if (q) return q;
+  }
+  const coords = coordsFromMapLinkVenue(venue);
+  if (coords) return `${coords.lat},${coords.lng}`;
+  return null;
 }
 
 /**

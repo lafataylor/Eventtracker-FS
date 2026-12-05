@@ -5,6 +5,8 @@ import {
   primaryVenueGeocodeQuery,
   venueForGeocode,
   venueGeocodeQueries,
+  venueHasMapLinkDestination,
+  venueMapLinkQuery,
 } from './venueGeocodeQuery.ts';
 
 describe('venueGeocodeQueries', () => {
@@ -94,6 +96,58 @@ describe('venueForGeocode', () => {
         ?.city,
       'Los Angeles'
     );
+  });
+});
+
+describe('venueHasMapLinkDestination / venueMapLinkQuery', () => {
+  it('does not link Club Harlem-style name-only venues (no address/coords)', () => {
+    const clubHarlem = {
+      name: 'Club Harlem',
+      address: null,
+      city: null,
+      state: null,
+      country: null,
+    };
+    assert.equal(venueHasMapLinkDestination(clubHarlem), false);
+    assert.equal(venueMapLinkQuery(clubHarlem), null);
+  });
+
+  it('links when street address exists', () => {
+    const venue = {
+      name: 'Club Tee Gee',
+      address: '3210 Glendale Blvd',
+      city: 'Los Angeles',
+      state: 'CA',
+      country: 'USA',
+    };
+    assert.equal(venueHasMapLinkDestination(venue), true);
+    assert.equal(
+      venueMapLinkQuery(venue),
+      '3210 Glendale Blvd, Los Angeles, CA, USA'
+    );
+  });
+
+  it('links name+region without street (real destination via city)', () => {
+    const venue = {
+      name: 'Blue Note',
+      address: null,
+      city: 'Tokyo',
+      country: 'Japan',
+    };
+    assert.equal(venueHasMapLinkDestination(venue), true);
+    assert.equal(venueMapLinkQuery(venue), 'Blue Note, Tokyo, Japan');
+  });
+
+  it('links coords-only venues via lat,lng (not bare name)', () => {
+    const venue = {
+      name: 'Club Harlem',
+      address: null,
+      city: null,
+      latitude: 35.75,
+      longitude: 139.7,
+    };
+    assert.equal(venueHasMapLinkDestination(venue), true);
+    assert.equal(venueMapLinkQuery(venue), '35.75,139.7');
   });
 });
 

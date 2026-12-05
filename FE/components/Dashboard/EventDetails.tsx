@@ -54,6 +54,10 @@ import ImageDialog from './ImageDialog';
 import { showMap } from '../../store/actions/mapDialog';
 import MapDialog from './MapDialog';
 import { coordsFromVenue } from '../../utils/cityRegion';
+import {
+  venueHasMapLinkDestination,
+  venueMapLinkQuery,
+} from '../../utils/venueGeocodeQuery';
 import { Tooltip as ReactTooltip } from 'react-tooltip';
 import 'react-tooltip/dist/react-tooltip.css';
 import {
@@ -164,17 +168,6 @@ function EventDetails({
       return firstVal;
     }
     return '...';
-  };
-
-  const formatAddress = (
-    address: null | string,
-    city: null | string,
-    state: null | string,
-    country: null | string
-  ) => {
-    return `${address || ''}, ${city || ''}, ${state || ''}, ${country || ''}`
-      .replace(/,\s*,/g, ',')
-      .replace(/^,\s*|,\s*$/g, '');
   };
 
   const makePageScrollable = () => {
@@ -573,20 +566,17 @@ function EventDetails({
   }
 
   const openMap = () => {
+    const venue = eventDetailsDialog.event.venue;
+    // Name-only venues (Club Harlem / no address or coords) are not linked;
+    // see venueHasMapLinkDestination. Query uses street or name+region —
+    // never an empty address join.
+    const fullAddress = venueMapLinkQuery(venue);
+    if (!fullAddress) return;
     dispatch({ type: SHOW_SPINNER });
     setIsMapDialogOpen(true);
-    const fullAddress = formatAddress(
-      eventDetailsDialog.event.venue?.address,
-      eventDetailsDialog.event.venue?.city,
-      eventDetailsDialog.event.venue?.state,
-      eventDetailsDialog.event.venue?.country
-    );
     // Prefer feed-cached venue lat/lng when present so the
     // preview pin does not wait on the broken server geocode.
-    showMap(
-      fullAddress,
-      coordsFromVenue(eventDetailsDialog.event.venue)
-    )(dispatch);
+    showMap(fullAddress, coordsFromVenue(venue))(dispatch);
   };
 
   const favorited =
@@ -653,6 +643,11 @@ function EventDetails({
   });
   const streetLine = (eventDetailsDialog.event.venue?.address || '').trim();
   const hasLocation = Boolean(venueName || streetLine || regionLine);
+  // Share/detail: underline + map dialog only when we can open a real
+  // destination (street/region and/or coords) — not bare venue name.
+  const canOpenVenueMap = venueHasMapLinkDestination(
+    eventDetailsDialog.event.venue
+  );
   const priceDisplay = formatDetailPriceDisplay(
     eventDetailsDialog.event.price,
     { currencySymbol: getCurrencySymbol(), viewingLanguage: lang }
@@ -951,7 +946,9 @@ function EventDetails({
                             EVENT_DETAILS_PRIMARY_CLASS +
                             (isEdit
                               ? ' text-beaming-orange outline-none focus:bg-white focus:border-2 focus:border-ocean-blue focus:px-2 focus:rounded-md'
-                              : ' hover:underline hover:!text-teal-ocean hover:cursor-pointer')
+                              : canOpenVenueMap
+                                ? ' hover:underline hover:!text-teal-ocean hover:cursor-pointer'
+                                : '')
                           }
                           contentEditable={isEdit}
                           suppressContentEditableWarning
@@ -965,7 +962,7 @@ function EventDetails({
                               : undefined
                           }
                           onClick={() => {
-                            if (!isEdit) openMap();
+                            if (!isEdit && canOpenVenueMap) openMap();
                           }}
                         >
                           {venueName ||
