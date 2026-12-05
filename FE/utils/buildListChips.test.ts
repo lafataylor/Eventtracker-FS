@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildDesktopListChips,
+  buildGenreOfferingChips,
   buildMobileListChips,
 } from './buildListChips.ts';
 
@@ -28,6 +29,18 @@ test('desktop ignores genres even when present', () => {
       genres: 'Disco',
     }),
     ['Open Bar']
+  );
+});
+
+test('genre+offering chips omit age and Tickets (flyer / detail sparkle row)', () => {
+  assert.deepEqual(
+    buildGenreOfferingChips({
+      offering: 'Live Music, Giveaways, Sweets, PJ Competition',
+      genres: 'House, Disco',
+      age_barrier: '21+',
+      ticket_link: 'https://tickets.example',
+    }),
+    ['House', 'Disco', 'Live Music', 'Giveaways', 'Sweets', 'PJ Competition']
   );
 });
 

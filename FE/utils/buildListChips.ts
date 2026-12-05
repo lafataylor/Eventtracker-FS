@@ -73,16 +73,25 @@ export function buildDesktopListChips(input: BuildListChipsInput): string[] {
 }
 
 /**
- * Mobile list: genres (when any) → offerings → age → Tickets.
- * Offerings that already appeared as a genre are skipped so the row
- * does not show the same label twice.
+ * Genres (when any) → offerings, case-insensitive dedupe.
+ * No age / Tickets — used by flyer-card sparkle row and anywhere that
+ * wants the same tag set as list chips without the age/Tickets tail (LAF-158).
  */
-export function buildMobileListChips(input: BuildListChipsInput): string[] {
+export function buildGenreOfferingChips(input: BuildListChipsInput): string[] {
   const genres = splitChipField(input.genres);
   const offerings = filterOfferingTags(splitChipField(input.offering));
   const chips = [...genres];
   for (const offering of offerings) {
     if (!hasChip(chips, offering)) chips.push(offering);
   }
-  return appendAgeAndTickets(chips, input);
+  return chips;
+}
+
+/**
+ * Mobile list: genres (when any) → offerings → age → Tickets.
+ * Offerings that already appeared as a genre are skipped so the row
+ * does not show the same label twice.
+ */
+export function buildMobileListChips(input: BuildListChipsInput): string[] {
+  return appendAgeAndTickets(buildGenreOfferingChips(input), input);
 }
