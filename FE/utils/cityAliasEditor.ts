@@ -151,14 +151,35 @@ export function addManualAlias(
 }
 
 /**
- * Aliases to persist from the chip UI: only selected chips.
- * Select all / Clear all drive selectedKeys; × removes a chip entirely.
+ * Aliases to persist from the chip UI: every chip still in the list.
+ *
+ * 2026-12-04 LAF-162: selection used to gate the PUT body, so Clear all /
+ * deselect left grey chips on screen but dropped them on Save — looked like
+ * Edit city changes never stuck. Selection is for bulk remove only; × and
+ * Clear all (empty the list) change membership. Optional pendingAlias is
+ * flushed so typing in Add alias… then Save still persists.
  */
 export function aliasesForSave(
   aliases: readonly string[],
+  selectedKeys?: ReadonlySet<string> | null,
+  pendingAlias?: string | null
+): string[] {
+  void selectedKeys;
+  const base = normalizeAliasList(aliases);
+  const pending = String(pendingAlias || '').trim();
+  if (!pending) return base;
+  const key = pending.toLowerCase();
+  if (base.some((a) => a.toLowerCase() === key)) return base;
+  return [...base, pending];
+}
+
+/** Remove every selected chip (bulk delete). Empty selection → no change. */
+export function removeSelectedAliases(
+  aliases: readonly string[],
   selectedKeys: ReadonlySet<string>
 ): string[] {
-  return normalizeAliasList(aliases).filter((a) =>
-    selectedKeys.has(a.toLowerCase())
+  if (!selectedKeys.size) return normalizeAliasList(aliases);
+  return normalizeAliasList(aliases).filter(
+    (a) => !selectedKeys.has(a.toLowerCase())
   );
 }

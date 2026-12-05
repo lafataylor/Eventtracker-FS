@@ -463,6 +463,8 @@ export function createAdminCity(data: {
 export function updateAdminCity(data: {
   id?: number | null;
   name?: string;
+  /** Name when the editor opened — keeps rename on the same row if id is missing. */
+  previous_name?: string | null;
   center_lat?: number | null;
   center_lng?: number | null;
   coverage_radius_miles?: number | null;

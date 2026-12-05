@@ -136,6 +136,68 @@ class AdminCitiesApiTests(TestCase):
         self.assertIn('Pearl District', res.json()['aliases'])
         self.assertEqual(served_metro_for('Alberta'), 'Portland')
 
+    def test_put_renames_tokyo_and_keeps_accounts(self):
+        # 2026-12-04 LAF-162: Edit city rename must update the same row (not
+        # create a second city) and move Account.forLocation with it.
+        from c_admin.models import Account
+
+        created = create_served_city(
+            'Tokyo',
+            center_lat=35.68,
+            center_lng=139.76,
+            aliases=['Shibuya', 'tea'],
+        )
+        Account.objects.create(user='tokyo_club', forLocation='Tokyo')
+        res = self.client.put(
+            '/v1/admin/cities/',
+            data={
+                'id': created['id'],
+                'previous_name': 'Tokyo',
+                'name': 'Capital',
+                'aliases': ['Shibuya', 'capital'],
+                'center_lat': 35.68,
+                'center_lng': 139.76,
+            },
+            content_type='application/json',
+            **self._auth(),
+        )
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(body['name'], 'Capital')
+        self.assertEqual(body['id'], created['id'])
+        self.assertIn('capital', [a.casefold() for a in body['aliases']])
+        self.assertEqual(ServedCity.objects.filter(name__iexact='Tokyo').count(), 0)
+        self.assertEqual(ServedCity.objects.filter(name__iexact='Capital').count(), 1)
+        self.assertEqual(
+            Account.objects.get(user='tokyo_club').forLocation,
+            'Capital',
+        )
+        self.assertEqual(served_metro_for('capital'), 'Capital')
+
+    def test_put_rename_without_id_uses_previous_name(self):
+        # FE sometimes opens Edit without an id; previous_name must still
+        # retarget the existing Tokyo row instead of inserting Capital.
+        created = create_served_city(
+            'Tokyo',
+            center_lat=35.68,
+            center_lng=139.76,
+            aliases=['Shibuya'],
+        )
+        res = self.client.put(
+            '/v1/admin/cities/',
+            data={
+                'previous_name': 'Tokyo',
+                'name': 'Capital',
+                'aliases': ['Shibuya', 'capital'],
+            },
+            content_type='application/json',
+            **self._auth(),
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()['id'], created['id'])
+        self.assertEqual(res.json()['name'], 'Capital')
+        self.assertEqual(ServedCity.objects.count(), 1)
+
     def test_coverage_radius_miles_create_and_update(self):
         # API speaks miles; DB column remains coverage_radius_km (no RenameField).
         res = self.client.post(

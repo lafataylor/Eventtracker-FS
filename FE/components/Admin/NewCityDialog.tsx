@@ -11,6 +11,7 @@ import {
   clearAliasSelection,
   normalizeAliasList,
   removeAlias,
+  removeSelectedAliases,
   selectAllAliasKeys,
   toggleSuggestionSelection,
 } from '../../utils/cityAliasEditor';
@@ -266,7 +267,18 @@ const NewCityDialog = ({
     }
     setError(null);
     setSaving(true);
-    const savedAliases = aliasesForSave(aliases, selectedAliasKeys);
+    // Persist every chip still listed; flush Add alias… text if Save is hit
+    // before + / Enter (LAF-162).
+    const savedAliases = aliasesForSave(
+      aliases,
+      selectedAliasKeys,
+      manualAlias
+    );
+    if (savedAliases.length !== aliases.length || manualAlias.trim()) {
+      setAliases(savedAliases);
+      setSelectedAliasKeys(selectAllAliasKeys(savedAliases));
+      setManualAlias('');
+    }
     const center_lat = center?.lat ?? null;
     const center_lng = center?.lng ?? null;
     // One Coverage radius drives alias bias AND out-of-region sort.
@@ -277,6 +289,8 @@ const NewCityDialog = ({
         const res = await updateAdminCity({
           id: initialCity?.id ?? null,
           name: trimmed,
+          // Keep rename on the opened row when id is missing (LAF-162).
+          previous_name: initialCity?.name || null,
           center_lat,
           center_lng,
           coverage_radius_miles,
@@ -349,22 +363,17 @@ const NewCityDialog = ({
                   type="text"
                   value={name}
                   autoFocus={!isEdit}
-                  readOnly={isEdit}
-                  placeholder="Search city…"
-                  aria-label="City search"
-                  className={
-                    'flex-1 min-w-0 rounded-xl bg-midnight border border-stone-gray/40 px-3.5 py-2.5 text-off-white text-sm outline-none focus:border-beaming-orange' +
-                    (isEdit ? ' opacity-80 cursor-default' : '')
-                  }
+                  placeholder={isEdit ? 'City name' : 'Search city…'}
+                  aria-label={isEdit ? 'City name' : 'City search'}
+                  className="flex-1 min-w-0 rounded-xl bg-midnight border border-stone-gray/40 px-3.5 py-2.5 text-off-white text-sm outline-none focus:border-beaming-orange"
                   onChange={(e) => {
-                    if (isEdit) return;
                     setName(e.target.value);
                     if (error) setError(null);
                   }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
-                      onSearchCity();
+                      if (!isEdit) onSearchCity();
                     }
                   }}
                 />
@@ -477,10 +486,29 @@ const NewCityDialog = ({
                 </button>
                 <button
                   type="button"
-                  disabled={selectedAliasKeys.size === 0}
-                  onClick={() =>
-                    setSelectedAliasKeys(clearAliasSelection())
-                  }
+                  disabled={selectedCount === 0}
+                  onClick={() => {
+                    const next = removeSelectedAliases(
+                      aliases,
+                      selectedAliasKeys
+                    );
+                    setAliases(next);
+                    setSelectedAliasKeys(clearAliasSelection());
+                  }}
+                  className="text-xs rounded-lg px-2.5 py-1 border border-stone-gray/40 text-stone-gray hover:bg-midnight disabled:opacity-40"
+                >
+                  Remove selected
+                </button>
+                <button
+                  type="button"
+                  disabled={aliases.length === 0}
+                  onClick={() => {
+                    // Empty the list (membership), not just selection —
+                    // greying chips used to leave them visible while Save
+                    // dropped them (LAF-162).
+                    setAliases([]);
+                    setSelectedAliasKeys(clearAliasSelection());
+                  }}
                   className="text-xs rounded-lg px-2.5 py-1 border border-stone-gray/40 text-stone-gray hover:bg-midnight disabled:opacity-40"
                 >
                   Clear all
