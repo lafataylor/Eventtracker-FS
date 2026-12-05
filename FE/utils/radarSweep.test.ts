@@ -5,10 +5,14 @@ import {
   RADAR_CENTER_X,
   RADAR_CENTER_Y,
   RADAR_PERIOD_MS,
+  RADAR_PIN_REF_ZOOM,
+  RADAR_PIN_SCALE_MAX,
+  RADAR_PIN_SCALE_MIN,
   detectSweepCrossing,
   isRadarSettled,
   pinAngleDeg,
   radarLayout,
+  radarPinScale,
   sweepAngleDeg,
 } from './radarSweep.ts';
 
@@ -105,4 +109,27 @@ test('distant pins still get crossings (angle-only, no range gate)', () => {
   const other = pinAngleDeg(200, 100, 100, 100);
   assert.ok(Math.abs(other - far) > 1);
   assert.equal(detectSweepCrossing(other - 2, other + 2, other, -1), 0);
+});
+
+test('radarPinScale grows on zoom-in and shrinks on zoom-out', () => {
+  assert.equal(radarPinScale(RADAR_PIN_REF_ZOOM), 1);
+  assert.equal(radarPinScale(RADAR_PIN_REF_ZOOM + 1), 2);
+  assert.equal(radarPinScale(RADAR_PIN_REF_ZOOM - 1), 0.5);
+  assert.equal(radarPinScale(null), 1);
+  assert.equal(radarPinScale(RADAR_PIN_REF_ZOOM + 10), RADAR_PIN_SCALE_MAX);
+  assert.equal(radarPinScale(RADAR_PIN_REF_ZOOM - 10), RADAR_PIN_SCALE_MIN);
+});
+
+test('radarLayout pin size tracks map zoom', () => {
+  const atRef = radarLayout(1400, 404, null, RADAR_PIN_REF_ZOOM);
+  assert.equal(atRef.pinWidthPx, 40);
+  assert.equal(atRef.pinHeightPx, 50);
+
+  const zoomedIn = radarLayout(1400, 404, null, RADAR_PIN_REF_ZOOM + 1);
+  assert.equal(zoomedIn.pinWidthPx, 80);
+  assert.equal(zoomedIn.pinHeightPx, 100);
+
+  const zoomedOut = radarLayout(1400, 404, null, RADAR_PIN_REF_ZOOM - 1);
+  assert.equal(zoomedOut.pinWidthPx, 20);
+  assert.equal(zoomedOut.pinHeightPx, 25);
 });

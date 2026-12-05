@@ -7,7 +7,14 @@ import Spinner from '../Spinner';
 import { FaChevronDown, FaShare, FaMap, FaLocationArrow } from 'react-icons/fa';
 import { useStore } from '../../store/store';
 import NextImage from 'next/image';
-import { APIProvider, Map, AdvancedMarker, useMap } from '@vis.gl/react-google-maps';
+import {
+  APIProvider,
+  Map,
+  AdvancedMarker,
+  useMap,
+  ColorScheme,
+  RenderingType,
+} from '@vis.gl/react-google-maps';
 import { geocodeLocation } from '../../utils/geocode';
 import { resolveGoogleMapsMapId } from '../../utils/googleMapsMapId';
 import { ViewMode } from '../../utils/viewMode';
@@ -38,6 +45,8 @@ import {
 } from '../../utils/progressiveVenueGeocode';
 import RadarOverlay from './RadarOverlay';
 import type { RadarLayout } from '../../utils/radarSweep';
+import { RADAR_MAP_STYLES } from '../../utils/radarMapStyles';
+import { resolveRadarOrigin } from '../../utils/radarOrigin';
 
 interface EventsSectionProps {
   title: string;
@@ -220,6 +229,29 @@ const EventMapMarkers = ({
   );
 };
 
+/**
+ * When Radar user geolocation lands after mount, pan to it. City-center
+ * fallback does not pan — MapController already frames event pins / downtown.
+ */
+const RadarOriginRecenter = ({
+  userLocation,
+}: {
+  userLocation?: google.maps.LatLngLiteral | null;
+}) => {
+  const map = useMap();
+  const lastKey = useRef('');
+
+  useEffect(() => {
+    if (!map || !userLocation) return;
+    const key = `${userLocation.lat.toFixed(5)},${userLocation.lng.toFixed(5)}`;
+    if (key === lastKey.current) return;
+    lastKey.current = key;
+    map.panTo(userLocation);
+  }, [map, userLocation]);
+
+  return null;
+};
+
 // Location button component to center map on user's location
 const LocationButton = () => {
   const map = useMap();
@@ -305,6 +337,8 @@ const EventsSection = ({
   const [isMapView, setIsMapView] = useState(false);
   const [eventCoordinates, setEventCoordinates] = useState<EventCoordinates>({});
   const cityMapCenter = cityCenterForLocation(locationName);
+  const [userGeo, setUserGeo] = useState<google.maps.LatLngLiteral | null>(null);
+  const radarOrigin = resolveRadarOrigin(userGeo, cityMapCenter);
   const [mapCenter, setMapCenter] = useState<google.maps.LatLngLiteral>(
     () => cityMapCenter ?? { lat: 19.4326, lng: -99.1332 }
   ); // Fallback Mexico City only when location has no registry center
@@ -317,11 +351,37 @@ const EventsSection = ({
   const radarMapContainerRef = useRef<HTMLDivElement>(null);
   eventCoordinatesRef.current = eventCoordinates;
 
-  // Keep defaultCenter aligned with the served city downtown pin.
+  // Keep defaultCenter on city downtown until user geolocation lands (Radar).
   useEffect(() => {
     const center = cityCenterForLocation(locationName);
     if (center) setMapCenter(center);
+    setUserGeo(null);
   }, [locationName]);
+
+  // Radar origin: user geolocation when available, else city center pin.
+  useEffect(() => {
+    if (!isRadar) return;
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+    let cancelled = false;
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        if (cancelled) return;
+        const next = {
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+        };
+        setUserGeo(next);
+        setMapCenter(next);
+      },
+      () => {
+        // Permission denied / timeout / unavailable — keep city center.
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [isRadar, locationName]);
 
   // Radar is a first-class view mode; Shift+M still toggles the standard map
   // overlay inside list/grid/cards/masonry.
@@ -657,6 +717,9 @@ const EventsSection = ({
               >
                 <APIProvider apiKey={process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY as string}>
                   <Map
+                    // Remount when Radar style/origin seed changes so dark
+                    // styles and defaultCenter apply cleanly (Radar only).
+                    key={isRadar ? `radar-${locationName ?? 'x'}` : 'map'}
                     defaultZoom={12}
                     defaultCenter={mapCenter}
                     mapId={resolveGoogleMapsMapId()}
@@ -664,6 +727,9 @@ const EventsSection = ({
                     streetViewControl={false}
                     mapTypeControl={false}
                     fullscreenControl={true}
+                    colorScheme={isRadar ? ColorScheme.DARK : ColorScheme.LIGHT}
+                    renderingType={isRadar ? RenderingType.RASTER : undefined}
+                    styles={isRadar ? RADAR_MAP_STYLES : undefined}
                   >
                     <MapController
                       eventCoordinates={eventCoordinates}
@@ -675,11 +741,14 @@ const EventsSection = ({
                             !!coords
                         )}
                     />
+                    <RadarOriginRecenter
+                      userLocation={isRadar ? userGeo : null}
+                    />
                     <LocationButton />
                     {isRadar ? (
                       <RadarOverlay
                         eventCoordinates={eventCoordinates}
-                        origin={cityMapCenter}
+                        origin={radarOrigin}
                         containerRef={radarMapContainerRef}
                         onHitIdsChange={setRadarHitIds}
                         onLayoutChange={(layout) =>

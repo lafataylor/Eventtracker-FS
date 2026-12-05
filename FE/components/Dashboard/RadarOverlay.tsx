@@ -21,12 +21,13 @@ type PinTrack = {
 
 /**
  * Radar rings + beam over the live Google Map. Sweep timing, diameter-to-
- * edges, and ring sizing match lafas-radar-sharper-portrait.html. Pins ping
- * when the beam crosses their bearing from the radar center, at any distance.
+ * edges, and ring sizing match lafas-radar-sharper-portrait.html (orange).
+ * Pins ping when the beam crosses their bearing from the radar center, at
+ * any distance. Flyer pin size scales with map zoom.
  *
- * Origin is the served city map center (lat/lng). On pan/zoom we re-project
- * that point to container pixels so the center pin stays pinned to downtown,
- * not to the middle of the current viewport.
+ * Origin is user geolocation when available, else the served city downtown
+ * lat/lng. On pan/zoom we re-project that point to container pixels so the
+ * center stays pinned to that origin, not the middle of the viewport.
  */
 export default function RadarOverlay({
   eventCoordinates,
@@ -36,7 +37,7 @@ export default function RadarOverlay({
   containerRef,
 }: {
   eventCoordinates: CoordMap;
-  /** Served city downtown center; radar origin stays on this lat/lng. */
+  /** Radar origin lat/lng (user geo or city center). */
   origin?: google.maps.LatLngLiteral | null;
   onHitIdsChange: (ids: Set<number>) => void;
   onLayoutChange: (layout: RadarLayout) => void;
@@ -127,10 +128,12 @@ export default function RadarOverlay({
   const applyLayout = () => {
     const el = containerRef.current;
     if (!el) return;
+    const zoom = map?.getZoom?.() ?? null;
     const next = radarLayout(
       el.clientWidth,
       el.clientHeight,
-      projectOriginPx()
+      projectOriginPx(),
+      zoom
     );
     layoutRef.current = next;
     setLayout(next);
@@ -200,9 +203,12 @@ export default function RadarOverlay({
     refreshGeometry();
     const idleListener = map.addListener('idle', refreshGeometry);
     const boundsListener = map.addListener('bounds_changed', refreshGeometry);
+    // Flyer pins scale with zoom; recompute pinWidth/Height on zoom changes.
+    const zoomListener = map.addListener('zoom_changed', refreshGeometry);
     return () => {
       google.maps.event.removeListener(idleListener);
       google.maps.event.removeListener(boundsListener);
+      google.maps.event.removeListener(zoomListener);
     };
     // Re-bind when map/coords/origin change; layout updates come from the
     // listeners themselves (do not depend on layout or we loop).

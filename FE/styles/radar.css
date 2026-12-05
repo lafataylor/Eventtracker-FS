@@ -1,21 +1,23 @@
 /*
- * Radar view styles — consolidated from lafas-radar-sharper-portrait.html
- * (base + bright-event-ping + subtler-radar-pass + portrait overrides).
- * Redundant intermediate overrides removed; final signed-off values only.
- * Scoped under .radar-view so Google Maps classes stay untouched.
+ * Radar view styles — orange mode from lafas-radar-sharper-portrait.html
+ * (base + bright-event-ping + subtler-radar-pass + portrait overrides),
+ * matching the owner dark-orange screenshot. Warm #FF9B45; avoid neon.
+ * Scoped under .radar-view so non-Radar map modes stay untouched.
  */
 
 .radar-view {
-  --ping-color-strong: rgba(121, 255, 164, 0.65);
-  --ping-color-soft: rgba(121, 255, 164, 0.35);
-  --ping-soft-strong: rgba(121, 255, 164, 0.15);
-  --ping-soft: rgba(121, 255, 164, 0.14);
+  --radar-orange: #ff9b45;
+  --ping-color-strong: rgba(255, 155, 69, 0.65);
+  --ping-color-soft: rgba(255, 155, 69, 0.35);
+  --ping-soft-strong: rgba(255, 155, 69, 0.15);
+  --ping-soft: rgba(255, 155, 69, 0.14);
   position: relative;
   overflow: hidden;
   isolation: isolate;
+  background: #151515;
 }
 
-/* left/top set in px from the projected city-center lat/lng (RadarOverlay). */
+/* left/top set in px from the projected radar-origin lat/lng (RadarOverlay). */
 .radar-view .radar {
   position: absolute;
   left: 47%;
@@ -35,7 +37,7 @@
   width: var(--ring-size);
   height: var(--ring-size);
   transform: translate(-50%, -50%);
-  border: 1.25px solid rgba(117, 255, 154, 0.34);
+  border: 1.25px solid rgba(255, 155, 69, 0.34);
   border-radius: 50%;
   opacity: 0.72;
   box-sizing: border-box;
@@ -48,8 +50,8 @@
   background: conic-gradient(
     from 0deg,
     transparent 0deg 294deg,
-    rgba(99, 255, 149, 0.06) 354deg,
-    rgba(130, 255, 155, 0.42) 360deg
+    rgba(255, 139, 54, 0.06) 354deg,
+    rgba(255, 155, 69, 0.42) 360deg
   );
   opacity: 0.62;
   transform: rotate(0deg);
@@ -63,13 +65,13 @@
   transform: translate(-50%, -50%);
   width: 12px;
   height: 12px;
-  background: #79ffa4;
-  border: 2px solid #e5ffeb;
+  background: #ff9b45;
+  border: 2px solid #ffe8d2;
   border-radius: 50%;
-  box-shadow: 0 0 15px #60ff8b;
+  box-shadow: 0 0 15px rgba(255, 155, 69, 0.7);
 }
 
-/* Stronger first full rotation; much subtler after. */
+/* Stronger first full rotation; much subtler after (HTML animation). */
 .radar-view.settled .beam {
   opacity: 0.2;
 }
@@ -77,18 +79,23 @@
   opacity: 0.32;
 }
 
-/* 4:5 portrait flyer pins — 3px radii, thin orange border. */
+/*
+ * 4:5 portrait flyer pins — full-color, 3px radii, thin orange border.
+ * Size is set in px from radarLayout (scales with map zoom).
+ */
 .radar-view .pin {
   position: relative;
   border-radius: 3px;
-  border: 1.5px solid #ff9439;
+  border: 1.5px solid #ff9b45;
   background-color: #181818;
-  box-shadow: none;
-  outline: none;
+  box-shadow: 0 0 8px rgba(255, 139, 54, 0.22);
+  outline: 1px solid rgba(255, 155, 69, 0.22);
+  outline-offset: 2px;
   overflow: visible;
   pointer-events: auto;
   cursor: pointer;
   box-sizing: border-box;
+  z-index: 4;
 }
 
 .radar-view .pin img {
@@ -97,6 +104,8 @@
   height: 100%;
   object-fit: cover;
   border-radius: 2px;
+  /* Keep flyer art full-color and visually above the muted map. */
+  filter: none;
 }
 
 .radar-view .pin::before,
@@ -111,19 +120,20 @@
 }
 
 .radar-view .pin::before {
-  border: 2px solid rgba(121, 255, 164, 0.95);
-  box-shadow: 0 0 20px rgba(121, 255, 164, 0.38);
+  border: 2px solid rgba(255, 155, 69, 0.96);
+  box-shadow: 0 0 20px rgba(255, 155, 69, 0.38);
 }
 
 .radar-view .pin::after {
-  border: 1px solid rgba(121, 255, 164, 0.62);
-  box-shadow: 0 0 14px rgba(121, 255, 164, 0.22);
+  border: 1px solid rgba(255, 155, 69, 0.64);
+  box-shadow: 0 0 14px rgba(255, 155, 69, 0.22);
 }
 
 .radar-view .pin.hit {
   box-shadow:
-    0 0 14px rgba(121, 255, 164, 0.34),
-    0 0 28px rgba(121, 255, 164, 0.22);
+    0 0 14px rgba(255, 155, 69, 0.34),
+    0 0 28px rgba(255, 155, 69, 0.22);
+  outline-color: rgba(255, 155, 69, 0.94);
 }
 
 .radar-view .pin.hit img {
@@ -139,7 +149,7 @@
 }
 
 .radar-view.settled .pin.hit {
-  box-shadow: 0 0 4px rgba(121, 255, 164, 0.12);
+  box-shadow: 0 0 4px rgba(255, 155, 69, 0.12);
 }
 
 .radar-view.settled .pin.hit::before {
