@@ -63,7 +63,7 @@ const Home: NextPage<{ firstFavoriteEventThumb: string; name: string }> = ({
   const [isOtherUser, setIsOtherUser] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [activeDropdown, setActiveDropdown] = useState<string>('');
-  const [viewMode, setViewMode] = useViewMode();
+  const [viewMode, setViewMode] = useViewMode(!!auth.isAdminLoggedIn);
   // Same lastCity restore as About: exit Favorites to the city the user
   // came from, not a hardcoded Mexico City (2026-12-04).
   const [exitCitySlug, setExitCitySlug] = useState(

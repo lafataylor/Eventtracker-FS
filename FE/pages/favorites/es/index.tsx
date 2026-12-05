@@ -59,7 +59,7 @@ const Home: NextPage = () => {
   const [isOtherUser, setIsOtherUser] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [activeDropdown, setActiveDropdown] = useState<string>('');
-  const [viewMode, setViewMode] = useViewMode();
+  const [viewMode, setViewMode] = useViewMode(!!auth.isAdminLoggedIn);
   // Same lastCity restore as About / EN Favorites (2026-12-04).
   const [exitCitySlug, setExitCitySlug] = useState(
     toLocationSlug(DEFAULT_CITY_NAME)
