@@ -346,6 +346,21 @@ test('muted location + footer use lightened light-beige (not stone-gray)', () =>
   assert.doesNotMatch(EVENT_DETAILS_FOOTER_CLASS, /stone-gray/);
 });
 
+test('EventDetails only links venue when map destination exists', () => {
+  // Club Harlem name-only: no empty Google Maps search from address join.
+  assert.match(eventDetailsSrc, /venueHasMapLinkDestination/);
+  assert.match(eventDetailsSrc, /venueMapLinkQuery/);
+  assert.match(eventDetailsSrc, /canOpenVenueMap/);
+  assert.match(
+    eventDetailsSrc,
+    /canOpenVenueMap\s*\?\s*' hover:underline/
+  );
+  assert.match(
+    eventDetailsSrc,
+    /if \(!isEdit && canOpenVenueMap\) openMap\(\)/
+  );
+});
+
 test('EventDetails uses outline-style pin + Instagram icons', () => {
   assert.match(eventDetailsSrc, /FiMapPin/);
   assert.match(eventDetailsSrc, /RiInstagramLine/);
