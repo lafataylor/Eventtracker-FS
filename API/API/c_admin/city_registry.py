@@ -104,11 +104,16 @@ BUILTIN_ALIASES = {
 
 
 def city_slug(value):
-    """Lowercase, strip accents/punctuation, drop spaces — Bogotá ≈ bogota."""
-    text = unicodedata.normalize('NFKD', str(value or ''))
+    """Lowercase, strip accents/punctuation, drop spaces — Bogotá ≈ bogota.
+
+    2026-12-04 LAF-156: keep non-Latin letters so local-script names do not
+    slug to empty. NFKC folds fullwidth; still no romaji↔kana converter.
+    """
+    text = unicodedata.normalize('NFKC', str(value or ''))
+    text = unicodedata.normalize('NFKD', text)
     text = ''.join(ch for ch in text if not unicodedata.combining(ch))
-    text = re.sub(r'[^a-z0-9]+', '', text.casefold())
-    return text
+    text = text.casefold()
+    return ''.join(ch for ch in text if ch.isalnum())
 
 
 def normalize_city_name(raw):

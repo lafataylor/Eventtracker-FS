@@ -117,6 +117,66 @@ class GazetteerUnitTests(TestCase):
             self.assertIn('Nbhd-%04d' % i, names)
         self.assertGreaterEqual(len(names), 500)
 
+    def test_local_language_name_tags_surface_as_suggestions(self):
+        # LAF-156: harvest every name / alt / official / short (+ language
+        # subtag) on the element — not a Japan-only allowlist. Never invent
+        # via translate; only tags OSM already carries.
+        session = MagicMock()
+        session.post.return_value = _ok_response({
+            'elements': [
+                {
+                    'type': 'node',
+                    'tags': {
+                        'place': 'suburb',
+                        'name': 'Shibuya',
+                        'name:en': 'Shibuya',
+                        'name:ja': '渋谷',
+                        'name:ja-Hira': 'しぶや',
+                        'name:ja-Kana': 'シブヤ',
+                    },
+                },
+                {
+                    'type': 'relation',
+                    'tags': {
+                        'boundary': 'administrative',
+                        'admin_level': '7',
+                        'place': 'suburb',
+                        'name': 'Shimokitazawa',
+                        'name:en': 'Shimokitazawa',
+                        'name:ja': '下北沢',
+                        'name:ja_kana': 'シモキタザワ',
+                    },
+                },
+                {
+                    'type': 'node',
+                    'tags': {
+                        'place': 'suburb',
+                        'name': 'Neukölln',
+                        'name:en': 'Neukoelln',
+                        'name:de': 'Neukölln',
+                        'alt_name:de': 'Neukoelln',
+                    },
+                },
+            ]
+        })
+        names = suggest_osm_aliases(
+            'Tokyo',
+            lat=35.68,
+            lng=139.76,
+            radius_m=50000,
+            session=session,
+            overpass_urls=[OVERPASS_URL],
+        )
+        self.assertIn('Shibuya', names)
+        self.assertIn('渋谷', names)
+        self.assertIn('しぶや', names)
+        self.assertIn('シブヤ', names)
+        self.assertIn('Shimokitazawa', names)
+        self.assertIn('下北沢', names)
+        self.assertIn('シモキタザワ', names)
+        self.assertIn('Neukölln', names)
+        self.assertIn('Neukoelln', names)
+
     def test_missing_pin_returns_empty_without_http(self):
         session = MagicMock()
         names = suggest_osm_aliases('Tokyo', session=session)

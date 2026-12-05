@@ -3,13 +3,14 @@ import jwt
 from django.test import TestCase
 
 from c_admin.city_registry import (
+    city_slug,
     create_served_city,
     list_served_cities,
     served_metro_areas,
     served_city_names,
 )
 from c_admin.models import ServedCity
-from c_admin.post_ingest import served_metro_for
+from c_admin.post_ingest import names_a_place, served_metro_for
 from c_auth.models import User
 from event.admin_inbox import admin_events_cities, normalize_admin_city
 from event.dedupe import forlocation_metros
@@ -51,6 +52,31 @@ class CityRegistryTests(TestCase):
     def test_builtin_aliases_unchanged(self):
         self.assertEqual(served_metro_for('Uluwatu'), 'Bali')
         self.assertEqual(served_metro_for('CDMX'), 'Mexico City')
+
+    def test_listed_aliases_match_in_any_script(self):
+        # 2026-12-04 LAF-156: [^a-z0-9]+ emptied non-Latin aliases so listed
+        # local-script names never matched. Any listed alias must match
+        # (Unicode letters preserved). No transliteration converter.
+        create_served_city(
+            'Tokyo',
+            center_lat=35.68,
+            center_lng=139.76,
+            aliases=['渋谷', '下北沢', 'Shibuya', 'Shimokitazawa'],
+        )
+        self.assertEqual(served_metro_for('渋谷'), 'Tokyo')
+        self.assertEqual(served_metro_for('下北沢'), 'Tokyo')
+        self.assertEqual(served_metro_for('Shibuya'), 'Tokyo')
+        self.assertEqual(served_metro_for('Shimokitazawa'), 'Tokyo')
+        # Latin short-alias / accent rules stay the same.
+        self.assertEqual(served_metro_for('LA'), 'Los Angeles')
+        self.assertEqual(served_metro_for('Neukölln'), 'Berlin')
+        self.assertIsNone(served_metro_for('La Paz'))
+        self.assertFalse(names_a_place('TBA'))
+        self.assertFalse(names_a_place(''))
+        self.assertTrue(names_a_place('渋谷'))
+        # Slug helpers must not collapse local-script names to empty.
+        self.assertEqual(city_slug('渋谷'), '渋谷')
+        self.assertEqual(city_slug('Tokyo'), 'tokyo')
 
 
 class AdminCitiesApiTests(TestCase):

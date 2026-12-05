@@ -561,11 +561,23 @@ _SHORT_ALIAS_LEN = 3
 
 
 def _normalize_place(value):
-    """casefold, strip accents, collapse punctuation to single spaces."""
-    text = unicodedata.normalize("NFKD", str(value))
+    """casefold, strip accents, collapse punctuation; keep non-Latin letters.
+
+    2026-12-04 LAF-156: [^a-z0-9]+ emptied kanji/kana aliases (渋谷 → ''), so
+    listed local-script names never matched. Latin path unchanged (accents
+    stripped). NFKC first so fullwidth forms fold; no romaji↔kana converter.
+    """
+    text = unicodedata.normalize("NFKC", str(value))
+    text = unicodedata.normalize("NFKD", text)
     text = "".join(ch for ch in text if not unicodedata.combining(ch))
-    text = re.sub(r"[^a-z0-9]+", " ", text.casefold())
-    return text.strip()
+    text = text.casefold()
+    out = []
+    for ch in text:
+        if ch.isalnum():
+            out.append(ch)
+        else:
+            out.append(" ")
+    return re.sub(r"\s+", " ", "".join(out)).strip()
 
 
 # What the model writes into a free-text city field when the flyer does not
