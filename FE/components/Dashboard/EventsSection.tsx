@@ -22,6 +22,8 @@ import {
   cityCenterForLocation,
   coordsFromVenue,
   eventIsOutsideRegion,
+  isOutsideRegion,
+  outOfRegionMilesForLocation,
   sortInRegionFirst,
 } from '../../utils/cityRegion';
 import { sortDayListEvents } from '../../utils/eventDateSpan';
@@ -46,7 +48,10 @@ import {
 import RadarOverlay from './RadarOverlay';
 import type { RadarLayout } from '../../utils/radarSweep';
 import { RADAR_MAP_STYLES } from '../../utils/radarMapStyles';
-import { resolveRadarOrigin } from '../../utils/radarOrigin';
+import {
+  radarMapSeedCenter,
+  resolveRadarOrigin,
+} from '../../utils/radarOrigin';
 
 interface EventsSectionProps {
   title: string;
@@ -230,8 +235,9 @@ const EventMapMarkers = ({
 };
 
 /**
- * When Radar user geolocation lands after mount, pan to it. City-center
- * fallback does not pan — MapController already frames event pins / downtown.
+ * When in-metro Radar geolocation lands after mount, pan to it. Out-of-
+ * metro GPS is never passed here; city-center fallback does not pan —
+ * MapController already frames event pins / downtown.
  */
 const RadarOriginRecenter = ({
   userLocation,
@@ -337,11 +343,27 @@ const EventsSection = ({
   const [isMapView, setIsMapView] = useState(false);
   const [eventCoordinates, setEventCoordinates] = useState<EventCoordinates>({});
   const cityMapCenter = cityCenterForLocation(locationName);
-  const [userGeo, setUserGeo] = useState<google.maps.LatLngLiteral | null>(null);
-  const radarOrigin = resolveRadarOrigin(userGeo, cityMapCenter);
+  // Radar first paint seeds the city page pin synchronously — never lagged
+  // mapCenter state or out-of-metro GPS (LA flash on /mexicocity).
+  const radarSeedCenter = radarMapSeedCenter(cityMapCenter);
+  // Geo is tagged with the city it was read for so a stale LA fix cannot
+  // pan the CDMX Radar map on the first frame after a city switch.
+  const [userGeo, setUserGeo] = useState<{
+    locationKey: string;
+    coords: google.maps.LatLngLiteral;
+  } | null>(null);
+  const locationKey = locationName ?? '';
+  const activeUserGeo =
+    userGeo && userGeo.locationKey === locationKey ? userGeo.coords : null;
+  // Geo only when it sits in this city page's metro — never yank CDMX → LA.
+  const radarOrigin = resolveRadarOrigin(
+    activeUserGeo,
+    cityMapCenter,
+    outOfRegionMilesForLocation(locationName)
+  );
   const [mapCenter, setMapCenter] = useState<google.maps.LatLngLiteral>(
-    () => cityMapCenter ?? { lat: 19.4326, lng: -99.1332 }
-  ); // Fallback Mexico City only when location has no registry center
+    () => radarSeedCenter
+  ); // Non-Radar map; Radar uses radarSeedCenter for defaultCenter
   const [isGeocoding, setIsGeocoding] = useState(false);
   const [geocodingProgress, setGeocodingProgress] = useState({ processed: 0, total: 0 });
   const [radarHitIds, setRadarHitIds] = useState<Set<number>>(() => new Set());
@@ -351,18 +373,19 @@ const EventsSection = ({
   const radarMapContainerRef = useRef<HTMLDivElement>(null);
   eventCoordinatesRef.current = eventCoordinates;
 
-  // Keep defaultCenter on city downtown until user geolocation lands (Radar).
+  // Keep non-Radar mapCenter on this city page's downtown; drop stale geo.
   useEffect(() => {
     const center = cityCenterForLocation(locationName);
     if (center) setMapCenter(center);
     setUserGeo(null);
   }, [locationName]);
 
-  // Radar origin: user geolocation when available, else city center pin.
+  // Radar: in-metro geolocation pans after mount; seed stays city downtown.
   useEffect(() => {
     if (!isRadar) return;
     if (typeof navigator === 'undefined' || !navigator.geolocation) return;
     let cancelled = false;
+    const geoForLocation = locationName ?? '';
     navigator.geolocation.getCurrentPosition(
       (position) => {
         if (cancelled) return;
@@ -370,8 +393,10 @@ const EventsSection = ({
           lat: position.coords.latitude,
           lng: position.coords.longitude,
         };
-        setUserGeo(next);
-        setMapCenter(next);
+        // 2026-12-04: GPS in another metro is not relevant to this city page.
+        if (isOutsideRegion(next, locationName)) return;
+        setUserGeo({ locationKey: geoForLocation, coords: next });
+        // Do not setMapCenter — that raced ahead of city seed and flashed LA.
       },
       () => {
         // Permission denied / timeout / unavailable — keep city center.
@@ -717,11 +742,15 @@ const EventsSection = ({
               >
                 <APIProvider apiKey={process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY as string}>
                   <Map
-                    // Remount when Radar style/origin seed changes so dark
+                    // Remount when Radar style/city seed changes so dark
                     // styles and defaultCenter apply cleanly (Radar only).
-                    key={isRadar ? `radar-${locationName ?? 'x'}` : 'map'}
+                    key={
+                      isRadar
+                        ? `radar-${locationName ?? 'x'}-${radarSeedCenter.lat.toFixed(4)},${radarSeedCenter.lng.toFixed(4)}`
+                        : 'map'
+                    }
                     defaultZoom={12}
-                    defaultCenter={mapCenter}
+                    defaultCenter={isRadar ? radarSeedCenter : mapCenter}
                     mapId={resolveGoogleMapsMapId()}
                     className="w-full h-full rounded-xl"
                     streetViewControl={false}
@@ -742,7 +771,7 @@ const EventsSection = ({
                         )}
                     />
                     <RadarOriginRecenter
-                      userLocation={isRadar ? userGeo : null}
+                      userLocation={isRadar ? activeUserGeo : null}
                     />
                     <LocationButton />
                     {isRadar ? (
