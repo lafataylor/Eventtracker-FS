@@ -104,7 +104,7 @@ const LocationDropdown: React.FC<LocationDropdownProps> = ({
 
       {isOpen && hasOtherLocations && (
         <div
-          className="absolute top-full left-0 mt-2 min-w-[200px] max-h-[280px] overflow-y-auto rounded-lg shadow-lg bg-slate-black border-2 border-midnight-transparent z-20 animate-fade-in"
+          className="absolute top-full left-0 mt-2 min-w-[200px] max-h-[280px] overflow-y-auto rounded-lg shadow-lg bg-slate-black border-2 border-midnight-transparent z-[60] animate-fade-in"
           role="listbox"
         >
           {otherLocations.map((loc) => (
@@ -112,7 +112,12 @@ const LocationDropdown: React.FC<LocationDropdownProps> = ({
               key={loc}
               type="button"
               role="option"
-              onClick={() => handleNavigate(loc)}
+              onClick={(event) => {
+                // Keep the click from falling through to the map under the nav.
+                event.preventDefault();
+                event.stopPropagation();
+                handleNavigate(loc);
+              }}
               className="block w-full text-left px-4 py-2.5 text-sm font-medium text-beaming-orange-light hover:bg-gunmetal-gray transition-colors duration-150 lowercase first:rounded-t-lg last:rounded-b-lg"
             >
               {formatLocationSlug(loc)}

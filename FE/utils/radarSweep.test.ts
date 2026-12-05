@@ -13,6 +13,7 @@ import {
   pinAngleDeg,
   radarLayout,
   radarPinScale,
+  shouldRestartRadarSweep,
   sweepAngleDeg,
 } from './radarSweep.ts';
 
@@ -132,4 +133,14 @@ test('radarLayout pin size tracks map zoom', () => {
   const zoomedOut = radarLayout(1400, 404, null, RADAR_PIN_REF_ZOOM - 1);
   assert.equal(zoomedOut.pinWidthPx, 20);
   assert.equal(zoomedOut.pinHeightPx, 25);
+});
+
+// LA flash → CDMX settle must restart the strong sweep (drop .settled).
+test('shouldRestartRadarSweep when origin moves from LA to Mexico City', () => {
+  const la = { lat: 34.0522, lng: -118.2437 };
+  const cdmx = { lat: 19.4326, lng: -99.1332 };
+  assert.equal(shouldRestartRadarSweep(la, cdmx), true);
+  assert.equal(shouldRestartRadarSweep(null, cdmx), true);
+  assert.equal(shouldRestartRadarSweep(cdmx, cdmx), false);
+  assert.equal(shouldRestartRadarSweep(cdmx, null), false);
 });
