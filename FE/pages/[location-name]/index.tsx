@@ -6,7 +6,10 @@ import { closePopup } from '../../store/actions/popup';
 import { BiSortAlt2 } from 'react-icons/bi';
 import EventService from '../../services/lib/event';
 import { formatDate, displayLocationName, isSanFrancisco, locationSlugMatches, isStateCode } from '../../utils/utils';
-import { fetchAllLocations } from '../../utils/locations';
+import {
+  fetchAllLocations,
+  resolveHeaderLocations,
+} from '../../utils/locations';
 import {
   eventSpanOverlapsWindow,
   eventStillVisibleAfterEnd,
@@ -110,15 +113,23 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
     setLocations(initialLocations);
   }, [initialLocations]);
 
+  // Always refetch on mount / when SSR props change. Stale cached props can
+  // omit newly registered cities (e.g. tokyo) even though /event/locations/
+  // already returns them — length>0 used to skip the client refresh.
   useEffect(() => {
-    if (locations.length > 0) return;
+    let cancelled = false;
 
     fetchAllLocations()
       .then((fetched) => {
-        if (fetched.length > 0) setLocations(fetched);
+        if (cancelled) return;
+        setLocations((prev) => resolveHeaderLocations(prev, fetched));
       })
       .catch(() => {});
-  }, [locations.length]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [initialLocations]);
 
   // Debug effect to see when locationName changes
   useEffect(() => {
