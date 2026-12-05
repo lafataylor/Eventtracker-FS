@@ -19,6 +19,7 @@ const ARIA_LABELS: Record<ViewMode, string> = {
   list: 'Compact list view',
   board: 'Grid view',
   flyer: 'Cards view',
+  radar: 'Radar map view',
 };
 
 function ModeIcon({ mode }: { mode: ViewMode }) {
@@ -52,6 +53,22 @@ function ModeIcon({ mode }: { mode: ViewMode }) {
       </svg>
     );
   }
+  if (mode === 'radar') {
+    return (
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+        <circle cx="7" cy="7" r="5.25" stroke="currentColor" strokeWidth="1.5" />
+        <circle cx="7" cy="7" r="2.75" stroke="currentColor" strokeWidth="1.25" />
+        <path d="M7 7 L7 1.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        <path
+          d="M7 7 L11.2 3.4"
+          stroke="currentColor"
+          strokeWidth="1.25"
+          strokeLinecap="round"
+          opacity="0.7"
+        />
+      </svg>
+    );
+  }
   return (
     <svg width="12" height="16" viewBox="0 0 14 18" fill="none" aria-hidden="true">
       <rect
@@ -69,8 +86,8 @@ function ModeIcon({ mode }: { mode: ViewMode }) {
 
 /**
  * Phone: one compact button (current icon + chevron) that opens a menu of
- * all four views. Desktop keeps the four-icon pill. 2026-11-15: four icons
- * were too wide next to search + filter on small screens.
+ * all views. Desktop keeps the icon pill. 2026-11-15: four icons were too
+ * wide next to search + filter on small screens. 2026-12-04: radar added.
  */
 function MobileViewModeDropdown({
   mode,
@@ -155,8 +172,8 @@ function MobileViewModeDropdown({
 }
 
 /**
- * Narrow icon pill. Desktop order: masonry, list, grid, cards.
- * Phone uses MobileViewModeDropdown instead of four icons.
+ * Narrow icon pill. Desktop order: masonry, list, grid, cards, radar.
+ * Phone uses MobileViewModeDropdown instead of the icon row.
  * Fixed 48px height to match SearchBar + filter button.
  */
 function ViewModeToggle({

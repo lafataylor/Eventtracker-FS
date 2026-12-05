@@ -35,6 +35,8 @@ import {
   seedCoordsFromEvents,
   shouldBlockMapForGeocode,
 } from '../../utils/progressiveVenueGeocode';
+import RadarOverlay from './RadarOverlay';
+import type { RadarLayout } from '../../utils/radarSweep';
 
 interface EventsSectionProps {
   title: string;
@@ -121,6 +123,10 @@ const EventMapMarkers = ({
   language,
   locationName,
   dispatch,
+  radarMode = false,
+  hitIds,
+  pinWidthPx,
+  pinHeightPx,
 }: {
   events: Event[];
   eventCoordinates: EventCoordinates;
@@ -128,6 +134,10 @@ const EventMapMarkers = ({
   language?: string;
   locationName?: string;
   dispatch: any;
+  radarMode?: boolean;
+  hitIds?: Set<number>;
+  pinWidthPx?: number;
+  pinHeightPx?: number;
 }) => {
   const map = useMap();
   if (!map) return null;
@@ -142,12 +152,13 @@ const EventMapMarkers = ({
           locationName,
           coordinates
         );
+        const hit = radarMode && hitIds?.has(event.id);
 
         return (
           <AdvancedMarker
             key={`event_marker_${event.id}_${index}`}
             position={coordinates}
-            zIndex={outside ? 1 : 10}
+            zIndex={outside ? 1 : hit ? 20 : 10}
             title={
               outside
                 ? language === 'es'
@@ -170,20 +181,37 @@ const EventMapMarkers = ({
               }
             }}
           >
-            <div
-              className={
-                'w-12 h-12 rounded-full overflow-hidden bg-midnight ' +
-                (outside
-                  ? 'border-2 border-mist-white/40 opacity-55'
-                  : 'border-2 border-beaming-orange')
-              }
-            >
-              <img
-                src={event.orig_thumb ? event.orig_thumb : ''}
-                alt="Event Thumbnail"
-                className="w-full h-full object-cover"
-              />
-            </div>
+            {radarMode ? (
+              <div className="radar-pin-anchor">
+                <div
+                  className={`pin${hit ? ' hit' : ''}${outside ? ' opacity-55' : ''}`}
+                  style={{
+                    width: pinWidthPx ? `${pinWidthPx}px` : '40px',
+                    height: pinHeightPx ? `${pinHeightPx}px` : '50px',
+                  }}
+                >
+                  <img
+                    src={event.orig_thumb ? event.orig_thumb : ''}
+                    alt=""
+                  />
+                </div>
+              </div>
+            ) : (
+              <div
+                className={
+                  'w-12 h-12 rounded-full overflow-hidden bg-midnight ' +
+                  (outside
+                    ? 'border-2 border-mist-white/40 opacity-55'
+                    : 'border-2 border-beaming-orange')
+                }
+              >
+                <img
+                  src={event.orig_thumb ? event.orig_thumb : ''}
+                  alt="Event Thumbnail"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            )}
           </AdvancedMarker>
         );
       })}
@@ -264,6 +292,7 @@ const EventsSection = ({
   const isList = mode === 'list';
   const isBoard = mode === 'board';
   const isMasonry = mode === 'masonry';
+  const isRadar = mode === 'radar';
   const isImageTile = isBoard || isMasonry;
   const [store, dispatch] = useStore();
   const [isExpanded, setIsExpanded] = useState(defaultIsExpanded ?? false);
@@ -277,17 +306,24 @@ const EventsSection = ({
   const [mapCenter, setMapCenter] = useState<google.maps.LatLngLiteral>({ lat: 19.4326, lng: -99.1332 }); // Default to Mexico City
   const [isGeocoding, setIsGeocoding] = useState(false);
   const [geocodingProgress, setGeocodingProgress] = useState({ processed: 0, total: 0 });
+  const [radarHitIds, setRadarHitIds] = useState<Set<number>>(() => new Set());
+  const [radarPinLayout, setRadarPinLayout] = useState<Pick<RadarLayout, 'pinWidthPx' | 'pinHeightPx'> | null>(null);
   const hasGeocoded = useRef(false);
   const eventCoordinatesRef = useRef<EventCoordinates>({});
+  const radarMapContainerRef = useRef<HTMLDivElement>(null);
   eventCoordinatesRef.current = eventCoordinates;
+
+  // Radar is a first-class view mode; Shift+M still toggles the standard map
+  // overlay inside list/grid/cards/masonry.
+  const showMap = isRadar || isMapView;
 
   // Add keyboard shortcut handler for Shift+M
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       // Check if shift key is pressed along with 'M' or 'm' key
       if (event.shiftKey && (event.key === 'M' || event.key === 'm')) {
-        // Only toggle if the section is expanded
-        if (isExpanded) {
+        // Radar view already shows the map; don't fight the view switcher.
+        if (isExpanded && !isRadar) {
           const newMapView = !isMapView;
           setIsMapView(newMapView);
           
@@ -306,7 +342,15 @@ const EventsSection = ({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isExpanded, isMapView]);
+  }, [isExpanded, isMapView, isRadar]);
+
+  // Entering radar view should re-check missing venue coords.
+  useEffect(() => {
+    if (isRadar) {
+      hasGeocoded.current = false;
+      setRadarHitIds(new Set());
+    }
+  }, [isRadar]);
 
   useEffect(() => {
     const fetchFavoritedEvents = async () => {
@@ -351,7 +395,7 @@ const EventsSection = ({
   // Progressive fill: known pins already on the map; geocode missing
   // name/street venues in the background and persist each hit (LAF-171).
   useEffect(() => {
-    if (!isMapView || !events?.length || hasGeocoded.current) return;
+    if (!showMap || !events?.length || hasGeocoded.current) return;
 
     let cancelled = false;
 
@@ -465,7 +509,7 @@ const EventsSection = ({
     return () => {
       cancelled = true;
     };
-  }, [isMapView, events, locationName]);
+  }, [showMap, events, locationName]);
 
   const resolveOutside = (event: Event) =>
     eventIsOutsideRegion(
@@ -516,7 +560,7 @@ const EventsSection = ({
   })();
 
   return (
-    <div className={`flex flex-col ${spaceAfter ? 'pb-10' : ''} ${isList || isImageTile ? isMapView ? 'mb-0' : 'mb-4' : ''}`}>
+    <div className={`flex flex-col ${spaceAfter ? 'pb-10' : ''} ${isList || isImageTile ? showMap ? 'mb-0' : 'mb-4' : ''}`}>
       <div
         onClick={() => {
           setIsExpanded(!isExpanded);
@@ -578,12 +622,12 @@ const EventsSection = ({
         </div>
       </div>
       {isExpanded ? (
-        <div className={`-mt-2 rounded-b-xl overflow-clip relative z-0 ${(isList || isImageTile) && events?.length ? 'p-0 pt-5' : 'p-6 pt-8'} ${isMapView ? 'p-0 pt-0 mb-8' : ''}`}>
+        <div className={`-mt-2 rounded-b-xl overflow-clip relative z-0 ${(isList || isImageTile) && events?.length && !showMap ? 'p-0 pt-5' : 'p-6 pt-8'} ${showMap ? 'p-0 pt-0 mb-8' : ''}`}>
           <div
             className={
               'w-full h-full absolute top-0 left-0 opacity-30 pointer-events-none ' +
               (isAlt ? 'bg-beaming-orange' : 'bg-beaming-orange') +
-              ((isList || isImageTile) && events?.length ? 'bg-none' : ' bg-stone-gray ')
+              (((isList || isImageTile) && events?.length) || showMap ? 'bg-none' : ' bg-stone-gray ')
             }
           ></div>
           {linkCopied && (
@@ -595,9 +639,12 @@ const EventsSection = ({
               link copied!
             </p>
           )}
-          {isMapView ? (
+          {showMap ? (
             <div className="w-full relative z-[1]">
-              <div className="w-full h-[500px] relative z-[1] rounded-md">
+              <div
+                ref={radarMapContainerRef}
+                className={`w-full h-[500px] relative z-[1] rounded-md${isRadar ? ' radar-view' : ''}`}
+              >
                 <APIProvider apiKey={process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY as string}>
                   <Map
                     defaultZoom={12}
@@ -619,6 +666,19 @@ const EventsSection = ({
                         )}
                     />
                     <LocationButton />
+                    {isRadar ? (
+                      <RadarOverlay
+                        eventCoordinates={eventCoordinates}
+                        containerRef={radarMapContainerRef}
+                        onHitIdsChange={setRadarHitIds}
+                        onLayoutChange={(layout) =>
+                          setRadarPinLayout({
+                            pinWidthPx: layout.pinWidthPx,
+                            pinHeightPx: layout.pinHeightPx,
+                          })
+                        }
+                      />
+                    ) : null}
                     {!isLoading && mapMarkerEvents.length ? (
                       <EventMapMarkers
                         events={mapMarkerEvents}
@@ -627,6 +687,10 @@ const EventsSection = ({
                         language={language}
                         locationName={locationName}
                         dispatch={dispatch}
+                        radarMode={isRadar}
+                        hitIds={radarHitIds}
+                        pinWidthPx={radarPinLayout?.pinWidthPx}
+                        pinHeightPx={radarPinLayout?.pinHeightPx}
                       />
                     ) : null}
                   </Map>

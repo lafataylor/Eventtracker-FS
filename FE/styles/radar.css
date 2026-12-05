@@ -1,0 +1,189 @@
+/*
+ * Radar view styles — consolidated from lafas-radar-sharper-portrait.html
+ * (base + bright-event-ping + subtler-radar-pass + portrait overrides).
+ * Redundant intermediate overrides removed; final signed-off values only.
+ * Scoped under .radar-view so Google Maps classes stay untouched.
+ */
+
+.radar-view {
+  --ping-color-strong: rgba(121, 255, 164, 0.65);
+  --ping-color-soft: rgba(121, 255, 164, 0.35);
+  --ping-soft-strong: rgba(121, 255, 164, 0.15);
+  --ping-soft: rgba(121, 255, 164, 0.14);
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.radar-view .radar {
+  position: absolute;
+  left: 47%;
+  top: 57%;
+  width: var(--diameter, 150%);
+  height: var(--diameter, 150%);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.radar-view .ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--ring-size);
+  height: var(--ring-size);
+  transform: translate(-50%, -50%);
+  border: 1.25px solid rgba(117, 255, 154, 0.34);
+  border-radius: 50%;
+  opacity: 0.72;
+  box-sizing: border-box;
+}
+
+.radar-view .beam {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 294deg,
+    rgba(99, 255, 149, 0.06) 354deg,
+    rgba(130, 255, 155, 0.42) 360deg
+  );
+  opacity: 0.62;
+  transform: rotate(0deg);
+  transition: opacity 0.7s;
+}
+
+.radar-view .center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 12px;
+  height: 12px;
+  background: #79ffa4;
+  border: 2px solid #e5ffeb;
+  border-radius: 50%;
+  box-shadow: 0 0 15px #60ff8b;
+}
+
+/* Stronger first full rotation; much subtler after. */
+.radar-view.settled .beam {
+  opacity: 0.2;
+}
+.radar-view.settled .ring {
+  opacity: 0.32;
+}
+
+/* 4:5 portrait flyer pins — 3px radii, thin orange border. */
+.radar-view .pin {
+  position: relative;
+  border-radius: 3px;
+  border: 1.5px solid #ff9439;
+  background-color: #181818;
+  box-shadow: none;
+  outline: none;
+  overflow: visible;
+  pointer-events: auto;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.radar-view .pin img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 2px;
+}
+
+.radar-view .pin::before,
+.radar-view .pin::after {
+  content: '';
+  position: absolute;
+  inset: -10%;
+  border-radius: 4px;
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.82);
+}
+
+.radar-view .pin::before {
+  border: 2px solid rgba(121, 255, 164, 0.95);
+  box-shadow: 0 0 20px rgba(121, 255, 164, 0.38);
+}
+
+.radar-view .pin::after {
+  border: 1px solid rgba(121, 255, 164, 0.62);
+  box-shadow: 0 0 14px rgba(121, 255, 164, 0.22);
+}
+
+.radar-view .pin.hit {
+  box-shadow:
+    0 0 14px rgba(121, 255, 164, 0.34),
+    0 0 28px rgba(121, 255, 164, 0.22);
+}
+
+.radar-view .pin.hit img {
+  filter: brightness(1.12);
+}
+
+.radar-view .pin.hit::before {
+  animation: radarRingStrong 0.65s ease-out 1;
+}
+
+.radar-view .pin.hit::after {
+  animation: none;
+}
+
+.radar-view.settled .pin.hit {
+  box-shadow: 0 0 4px rgba(121, 255, 164, 0.12);
+}
+
+.radar-view.settled .pin.hit::before {
+  animation: none !important;
+  opacity: 0 !important;
+}
+
+.radar-view.settled .pin.hit::after {
+  animation: radarVisiblePingSettled 0.55s ease-out 1;
+}
+
+@keyframes radarRingStrong {
+  0% {
+    opacity: 0.8;
+    transform: scale(0.82);
+  }
+  55% {
+    opacity: 0.26;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.22);
+  }
+}
+
+@keyframes radarVisiblePingSettled {
+  0% {
+    opacity: 0.38;
+    transform: scale(0.99);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .radar-view .beam,
+  .radar-view .pin::before,
+  .radar-view .pin::after {
+    display: none !important;
+  }
+}
+
+/* Center AdvancedMarker content on the lat/lng (default anchor is bottom). */
+.radar-view .radar-pin-anchor {
+  transform: translateY(50%);
+}
