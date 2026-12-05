@@ -80,15 +80,23 @@ class ExtractedEvent(BaseModel):
                     "Drop any tag that case-insensitively duplicates a genres "
                     "tag. Empty list if none.")
     genres: Optional[str] = Field(
-        description="Comma-separated style tags (at most 3) grounded in "
-                    "flyer or caption evidence only — a named style/genre "
-                    "word, an explicit printed tag, or a style the materials "
-                    "state for the act/event (e.g. 'Afro House, amapiano' or "
-                    "'jazz' or 'natural wine, cold plunge'). Prefer null "
-                    "over inference from venue, promoter, vibe, visual mood, "
-                    "or training-knowledge guesses. Never artist/person "
-                    "names, event-title restates, tickets/free entry, or "
-                    "generic nightlife/dj/party. Null if none.")
+        # LAF-154 (2026-12-04): middle path — flyer/caption grounding OR
+        # known-lineup training knowledge of a real style. Keep #123 ban on
+        # filler (house-leaning/underground/garage/lofi invent) and
+        # venue/promoter/vibe-photo guesses.
+        description="Comma-separated style tags (at most 3). Emit when "
+                    "(a) flyer/caption names a style/genre or states one for "
+                    "the act/event, or (b) the lineup is reasonably known "
+                    "and training knowledge supplies a concrete music style "
+                    "for those acts (e.g. 'Afro House, amapiano' or 'jazz' "
+                    "or 'natural wine, cold plunge'). Prefer a concrete "
+                    "genre over null for music nights with known acts. "
+                    "Prefer null when only a vibe photo and unknown/"
+                    "ambiguous acts. Never invent house-leaning / "
+                    "underground / garage / lofi as filler; never guess "
+                    "from venue, promoter, or vibe alone. Never artist/"
+                    "person names, event-title restates, tickets/free "
+                    "entry, or generic nightlife/dj/party. Null if none.")
     start_date: Optional[str] = Field(description="MM-DD-YYYY, or null if not found.")
     end_date: Optional[str] = Field(description="MM-DD-YYYY, or null.")
     start_time: Optional[str] = Field(
@@ -485,30 +493,37 @@ ticket_link.
 
 genres = extrapolated tags (≤3, listed first for the public UI):
 - Valuable search/excitement tags only. Cap at 3; pick the most distinctive.
-- GROUNDING REQUIRED. Emit a genre only when flyer or caption evidence \
-supports it: (1) a named style/genre word on the flyer or in the caption \
-(e.g. "Afro House", "hard techno", "jazz"), (2) a style the materials \
-themselves state for the act/event (e.g. caption "house night with …", \
-flyer line "SYNTH POP"), or (3) an explicit printed style/scene tag. Prefer \
-null over inference. No genre from venue reputation, promoter brand, club \
-history, vibe photos, visual mood, outfit, or "what this room usually plays".
-- MUSIC nights — when grounded as above, prefer specific style tags (Afro \
+- TWO allowed grounds (LAF-154 middle path; keep #123 filler ban):
+  (a) FLYER/CAPTION GROUNDING — a named style/genre word on the flyer or in \
+the caption (e.g. "Afro House", "hard techno", "jazz"), a style the \
+materials themselves state for the act/event (e.g. caption "house night \
+with …", flyer line "SYNTH POP"), or an explicit printed style/scene tag.
+  (b) KNOWN-LINEUP TRAINING KNOWLEDGE — when the lineup is reasonably known \
+(famous / widely documented acts) and you can state a real, concrete music \
+style for those acts from training knowledge (e.g. Amtrac → house / melodic \
+house; a known jazz headliner → jazz). Prefer a concrete genre over leaving \
+genres null for music nights with known acts. Artist names still go in \
+artists/openers/hosts — never in genres.
+- Prefer null when the post is only a vibe photo and the acts are unknown or \
+ambiguous (local names you cannot confidently style). Do NOT invent \
+house-leaning / underground / garage / lofi as filler for unknowns.
+- No genre from venue reputation, promoter brand, club history, vibe photos, \
+visual mood, outfit, or "what this room usually plays" alone.
+- MUSIC nights — when allowed as above, prefer specific style tags (Afro \
 House, hard techno, dancehall, amapiano, bass music, funk carioca, house, \
 techno, garage, lofi, jazz) over umbrellas (baile funk / jersey club / plug \
 over "hip hop"; minneapolis / funk / r&b over a vague umbrella). When the \
 flyer prints both an umbrella and more specific styles, put the specific \
-ones in genres. Never invent house-leaning / underground / garage / lofi as \
-filler when nothing names that style.
-- Do NOT fill genres from training knowledge of the artist alone when the \
-flyer/caption never names or states a style — null is better than a guessed \
-genre, even for famous acts. Artist names still go in artists/openers/hosts.
-- NON-MUSIC: same grounding bar for concrete scene tags (natural wine, \
+ones in genres.
+- NON-MUSIC: flyer/caption grounding for concrete scene tags (natural wine, \
 kundalini, cold plunge, cocktail experimentation, car audio / paredão, \
-running club, wellness…) — only when the flyer/caption names them.
+running club, wellness…) — only when the flyer/caption names them (no \
+artist-knowledge path for non-music).
 - NEVER put in genres: artist/person names (those go in artists/openers/hosts, \
 never in genres); event title restated; tickets / free entry / drinks (weak) / \
 cover language; generic nightlife / dj / party / bare vibe words; venue- or \
-promoter-only guesses.
+promoter-only guesses; invented filler (house-leaning / underground / garage \
+/ lofi when nothing real supports that style).
 - Output genres as a comma-separated string of at most 3 tags, or null.
 
 offerings = literal printed tags (after genres; uncapped):

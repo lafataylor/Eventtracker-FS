@@ -442,23 +442,34 @@ class ArtistStyleTagTests(TestCase):
             r"tickets|free entry|generic.*(nightlife|dj|party)|nightlife.*/.*dj",
             msg="extrapolated must forbid tickets/free/generic nightlife tags",
         )
-        # LAF-138 (2026-12-02): owner — genres need flyer/caption grounding
-        # (named style, stated act style, explicit tags). Prefer null over
-        # inference; venue/promoter ban alone was not enough (100745).
+        # LAF-154 (2026-12-04): middle path — flyer/caption grounding OR
+        # known-lineup training knowledge of a real style. Keep #123 bans
+        # on filler invent and venue/promoter/vibe guesses.
         self.assertRegex(
             text,
-            r"GROUNDING REQUIRED|grounded in|flyer or caption",
-            msg="prompt must require flyer/caption grounding for genres",
+            r"FLYER/CAPTION GROUNDING|flyer or caption|named style",
+            msg="prompt must keep flyer/caption grounding path for genres",
         )
         self.assertRegex(
             text,
             r"named style|explicit printed|materials themselves state",
-            msg="prompt must list legit genre grounds (named/stated/explicit)",
+            msg="prompt must list legit flyer/caption genre grounds",
         )
         self.assertRegex(
             text,
-            r"Prefer null over inference|prefer null over inference",
-            msg="prompt must prefer null over inference",
+            r"KNOWN-LINEUP TRAINING KNOWLEDGE|training knowledge|"
+            r"reasonably known",
+            msg="prompt must allow known-lineup training-knowledge genres",
+        )
+        self.assertRegex(
+            text,
+            r"[Pp]refer a concrete genre over (leaving genres )?null",
+            msg="prompt must prefer concrete genre over empty for known acts",
+        )
+        self.assertRegex(
+            text,
+            r"vibe photo|unknown or ambiguous|Prefer null when",
+            msg="prompt must prefer null for vibe-only + unknown acts",
         )
         self.assertRegex(
             text,
@@ -467,8 +478,9 @@ class ArtistStyleTagTests(TestCase):
         )
         self.assertRegex(
             text,
-            r"training knowledge.*alone|never names or states a style|null is better than a guessed",
-            msg="prompt must prefer null over artist-knowledge-only guesses",
+            r"house-leaning.*underground.*garage.*lofi|Never invent "
+            r"house-leaning",
+            msg="prompt must keep #123 ban on invented filler genres",
         )
         self.assertRegex(
             text,
@@ -483,19 +495,37 @@ class ArtistStyleTagTests(TestCase):
 
     def test_genres_field_description_is_extrapolated_style_tags(self):
         desc = ExtractedEvent.model_fields["genres"].description or ""
-        self.assertRegex(desc, r"grounded|flyer or caption|style",
-                         msg="genres Field must require flyer/caption grounding")
+        self.assertRegex(
+            desc,
+            r"flyer/caption|flyer or caption|names a style",
+            msg="genres Field must keep flyer/caption grounding path",
+        )
+        self.assertRegex(
+            desc,
+            r"reasonably known|training knowledge|known acts",
+            msg="genres Field must allow known-lineup training knowledge",
+        )
         self.assertRegex(desc, r"3|three",
                          msg="genres Field must mention the ≤3 cap")
         self.assertRegex(
             desc,
-            r"Prefer null over inference|prefer null over inference",
-            msg="genres Field must prefer null over inference",
+            r"Prefer a concrete genre over null|prefer a concrete genre",
+            msg="genres Field must prefer concrete genre for known acts",
         )
         self.assertRegex(
             desc,
-            r"venue|promoter|vibe|visual mood|training-knowledge",
-            msg="genres Field must forbid vibe/venue/knowledge-only guesses",
+            r"vibe photo|unknown|ambiguous",
+            msg="genres Field must prefer null for vibe + unknown acts",
+        )
+        self.assertRegex(
+            desc,
+            r"house-leaning|underground|garage|lofi",
+            msg="genres Field must ban filler invent words",
+        )
+        self.assertRegex(
+            desc,
+            r"venue|promoter|vibe",
+            msg="genres Field must forbid vibe/venue/promoter guesses",
         )
 
     def test_offerings_field_description_is_literal_printed_tags(self):
