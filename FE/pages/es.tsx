@@ -62,7 +62,7 @@ const Home: NextPage = () => {
 
   const [activeDropdown, setActiveDropdown] = useState<string>('');
 
-  const [viewMode, setViewMode] = useViewMode();
+  const [viewMode, setViewMode] = useViewMode(!!auth.isAdminLoggedIn);
 
   const [mounted, setMounted] = useState(false);
 

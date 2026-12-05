@@ -74,7 +74,7 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
   const [activeDropdown, setActiveDropdown] = useState<string>('');
   const [locations, setLocations] = useState<string[]>(initialLocations);
 
-  const [viewMode, setViewMode] = useViewMode();
+  const [viewMode, setViewMode] = useViewMode(!!auth.isAdminLoggedIn);
   const [showSignupToast, setShowSignupToast] = useState(false);
   const [showBackdropBlur, setShowBackdropBlur] = useState(false);
 

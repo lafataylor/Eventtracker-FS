@@ -327,13 +327,18 @@ const EventsSection = ({
   locationName,
   sectionDayStartMs,
 }: EventsSectionProps) => {
-  const mode: ViewMode = viewMode ?? (isInListView ? 'list' : 'flyer');
+  const [store, dispatch] = useStore();
+  // 2026-12-04: map / Radar listing views are admin-only. Non-admins who
+  // somehow still hold Radar fall back to list so the section never paints map.
+  const allowAdminMapViews = !!store.auth?.isAdminLoggedIn;
+  const requestedMode: ViewMode = viewMode ?? (isInListView ? 'list' : 'flyer');
+  const mode: ViewMode =
+    !allowAdminMapViews && requestedMode === 'radar' ? 'list' : requestedMode;
   const isList = mode === 'list';
   const isBoard = mode === 'board';
   const isMasonry = mode === 'masonry';
   const isRadar = mode === 'radar';
   const isImageTile = isBoard || isMasonry;
-  const [store, dispatch] = useStore();
   const [isExpanded, setIsExpanded] = useState(defaultIsExpanded ?? false);
   const [userEmail, setUserEmail] = useState('');
   const [userFirstName, setUserFirstName] = useState('');
@@ -417,14 +422,22 @@ const EventsSection = ({
   }, [isRadar, locationName]);
 
   // Radar is a first-class view mode; Shift+M still toggles the standard map
-  // overlay inside list/grid/cards/masonry.
-  const showMap = isRadar || isMapView;
+  // overlay inside list/grid/cards/masonry — both admin-only for now.
+  const showMap = allowAdminMapViews && (isRadar || isMapView);
+
+  useEffect(() => {
+    if (!allowAdminMapViews && isMapView) {
+      setIsMapView(false);
+    }
+  }, [allowAdminMapViews, isMapView]);
 
   // Add keyboard shortcut handler for Shift+M
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       // Check if shift key is pressed along with 'M' or 'm' key
       if (event.shiftKey && (event.key === 'M' || event.key === 'm')) {
+        // Public / regular users: ignore. Admins keep Shift+M map overlay.
+        if (!allowAdminMapViews) return;
         // Radar view already shows the map; don't fight the view switcher.
         if (isExpanded && !isRadar) {
           const newMapView = !isMapView;
@@ -445,7 +458,7 @@ const EventsSection = ({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isExpanded, isMapView, isRadar]);
+  }, [allowAdminMapViews, isExpanded, isMapView, isRadar]);
 
   // Leaving Radar must clear .settled on the stable container so the next
   // entry gets a strong sweep (class survives Map remounts).

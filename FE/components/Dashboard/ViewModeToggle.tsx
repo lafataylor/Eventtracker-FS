@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { FaChevronDown } from 'react-icons/fa';
+import { useStore } from '../../store/store';
 import {
   ViewMode,
   ViewModeLayout,
   VIEW_MODE_MENU_LABELS,
-  VIEW_MODE_ORDER,
+  viewModeOrderForAccess,
 } from '../../utils/viewMode';
 
 interface ViewModeToggleProps {
@@ -94,6 +95,9 @@ function MobileViewModeDropdown({
   onChange,
   className = '',
 }: Omit<ViewModeToggleProps, 'layout'>) {
+  const [store] = useStore();
+  const allowAdminMapViews = !!store.auth?.isAdminLoggedIn;
+  const modes = viewModeOrderForAccess('mobile', allowAdminMapViews);
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -145,7 +149,7 @@ function MobileViewModeDropdown({
           role="listbox"
           aria-label="View mode"
         >
-          {VIEW_MODE_ORDER.mobile.map((id) => {
+          {modes.map((id) => {
             const active = mode === id;
             return (
               <button
@@ -182,6 +186,9 @@ function ViewModeToggle({
   layout,
   className = '',
 }: ViewModeToggleProps) {
+  const [store] = useStore();
+  const allowAdminMapViews = !!store.auth?.isAdminLoggedIn;
+
   if (layout === 'mobile') {
     return (
       <MobileViewModeDropdown
@@ -192,6 +199,7 @@ function ViewModeToggle({
     );
   }
 
+  const modes = viewModeOrderForAccess('desktop', allowAdminMapViews);
   const btn = (active: boolean) =>
     `flex h-full w-8 items-center justify-center transition-colors ${
       active
@@ -205,7 +213,7 @@ function ViewModeToggle({
       role="group"
       aria-label="View mode"
     >
-      {VIEW_MODE_ORDER.desktop.map((id, index) => (
+      {modes.map((id, index) => (
         <button
           key={id}
           type="button"

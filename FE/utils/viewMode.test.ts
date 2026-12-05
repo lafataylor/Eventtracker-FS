@@ -8,13 +8,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ADMIN_ONLY_VIEW_MODES,
+  clampViewMode,
   defaultViewMode,
+  isAdminOnlyViewMode,
   isViewMode,
   readStoredViewMode,
   resolveInitialViewMode,
   VIEW_MODE_MENU_LABELS,
   VIEW_MODE_ORDER,
   VIEW_MODE_STORAGE_KEY,
+  viewModeOrderForAccess,
   writeStoredViewMode,
 } from './viewMode.ts';
 
@@ -96,6 +100,77 @@ test('stored view mode is read and written through localStorage', () => {
     writeStoredViewMode('flyer');
     assert.equal(resolveInitialViewMode(375), 'flyer');
     assert.equal(resolveInitialViewMode(1280), 'flyer');
+  } finally {
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: original,
+    });
+  }
+});
+
+test('Radar is the only admin-only view mode', () => {
+  assert.deepEqual(ADMIN_ONLY_VIEW_MODES, ['radar']);
+  assert.equal(isAdminOnlyViewMode('radar'), true);
+  assert.equal(isAdminOnlyViewMode('list'), false);
+  assert.equal(isAdminOnlyViewMode('board'), false);
+  assert.equal(isAdminOnlyViewMode('masonry'), false);
+  assert.equal(isAdminOnlyViewMode('flyer'), false);
+});
+
+test('non-admins do not see Radar in the view switcher order', () => {
+  assert.deepEqual(viewModeOrderForAccess('desktop', false), [
+    'masonry',
+    'list',
+    'board',
+    'flyer',
+  ]);
+  assert.deepEqual(viewModeOrderForAccess('mobile', false), [
+    'board',
+    'list',
+    'masonry',
+    'flyer',
+  ]);
+  assert.deepEqual(
+    viewModeOrderForAccess('desktop', true),
+    VIEW_MODE_ORDER.desktop
+  );
+  assert.deepEqual(
+    viewModeOrderForAccess('mobile', true),
+    VIEW_MODE_ORDER.mobile
+  );
+});
+
+test('clampViewMode falls back from Radar for non-admins', () => {
+  assert.equal(clampViewMode('radar', false, 375), 'list');
+  assert.equal(clampViewMode('radar', false, 1280), 'masonry');
+  assert.equal(clampViewMode('radar', true, 375), 'radar');
+  assert.equal(clampViewMode('list', false, 1280), 'list');
+  assert.equal(clampViewMode('board', false, 375), 'board');
+});
+
+test('resolveInitialViewMode ignores stored Radar for non-admins', () => {
+  const store = new Map<string, string>();
+  const original = globalThis.localStorage;
+
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key: string) => (store.has(key) ? store.get(key)! : null),
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+      removeItem: (key: string) => {
+        store.delete(key);
+      },
+    },
+  });
+
+  try {
+    writeStoredViewMode('radar');
+    assert.equal(resolveInitialViewMode(375, false), 'list');
+    assert.equal(resolveInitialViewMode(1280, false), 'masonry');
+    assert.equal(resolveInitialViewMode(375, true), 'radar');
+    assert.equal(resolveInitialViewMode(1280, true), 'radar');
   } finally {
     Object.defineProperty(globalThis, 'localStorage', {
       configurable: true,

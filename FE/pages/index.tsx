@@ -64,7 +64,7 @@ const Home: NextPage = () => {
 
   const [activeDropdown, setActiveDropdown] = useState<string>('');
 
-  const [viewMode, setViewMode] = useViewMode();
+  const [viewMode, setViewMode] = useViewMode(!!auth.isAdminLoggedIn);
 
   // Add longPressRef and touchTimeoutRef
   const longPressRef = useRef(false);
