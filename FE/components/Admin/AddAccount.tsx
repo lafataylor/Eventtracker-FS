@@ -15,7 +15,10 @@ import InfoOverlay from './InfoOverlay';
 import FollowingListFetchModal from './FollowingListFetchModal';
 import { OnChangeValue } from 'react-select';
 import { adminAddAccountPanelClass } from '../../utils/adminMobileLayout';
-import { igHandleInputAutofillProps } from '../../utils/manageAccountsUi';
+import {
+  igHandleInputAutofillProps,
+  parseAccountsFromImportFile,
+} from '../../utils/manageAccountsUi';
 
 interface AddAccountProps {
   existingAccounts: Account[];
@@ -234,8 +237,20 @@ function AddAccount({
       const reader = new FileReader();
 
       reader.onload = (event) => {
-        const text = event.target?.result as string;
-        addAccounts(text.split(','));
+        // Shared with Manage Accounts so CSV/txt import is not orphaned here.
+        const text = (event.target?.result as string) || '';
+        const { valid, invalid } = parseAccountsFromImportFile(text);
+        if (invalid.length > 0) {
+          setAddError(`Invalid username(s): ${invalid.join(', ')}`);
+        }
+        if (valid.length > 0) {
+          addAccounts(valid);
+        } else if (invalid.length === 0) {
+          setDynamicValue(null);
+          setInfoMessage('No accounts found in the file.');
+          localStorage.setItem('infoMessage', 'No accounts found in the file.');
+          localStorage.setItem('dynamicValue', '');
+        }
         e.target.value = '';
       };
 

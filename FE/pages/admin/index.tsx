@@ -4,6 +4,7 @@ import { BiSortAlt2 } from 'react-icons/bi';
 import { FiFilter, FiSearch } from 'react-icons/fi';
 
 import AdminSideBar from '../../components/Admin/AdminSideBar';
+import FollowingListFetchModal from '../../components/Admin/FollowingListFetchModal';
 import ManageAccountsCitySelect from '../../components/Admin/ManageAccountsCitySelect';
 import ManageAccountsRow from '../../components/Admin/ManageAccountsRow';
 import NewCityDialog, {
@@ -52,6 +53,8 @@ import {
   findEditableCityRow,
   igHandleInputAutofillProps,
   parseAccountUsernames,
+  parseAccountsFromFollowingList,
+  parseAccountsFromImportFile,
   readRememberedCity,
   sortManageAccounts,
   writeRememberedCity,
@@ -96,7 +99,10 @@ const Index = () => {
   const [addInput, setAddInput] = useState('');
   const [addError, setAddError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [isFollowingListFetchModalOpen, setIsFollowingListFetchModalOpen] =
+    useState(false);
   const addInputRef = useRef<HTMLInputElement>(null);
+  const accountsFileInputRef = useRef<HTMLInputElement>(null);
   // Commit typed text before POST — avoid the old chip-composer race where
   // blur/click saw a stale list (account-management-review.md §6).
   const addInputValueRef = useRef('');
@@ -269,11 +275,11 @@ const Index = () => {
     );
   };
 
-  const submitAdd = async () => {
-    // Read the live input (ref + controlled state) so Enter and + Add both
-    // see what is typed right now — no separate chip commit step.
-    const typed =
-      addInputRef.current?.value ?? addInputValueRef.current ?? addInput;
+  const submitParsedUsernames = async (
+    valid: string[],
+    invalid: string[],
+    emptyMessage: string
+  ) => {
     setAddError(null);
 
     if (!canAddWithSelectedCity(selectedCity)) {
@@ -281,13 +287,12 @@ const Index = () => {
       return;
     }
 
-    const { valid, invalid } = parseAccountUsernames(typed);
     if (invalid.length > 0) {
       setAddError(`Invalid username(s): ${invalid.join(', ')}`);
       return;
     }
     if (valid.length === 0) {
-      setAddError('Enter at least one Instagram username.');
+      setAddError(emptyMessage);
       return;
     }
 
@@ -333,6 +338,59 @@ const Index = () => {
       setAdding(false);
       hideLoadingDialog()(dispatch);
     }
+  };
+
+  const submitAdd = async () => {
+    // Read the live input (ref + controlled state) so Enter and + Add both
+    // see what is typed right now — no separate chip commit step.
+    const typed =
+      addInputRef.current?.value ?? addInputValueRef.current ?? addInput;
+    const { valid, invalid } = parseAccountUsernames(typed);
+    await submitParsedUsernames(
+      valid,
+      invalid,
+      'Enter at least one Instagram username.'
+    );
+  };
+
+  const importTextFromFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) {
+      setAddError('No file selected or the file could not be read.');
+      return;
+    }
+    if (!canAddWithSelectedCity(selectedCity)) {
+      setAddError('Pick a specific city before adding accounts.');
+      e.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const text = (event.target?.result as string) || '';
+      const { valid, invalid } = parseAccountsFromImportFile(text);
+      void submitParsedUsernames(
+        valid,
+        invalid,
+        'No accounts found in the file.'
+      );
+      e.target.value = '';
+    };
+    reader.onerror = () => {
+      setAddError('No file selected or the file could not be read.');
+      e.target.value = '';
+    };
+    reader.readAsText(files[0]);
+  };
+
+  const addAccountsFromFollowingList = (
+    accountsFromList: string[] | undefined
+  ) => {
+    const { valid, invalid } = parseAccountsFromFollowingList(accountsFromList);
+    void submitParsedUsernames(
+      valid,
+      invalid,
+      'No accounts found in the following list.'
+    );
   };
 
   const confirmDelete = async () => {
@@ -459,6 +517,47 @@ const Index = () => {
                 ? ' Select a city first (not All cities).'
                 : ` Saving to ${selectedCity}.`}
             </p>
+            <div className="mt-3 flex flex-col sm:flex-row gap-2">
+              <button
+                type="button"
+                id="import_accounts"
+                disabled={adding}
+                onClick={() => {
+                  if (!canAddWithSelectedCity(selectedCity)) {
+                    setAddError('Pick a specific city before adding accounts.');
+                    return;
+                  }
+                  accountsFileInputRef.current?.click();
+                }}
+                className="w-fit flex items-center gap-2 rounded-xl border border-beaming-orange bg-beaming-orange text-midnight font-medium px-4 py-2.5 disabled:opacity-50"
+              >
+                <img className="w-5" src="/images/clip.png" alt="" />
+                Import Accounts from CSV
+                <input
+                  ref={accountsFileInputRef}
+                  type="file"
+                  className="hidden"
+                  accept=".csv, .txt"
+                  onChange={importTextFromFile}
+                />
+              </button>
+              <button
+                type="button"
+                id="import_following"
+                disabled={adding}
+                onClick={() => {
+                  if (!canAddWithSelectedCity(selectedCity)) {
+                    setAddError('Pick a specific city before adding accounts.');
+                    return;
+                  }
+                  setIsFollowingListFetchModalOpen(true);
+                }}
+                className="w-fit flex items-center gap-2 rounded-xl border border-beaming-orange bg-beaming-orange text-midnight font-medium px-4 py-2.5 disabled:opacity-50"
+              >
+                <img className="w-5" src="/images/clip.png" alt="" />
+                Import Following List
+              </button>
+            </div>
             {addError ? (
               <p className="text-sm text-red-400 mt-2">{addError}</p>
             ) : null}
@@ -657,6 +756,12 @@ const Index = () => {
           onClose={handleCloseInfo}
         />
       )}
+      {isFollowingListFetchModalOpen ? (
+        <FollowingListFetchModal
+          hide={() => setIsFollowingListFetchModalOpen(false)}
+          addAccounts={addAccountsFromFollowingList}
+        />
+      ) : null}
     </div>
   );
 };
