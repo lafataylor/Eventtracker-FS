@@ -23,14 +23,21 @@ type PinTrack = {
  * Radar rings + beam over the live Google Map. Sweep timing, diameter-to-
  * edges, and ring sizing match lafas-radar-sharper-portrait.html. Pins ping
  * when the beam crosses their bearing from the radar center, at any distance.
+ *
+ * Origin is the served city map center (lat/lng). On pan/zoom we re-project
+ * that point to container pixels so the center pin stays pinned to downtown,
+ * not to the middle of the current viewport.
  */
 export default function RadarOverlay({
   eventCoordinates,
+  origin,
   onHitIdsChange,
   onLayoutChange,
   containerRef,
 }: {
   eventCoordinates: CoordMap;
+  /** Served city downtown center; radar origin stays on this lat/lng. */
+  origin?: google.maps.LatLngLiteral | null;
   onHitIdsChange: (ids: Set<number>) => void;
   onLayoutChange: (layout: RadarLayout) => void;
   containerRef: React.RefObject<HTMLDivElement | null>;
@@ -47,10 +54,12 @@ export default function RadarOverlay({
   const prevTsRef = useRef<number | null>(null);
   const projectionOverlayRef = useRef<google.maps.OverlayView | null>(null);
   const coordsRef = useRef(eventCoordinates);
+  const originRef = useRef(origin);
   const layoutRef = useRef<RadarLayout | null>(null);
   const onHitIdsChangeRef = useRef(onHitIdsChange);
   const onLayoutChangeRef = useRef(onLayoutChange);
   coordsRef.current = eventCoordinates;
+  originRef.current = origin;
   onHitIdsChangeRef.current = onHitIdsChange;
   onLayoutChangeRef.current = onLayoutChange;
 
@@ -100,28 +109,41 @@ export default function RadarOverlay({
     };
   }, [map]);
 
-  useEffect(() => {
+  const projectOriginPx = (): { x: number; y: number } | null => {
+    const city = originRef.current;
+    if (!city) return null;
+    const overlay = projectionOverlayRef.current;
+    const proj = overlay?.getProjection?.();
+    if (!proj) return null;
+    const pixel = proj.fromLatLngToContainerPixel(
+      new google.maps.LatLng(city.lat, city.lng)
+    );
+    if (!pixel || !Number.isFinite(pixel.x) || !Number.isFinite(pixel.y)) {
+      return null;
+    }
+    return { x: pixel.x, y: pixel.y };
+  };
+
+  const applyLayout = () => {
     const el = containerRef.current;
     if (!el) return;
-
-    const apply = () => {
-      const next = radarLayout(el.clientWidth, el.clientHeight);
-      layoutRef.current = next;
-      setLayout(next);
-      onLayoutChangeRef.current(next);
-      if (overlayRootRef.current) {
-        overlayRootRef.current.style.setProperty(
-          '--diameter',
-          `${next.diameterPx}px`
-        );
-      }
-    };
-
-    apply();
-    const ro = new ResizeObserver(apply);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [containerRef]);
+    const next = radarLayout(
+      el.clientWidth,
+      el.clientHeight,
+      projectOriginPx()
+    );
+    layoutRef.current = next;
+    setLayout(next);
+    onLayoutChangeRef.current(next);
+    if (overlayRootRef.current) {
+      overlayRootRef.current.style.left = `${next.cx}px`;
+      overlayRootRef.current.style.top = `${next.cy}px`;
+      overlayRootRef.current.style.setProperty(
+        '--diameter',
+        `${next.diameterPx}px`
+      );
+    }
+  };
 
   const refreshAngles = () => {
     const overlay = projectionOverlayRef.current;
@@ -157,17 +179,35 @@ export default function RadarOverlay({
     }
   };
 
+  const refreshGeometry = () => {
+    applyLayout();
+    refreshAngles();
+  };
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    refreshGeometry();
+    const ro = new ResizeObserver(refreshGeometry);
+    ro.observe(el);
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [containerRef, origin]);
+
   useEffect(() => {
     if (!map) return;
-    refreshAngles();
-    const idleListener = map.addListener('idle', refreshAngles);
-    const boundsListener = map.addListener('bounds_changed', refreshAngles);
+    refreshGeometry();
+    const idleListener = map.addListener('idle', refreshGeometry);
+    const boundsListener = map.addListener('bounds_changed', refreshGeometry);
     return () => {
       google.maps.event.removeListener(idleListener);
       google.maps.event.removeListener(boundsListener);
     };
+    // Re-bind when map/coords/origin change; layout updates come from the
+    // listeners themselves (do not depend on layout or we loop).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, layout, eventCoordinates]);
+  }, [map, eventCoordinates, origin]);
 
   useEffect(() => {
     let raf = 0;
@@ -227,7 +267,11 @@ export default function RadarOverlay({
       ref={overlayRootRef}
       className="radar"
       aria-hidden="true"
-      style={{ ['--diameter' as string]: `${layout.diameterPx}px` }}
+      style={{
+        left: `${layout.cx}px`,
+        top: `${layout.cy}px`,
+        ['--diameter' as string]: `${layout.diameterPx}px`,
+      }}
     >
       {layout.ringSizesPx.map((size, i) => (
         <div

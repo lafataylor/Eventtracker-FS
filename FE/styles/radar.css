@@ -15,6 +15,7 @@
   isolation: isolate;
 }
 
+/* left/top set in px from the projected city-center lat/lng (RadarOverlay). */
 .radar-view .radar {
   position: absolute;
   left: 47%;

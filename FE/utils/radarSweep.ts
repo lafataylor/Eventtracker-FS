@@ -23,12 +23,25 @@ export type RadarLayout = {
   pinHeightPx: number;
 };
 
-/** Overlay geometry: sweep reaches every map corner; rings stay near center. */
-export function radarLayout(width: number, height: number): RadarLayout {
+/**
+ * Overlay geometry: sweep reaches every map corner; rings stay near center.
+ * Pass originPx (container pixels of the city map center) so the sweep stays
+ * pinned to that lat/lng through pan/zoom. Without it, fall back to the
+ * prototype's fixed 47%/57% viewport fractions (static HTML only).
+ */
+export function radarLayout(
+  width: number,
+  height: number,
+  originPx?: { x: number; y: number } | null
+): RadarLayout {
   const w = Math.max(0, width);
   const h = Math.max(0, height);
-  const cx = w * RADAR_CENTER_X;
-  const cy = h * RADAR_CENTER_Y;
+  const hasOrigin =
+    originPx != null &&
+    Number.isFinite(originPx.x) &&
+    Number.isFinite(originPx.y);
+  const cx = hasOrigin ? (originPx as { x: number; y: number }).x : w * RADAR_CENTER_X;
+  const cy = hasOrigin ? (originPx as { x: number; y: number }).y : h * RADAR_CENTER_Y;
   const corners: Array<[number, number]> = [
     [0, 0],
     [w, 0],
