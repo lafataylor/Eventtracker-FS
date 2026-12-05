@@ -30,8 +30,12 @@ MAX_OUTPUT_TOKENS = 16000
 
 # Live metro enum from ServedCity (LAF-147 / Phase 1, 2026-12-04). Hardcoding
 # the four cities taught the model to call every new admin city "OTHER"; keep
-# uses the registry names + OTHER + UNKNOWN. Alias examples in the prompt are
-# capped so Tokyo-scale lists do not blow the vision token budget.
+# uses the registry names + OTHER + UNKNOWN.
+#
+# _ALIAS_EXAMPLES_PER_CITY only limits how many aliases appear as *examples in
+# the vision prompt* (token budget). Matching / ServedCity / Suggest keep the
+# full stored alias list — do not confuse this with Places/OSM suggest caps
+# (those were removed 2026-12-04; lists of 100–200+ are fine).
 METRO_OTHER = "OTHER"
 METRO_UNKNOWN = "UNKNOWN"
 _ALIAS_EXAMPLES_PER_CITY = 6
