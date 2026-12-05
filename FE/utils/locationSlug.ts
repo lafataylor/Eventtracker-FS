@@ -47,6 +47,35 @@ export const cityPath = (
   return language === 'es' ? `/es/${slug}` : `/${slug}`;
 };
 
+// Pull a city slug out of a city page path so Favorites/About can
+// remember where the user came from. Reserved site paths never count
+// as cities. 2026-12-04: Favorites back chevron was hardcoded to
+// Mexico City; exit must restore the city they opened Favorites from.
+export const citySlugFromPath = (pathname: string): string | null => {
+  const segments = (pathname || '').split('/').filter(Boolean);
+  let candidate: string | null = null;
+
+  if (segments.length === 1) {
+    candidate = segments[0];
+  } else if (segments.length === 2 && segments[0] === 'es') {
+    candidate = segments[1];
+  }
+
+  if (!candidate || RESERVED_CITY_PATHS.has(candidate.toLowerCase())) {
+    return null;
+  }
+  return toLocationSlug(candidate);
+};
+
+// Favorites (and About) exit target: last remembered city, else default.
+export const favoritesExitPath = (
+  language: 'en' | 'es' = 'en',
+  storedCity?: string | null
+): string => {
+  const slug = toLocationSlug(storedCity);
+  return cityPath(slug || DEFAULT_CITY_NAME, language);
+};
+
 export const isSharedEventPage = (pathname: string): boolean =>
   pathname === '/event/share/[id]' || /\/event\/share\/[^/]+/.test(pathname);
 

@@ -439,6 +439,8 @@ export {
   displayLocationName,
   locationSlugMatches,
   cityPath,
+  citySlugFromPath,
+  favoritesExitPath,
   isMexicoCity,
   isSanFrancisco,
   DEFAULT_CITY_NAME,

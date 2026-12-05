@@ -3,7 +3,13 @@ import React, { useState, useEffect, useMemo } from 'react';
 import EventsSection from '../../../components/Dashboard/EventsSection';
 import { BiSortAlt2 } from 'react-icons/bi';
 import EventService from '../../../services/lib/event';
-import { formatDate, isStateCode, cityPath, DEFAULT_CITY_NAME } from '../../../utils/utils';
+import {
+  formatDate,
+  isStateCode,
+  favoritesExitPath,
+  toLocationSlug,
+  DEFAULT_CITY_NAME,
+} from '../../../utils/utils';
 import {
   eventSpanOverlapsWindow,
   eventStillVisibleAfterEnd,
@@ -54,9 +60,21 @@ const Home: NextPage = () => {
   const [mounted, setMounted] = useState(false);
   const [activeDropdown, setActiveDropdown] = useState<string>('');
   const [viewMode, setViewMode] = useViewMode();
+  // Same lastCity restore as About / EN Favorites (2026-12-04).
+  const [exitCitySlug, setExitCitySlug] = useState(
+    toLocationSlug(DEFAULT_CITY_NAME)
+  );
 
   useEffect(() => {
     setMounted(true);
+    try {
+      const storedCity = localStorage.getItem('lastCity');
+      if (storedCity) {
+        setExitCitySlug(toLocationSlug(storedCity));
+      }
+    } catch (e) {
+      // ignore if localStorage is unavailable
+    }
   }, []);
 
   useEffect(() => {
@@ -586,7 +604,7 @@ const Home: NextPage = () => {
           <img
             src="/images/leftChevron.svg"
             className="mr-1 w-8 h-8 lg:w-10 lg:h-10 text-beaming-orange hover:text-beaming-orange-dark hover:cursor-pointer"
-            onClick={() => router.push(cityPath(DEFAULT_CITY_NAME, 'es'))}
+            onClick={() => router.push(favoritesExitPath('es', exitCitySlug))}
           />
         </div>
         
