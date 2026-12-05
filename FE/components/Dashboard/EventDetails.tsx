@@ -48,8 +48,10 @@ import { formatEventDateSpan } from '../../utils/eventDateSpan';
 import {
   isMexicoCity,
   isSharedEventPage,
-  sharedEventCityPath,
+  readLastCity,
+  sharedEventClosePath,
 } from '../../utils/utils';
+import { queryWithoutEvent } from '../../utils/eventDetailDeepLink';
 import ImageDialog from './ImageDialog';
 import { showMap } from '../../store/actions/mapDialog';
 import MapDialog from './MapDialog';
@@ -184,8 +186,10 @@ function EventDetails({
     }
   };
 
-  // Shared-link landings sit on /event/share/:id with Home (Mexico City)
-  // underneath. Closing should go to the event's own city page instead.
+  // Shared-link landings may still briefly sit on /event/share/:id.
+  // Prefer the remembered browsing city (Tokyo after a dropdown switch)
+  // over the event's account forLocation (often still LA). City-page
+  // deep links (?event=) just clear the query and stay put (LAF-183).
   const closeDetails = () => {
     setNewImageUrl(null);
     makePageScrollable();
@@ -194,13 +198,24 @@ function EventDetails({
     hideFeedbackDialog()(dispatch);
     const event = eventDetailsDialog.event;
     hideEvent()(dispatch);
+    if (router.query.event) {
+      router.replace(
+        {
+          pathname: router.pathname,
+          query: queryWithoutEvent(router.query),
+        },
+        undefined,
+        { shallow: true }
+      );
+      return;
+    }
     if (!event || !isSharedEventPage(router.pathname)) return;
     const language =
       event.viewing_language === 'es' ||
       (typeof window !== 'undefined' && localStorage.getItem('language') === 'es')
         ? 'es'
         : 'en';
-    router.replace(sharedEventCityPath(event, language));
+    router.replace(sharedEventClosePath(event, language, readLastCity()));
   };
 
   useEffect(() => {

@@ -79,6 +79,8 @@ test('edit overlay clears dense chrome without changing list spacer (LAF-91)', (
   // close X is tappable (was z-20 under the header on phone).
   assert.match(plain, /z-\[60\]/);
   assert.doesNotMatch(plain, /(?:^|\s)z-20(?:\s|$)/);
+  // LAF-183: dim the city list under the sheet (was transparent; list peeked).
+  assert.match(plain, /bg-black\/70/);
 
   // Manage Events mobile: sit below header(56)+toolbar(64).
   const dense = adminEventsDenseEditOverlayClass(true);

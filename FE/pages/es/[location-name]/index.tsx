@@ -6,7 +6,16 @@ import EventDetails from '../../../components/Dashboard/EventDetails';
 import { closePopup } from '../../../store/actions/popup';
 import { BiSortAlt2 } from 'react-icons/bi';
 import EventService from '../../../services/lib/event';
-import { formatDate, displayLocationName, isSanFrancisco, locationSlugMatches, isStateCode } from '../../../utils/utils';
+import {
+  formatDate,
+  displayLocationName,
+  isSanFrancisco,
+  locationSlugMatches,
+  isStateCode,
+  rememberLastCity,
+} from '../../../utils/utils';
+import { eventIdFromQuery } from '../../../utils/eventDetailDeepLink';
+import { showEvent } from '../../../store/actions/eventDetailsDialog';
 import {
   fetchAllLocations,
   resolveHeaderLocations,
@@ -148,6 +157,36 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
       cancelled = true;
     };
   }, [initialLocations]);
+
+  // Keep lastCity in sync on every city page view so Favorites / share-close
+  // restore the browsing city after a dropdown hop (LAF-183).
+  useEffect(() => {
+    rememberLastCity(locationName);
+  }, [locationName]);
+
+  // /event/share/:id redirects here with ?event=:id — open the in-app sheet.
+  useEffect(() => {
+    if (!router.isReady) return;
+    const id = eventIdFromQuery(router.query);
+    if (!id) return;
+
+    let cancelled = false;
+    EventService.getEvent({ id })
+      .then((res) => {
+        if (cancelled || res.status !== 200 || !res.data) return;
+        showEvent({
+          ...(res.data as Event),
+          viewing_language: 'es',
+        })(dispatch);
+        const body = document.querySelector('body');
+        if (body != null) body.style.overflow = 'hidden';
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [router.isReady, router.query.event, dispatch]);
 
   const [appliedFilters, setAppliedFilters] = useState({
     date: null,
