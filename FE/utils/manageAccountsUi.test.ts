@@ -40,6 +40,10 @@ const manageAccountsPageSrc = fs.readFileSync(
   path.join(here, '../pages/admin/index.tsx'),
   'utf8'
 );
+const manageAccountsCitySelectSrc = fs.readFileSync(
+  path.join(here, '../components/Admin/ManageAccountsCitySelect.tsx'),
+  'utf8'
+);
 
 test('formatAccountsAddedDialog is N-added with city and skips', () => {
   assert.deepEqual(formatAccountsAddedDialog(1, 0, 'Los Angeles'), {
@@ -315,5 +319,20 @@ test('sortManageAccounts by name, creation, and last run', () => {
   assert.deepEqual(
     sortManageAccounts(rows, 'lastrun_desc').map((r) => r.user),
     ['alpha', 'zeta', 'mid']
+  );
+});
+
+// LAF-164: footer action matches city rows; selected highlight stays orange.
+test('ManageAccountsCitySelect New city… is neutral, selected stays orange', () => {
+  assert.match(manageAccountsCitySelectSrc, /NEW_CITY_OPTION/);
+  assert.match(manageAccountsCitySelectSrc, /text-off-white hover:bg-midnight/);
+  assert.match(
+    manageAccountsCitySelectSrc,
+    /bg-beaming-orange\/15 text-beaming-orange/
+  );
+  // Old footer styling: New city… was hard-coded orange.
+  assert.doesNotMatch(
+    manageAccountsCitySelectSrc,
+    /text-beaming-orange hover:bg-beaming-orange\/10/
   );
 });
