@@ -917,7 +917,11 @@ const EventsSection = ({
                 <EventCard
                   highlightedFields={highlightedFields}
                   searchQuery={searchQuery}
-                  almostOver={(title === 'Today' || title === 'Hoy') && isAlmostOver}
+                  almostOver={
+                    title === 'Earlier tonight' ||
+                    title === 'Antes esta noche' ||
+                    ((title === 'Today' || title === 'Hoy') && isAlmostOver)
+                  }
                   outsideRegion={outsideRegion}
                   key={`event_${event.id}_${index}`}
                   event={event}

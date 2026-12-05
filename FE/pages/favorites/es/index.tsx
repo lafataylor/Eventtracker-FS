@@ -179,24 +179,8 @@ const Home: NextPage = () => {
         }),
       ]);
 
-      const filteredTomorrowEvents = tomorrowData.data.data.filter(
-        (event: Event) => {
-          if (!event.start_time) return false;
-
-          const eventTime = event.start_time.match(/(\d+):(\d+)\s*(AM|PM)/);
-          if (!eventTime) return false;
-
-          const [hours, minutes, period] = eventTime?.slice(1);
-          let eventHours = parseInt(hours, 10);
-          if (period === 'PM' && eventHours !== 12) eventHours += 12;
-          if (period === 'AM' && eventHours === 12) eventHours = 0;
-          return eventHours <= 5;
-        }
-      );
-
-      //console.log('yearData!', yearData.data.favorites);
-
-      setTodayEvents([...todayData.data.data, ...filteredTomorrowEvents]);
+      // Do not fold tomorrow's early-AM clocks into Today (LAF-177).
+      setTodayEvents(todayData.data.data);
       setTomorrowEvents(tomorrowData.data.data);
       setWeekendEvents(weekendData.data.data);
       setWeekEvents(weekData.data.data);
