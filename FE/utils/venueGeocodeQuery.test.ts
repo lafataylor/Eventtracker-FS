@@ -100,7 +100,7 @@ describe('venueForGeocode', () => {
 });
 
 describe('venueHasMapLinkDestination / venueMapLinkQuery', () => {
-  it('does not link Club Harlem-style name-only venues (no address/coords)', () => {
+  it('does not link bare name with no metro hint or coords', () => {
     const clubHarlem = {
       name: 'Club Harlem',
       address: null,
@@ -110,6 +110,24 @@ describe('venueHasMapLinkDestination / venueMapLinkQuery', () => {
     };
     assert.equal(venueHasMapLinkDestination(clubHarlem), false);
     assert.equal(venueMapLinkQuery(clubHarlem), null);
+  });
+
+  it('links name + forLocation metro so on-demand geocode can run', () => {
+    const clubHarlem = {
+      name: 'Club Harlem',
+      address: null,
+      city: null,
+      state: null,
+      country: null,
+    };
+    assert.equal(
+      venueHasMapLinkDestination(clubHarlem, ['Los Angeles']),
+      true
+    );
+    assert.equal(
+      venueMapLinkQuery(clubHarlem, ['Los Angeles']),
+      'Club Harlem, Los Angeles'
+    );
   });
 
   it('links when street address exists', () => {

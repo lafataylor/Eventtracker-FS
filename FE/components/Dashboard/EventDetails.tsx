@@ -58,6 +58,11 @@ import {
   venueHasMapLinkDestination,
   venueMapLinkQuery,
 } from '../../utils/venueGeocodeQuery';
+
+const venueLocationHints = (event: {
+  forLocation?: string | null;
+  poster?: { forLocation?: string | null } | null;
+}) => [event.forLocation, event.poster?.forLocation];
 import { Tooltip as ReactTooltip } from 'react-tooltip';
 import 'react-tooltip/dist/react-tooltip.css';
 import {
@@ -566,17 +571,19 @@ function EventDetails({
   }
 
   const openMap = () => {
-    const venue = eventDetailsDialog.event.venue;
-    // Name-only venues (Club Harlem / no address or coords) are not linked;
-    // see venueHasMapLinkDestination. Query uses street or name+region —
-    // never an empty address join.
-    const fullAddress = venueMapLinkQuery(venue);
+    const event = eventDetailsDialog.event;
+    const venue = event.venue;
+    const hints = venueLocationHints(event);
+    // Street/region, or name+forLocation metro bias. Bare name alone stays
+    // unlinked (ambiguous). Fresh geocode persists onto the venue (LAF-171).
+    const fullAddress = venueMapLinkQuery(venue, hints);
     if (!fullAddress) return;
     dispatch({ type: SHOW_SPINNER });
     setIsMapDialogOpen(true);
-    // Prefer feed-cached venue lat/lng when present so the
-    // preview pin does not wait on the broken server geocode.
-    showMap(fullAddress, coordsFromVenue(venue))(dispatch);
+    // Prefer feed-cached / persisted venue lat/lng when present.
+    showMap(fullAddress, coordsFromVenue(venue), {
+      venueId: venue?.id,
+    })(dispatch);
   };
 
   const favorited =
@@ -643,10 +650,11 @@ function EventDetails({
   });
   const streetLine = (eventDetailsDialog.event.venue?.address || '').trim();
   const hasLocation = Boolean(venueName || streetLine || regionLine);
-  // Share/detail: underline + map dialog only when we can open a real
-  // destination (street/region and/or coords) — not bare venue name.
+  // Share/detail: underline + map when street/region/coords OR name+metro
+  // (forLocation). Bare name alone stays plain text.
   const canOpenVenueMap = venueHasMapLinkDestination(
-    eventDetailsDialog.event.venue
+    eventDetailsDialog.event.venue,
+    venueLocationHints(eventDetailsDialog.event)
   );
   const priceDisplay = formatDetailPriceDisplay(
     eventDetailsDialog.event.price,
