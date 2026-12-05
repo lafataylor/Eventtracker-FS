@@ -49,8 +49,9 @@ _PLACE_REGEX = (
     'city|town|village|hamlet|municipality'
 )
 
-# Cap so Tokyo-scale dumps do not flood the Accept UI (variants inflate count).
-_MAX_OSM_LABELS = 400
+# No fixed alias-count cap (was 400). Owner 2026-12-04: dense metros may keep
+# 100–200+ aliases; Accept UI already scrolls. Overpass query size is the
+# natural bound — do not truncate for storage/UI.
 
 _USER_AGENT = 'LafasList-CitySetup/1.0 (setup-only; owner-gated Suggest)'
 
@@ -243,8 +244,6 @@ def _names_from_overpass(payload, city_key):
             continue
         for label in _variant_labels(tags, primaries):
             _add_suggestion(out, seen, label, city_key)
-            if len(out) >= _MAX_OSM_LABELS:
-                return out
     return out
 
 

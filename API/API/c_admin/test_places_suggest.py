@@ -12,6 +12,7 @@ from c_admin.places_suggest import (
     _AUTOCOMPLETE_INPUT_TEMPLATES,
     _AUTOCOMPLETE_PREFIX_CHARS,
     _AUTOCOMPLETE_REGION_TYPES,
+    _PLACES_WALL_CLOCK_SEC,
     _TEXT_QUERY_TEMPLATES,
     suggest_neighborhood_aliases,
 )
@@ -202,8 +203,13 @@ class PlacesSuggestUnitTests(TestCase):
         self.assertNotIn('pageToken', neighborhood_bodies[0])
         self.assertEqual(neighborhood_bodies[1].get('pageToken'), 'tok-page-2')
 
-    def test_multi_query_yield_reaches_dozens(self):
-        """Capacity check: multi-query + paging + autocomplete can yield dozens."""
+    def test_multi_query_yield_is_uncapped(self):
+        """Dense metros: run every Text + Autocomplete round; no soft yield cap.
+
+        2026-12-04: owner OK with 100–200+ aliases; data size is fine and
+        matching already uses the full stored list. Places Text Search still
+        hard-caps ~60 pages per query; we just do not stop after "enough".
+        """
         session = MagicMock()
 
         def fake_post(url, headers=None, json=None, timeout=None):
@@ -277,17 +283,54 @@ class PlacesSuggestUnitTests(TestCase):
             api_key='test-key-not-real',
             session=session,
         )
-        # Multi-query text paging + autocomplete → soft cap (~150), not zero.
-        from c_admin.places_suggest import _SOFT_YIELD_CAP
-        self.assertGreaterEqual(len(names), _SOFT_YIELD_CAP)
-        self.assertEqual(len(names), len(set(n.casefold() for n in names)))
-        # Soft cap must stop further Places calls (wall-clock / FE timeout).
-        self.assertLess(
-            session.post.call_count,
+        # Full Text Search (6 × ~60) + unique Autocomplete rounds — well
+        # past the old soft cap of 150, and not truncated for UI/storage.
+        expected_calls = (
             len(_TEXT_QUERY_TEMPLATES) * 3
             + len(_AUTOCOMPLETE_INPUT_TEMPLATES) * 2
-            + len(_AUTOCOMPLETE_PREFIX_CHARS),
+            + len(_AUTOCOMPLETE_PREFIX_CHARS)
         )
+        self.assertEqual(session.post.call_count, expected_calls)
+        self.assertGreaterEqual(len(names), 400)
+        self.assertEqual(len(names), len(set(n.casefold() for n in names)))
+
+    @patch('c_admin.places_suggest.time.monotonic')
+    def test_wall_clock_returns_partial_not_fixed_n(self, mock_mono):
+        """Time budget may stop early; must not clip to a round alias count."""
+        # deadline = 0 + 90. First template check stays under; then expire so
+        # remaining Text + Autocomplete rounds are skipped (partial yield).
+        ticks = {'n': 0}
+
+        def fake_mono():
+            ticks['n'] += 1
+            # 1: deadline base; 2: first template gate; later: timed out.
+            if ticks['n'] <= 2:
+                return 0.0
+            return _PLACES_WALL_CLOCK_SEC + 1.0
+
+        mock_mono.side_effect = fake_mono
+        session = MagicMock()
+        session.post.return_value = _ok_response({
+            'places': [
+                {
+                    'displayName': {'text': 'EarlyChip-%02d' % i},
+                    'types': ['neighborhood', 'political'],
+                }
+                for i in range(10)
+            ],
+        })
+        names = suggest_neighborhood_aliases(
+            'Tokyo',
+            lat=35.68,
+            lng=139.76,
+            api_key='test-key-not-real',
+            session=session,
+        )
+        self.assertGreaterEqual(len(names), 1)
+        self.assertLess(len(names), 400)
+        self.assertTrue(any(n.startswith('EarlyChip-') for n in names))
+        # Stopped mid-flight — far fewer than a full uncapped run.
+        self.assertLess(session.post.call_count, 10)
 
     def test_soft_fail_keeps_partial_places_chips(self):
         """One Autocomplete 500 must not wipe earlier Text Search names."""
@@ -454,4 +497,25 @@ class PlacesSuggestApiTests(TestCase):
         self.assertIn(
             'unavailable',
             (res.json().get('message') or '').lower(),
+        )
+
+    @patch('c_admin.views.suggest_osm_aliases')
+    @patch('c_admin.views.suggest_neighborhood_aliases')
+    def test_suggest_merges_large_lists_without_round_cap(
+            self, mock_places, mock_osm):
+        """Places 150 + OSM 400 used to land near ~500; merge must not clip."""
+        mock_places.return_value = ['P-%04d' % i for i in range(200)]
+        mock_osm.return_value = ['O-%04d' % i for i in range(450)]
+        res = self.client.get(
+            '/v1/admin/cities/suggest/',
+            {'name': 'Tokyo', 'lat': '35.68', 'lng': '139.76'},
+            **self._auth(),
+        )
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        suggestions = body['places_suggestions']
+        self.assertEqual(len(suggestions), 650)
+        self.assertEqual(
+            body['suggestion_sources'],
+            {'places': 200, 'osm': 450},
         )

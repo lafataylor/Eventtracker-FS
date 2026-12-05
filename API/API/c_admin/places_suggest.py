@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import time
 
 import requests
 
@@ -111,9 +112,11 @@ _AUTOCOMPLETE_AREA_TYPES = (
 # Text Search is sparse (Tokyo live Suggest returned ~6 before this).
 _AUTOCOMPLETE_PREFIX_CHARS = tuple('abcdefghijklmnopqrstuvwxyz')
 
-# Soft cap so Suggest can return before the FE's longer suggest timeout.
-# OSM still fills wards/cities in parallel; Places stops once "enough".
-_SOFT_YIELD_CAP = 150
+# No fixed alias-count cap (150 used to stop after "enough"; merge with OSM's
+# old 400 then landed near ~500 — owner 2026-12-04: keep 100–200+ freely).
+# Wall-clock only: leave headroom under the FE's 120s Suggest timeout while
+# OSM runs in parallel. Early return is partial results, not a truncated N.
+_PLACES_WALL_CLOCK_SEC = 90.0
 
 
 def _normalize_label(value):
@@ -340,28 +343,29 @@ def suggest_neighborhood_aliases(
     collected = []
     seen = set()
     errors = []
+    deadline = time.monotonic() + _PLACES_WALL_CLOCK_SEC
 
-    def _full():
-        return len(collected) >= _SOFT_YIELD_CAP
+    def _timed_out():
+        return time.monotonic() >= deadline
 
     try:
         for template in _TEXT_QUERY_TEMPLATES:
-            if _full():
+            if _timed_out():
                 break
             text_query = template % name
             for text_payload in _text_search_pages(
                     session, key, text_query, bias, errors=errors):
                 for label in _names_from_text_search(text_payload, city_key):
                     _add_suggestion(collected, seen, label, city_key)
-                if _full():
+                if _timed_out():
                     break
 
         # Autocomplete fills named sublocalities Text Search misses.
         # 1) Phrased inputs with (regions) — still catches nearby municipalities.
         # 2) Same phrased inputs with neighborhood/sublocality types.
         # 3) Letter-prefix + area types — high yield for dense metros.
-        # Skip remaining rounds once soft cap hit so Regenerate stays under
-        # the FE suggest timeout (OSM runs in parallel for wards/cities).
+        # Stop only on wall-clock so Regenerate stays under the FE suggest
+        # timeout (OSM runs in parallel for wards/cities) — never a fixed N.
         auto_rounds = []
         for template in _AUTOCOMPLETE_INPUT_TEMPLATES:
             auto_rounds.append(
@@ -374,7 +378,7 @@ def suggest_neighborhood_aliases(
             auto_rounds.append((ch, list(_AUTOCOMPLETE_AREA_TYPES)))
 
         for input_text, primary_types in auto_rounds:
-            if _full():
+            if _timed_out():
                 break
             auto_body = {
                 'input': input_text,

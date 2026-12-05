@@ -87,6 +87,36 @@ class GazetteerUnitTests(TestCase):
         self.assertIn('admin_level', ql)
         self.assertIn('User-Agent', kwargs['headers'])
 
+    def test_large_osm_dump_not_truncated(self):
+        """Tokyo-scale Overpass dumps keep 100–200+ (and more) for Accept UI.
+
+        2026-12-04: owner OK with large alias lists; NewCityDialog already
+        scrolls. Do not truncate OSM yield for storage/UI reasons.
+        """
+        session = MagicMock()
+        elements = [
+            {
+                'type': 'node',
+                'tags': {
+                    'place': 'neighbourhood',
+                    'name': 'Nbhd-%04d' % i,
+                },
+            }
+            for i in range(500)
+        ]
+        session.post.return_value = _ok_response({'elements': elements})
+        names = suggest_osm_aliases(
+            'Tokyo',
+            lat=35.68,
+            lng=139.76,
+            radius_m=50000,
+            session=session,
+            overpass_urls=[OVERPASS_URL],
+        )
+        for i in range(500):
+            self.assertIn('Nbhd-%04d' % i, names)
+        self.assertGreaterEqual(len(names), 500)
+
     def test_missing_pin_returns_empty_without_http(self):
         session = MagicMock()
         names = suggest_osm_aliases('Tokyo', session=session)
