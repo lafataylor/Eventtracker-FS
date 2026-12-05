@@ -6,8 +6,9 @@
 export function imageDialogBackdropClass(): string {
   // Dim + blur the page behind; this is the dismiss target for taps
   // outside the photo. No opaque slate panel.
+  // z-[70]: above public EventDetails (z-[60]) and city sticky header (z-50).
   return (
-    'fixed top-0 left-0 z-30 flex justify-center items-center ' +
+    'fixed top-0 left-0 z-[70] flex justify-center items-center ' +
     'w-[100vw] h-[100vh] bg-black/60 backdrop-blur-sm'
   );
 }

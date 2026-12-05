@@ -86,24 +86,34 @@ export function adminEventsDenseScrollSpacerClass(): string {
 }
 
 /**
- * Fixed EventDetails / EventCreate overlay under dense Events chrome.
- * Header (z-40) + search toolbar (z-[35]) sit above the sheet (z-20), so
- * a top-0 overlay puts the mobile title under ~120px of chrome (owner
- * 2026-11-29: "Girls Night, burnt edition" clipped under Search). Offset
- * the overlay below the stack on phone; desktop stays full-viewport.
+ * Fixed EventDetails / EventCreate overlay.
+ *
+ * Public (denseAdminChrome false): full-viewport sheet above the city-page
+ * sticky search header. City pages pin that nav at z-50 so Radar/Maps cannot
+ * cover the city switcher (2026-12-04); with the old z-20 sheet the header
+ * hid the title + close X on phone (LAF-179, "Donation Drive"). z-[60]
+ * covers the header for the modal. Nested image/map/feedback/action/loading
+ * dialogs use z-[70]+ so they stay on top of this sheet.
+ *
+ * Manage Events dense chrome: Header (z-40) + search toolbar (z-[35]) stay
+ * above the sheet (z-20). A top-0 overlay put the mobile title under ~120px
+ * of chrome (owner 2026-11-29: "Girls Night, burnt edition" clipped under
+ * Search). Offset below the stack on phone; desktop stays full-viewport.
  * Separate from the list scroll spacer (LAF-81) — do not reuse that for
  * this overlay, and do not toggle list padding here.
  */
 export function adminEventsDenseEditOverlayClass(
   denseAdminChrome: boolean
 ): string {
-  const base =
-    'fixed left-0 z-20 overflow-y-auto w-full backdrop-blur-sm ';
   if (!denseAdminChrome) {
-    return base + 'top-0 h-full';
+    // Above city sticky header (z-50); child overlays are z-[70]+.
+    return (
+      'fixed left-0 top-0 z-[60] h-full overflow-y-auto w-full ' +
+      'backdrop-blur-sm '
+    );
   }
   return (
-    base +
+    'fixed left-0 z-20 overflow-y-auto w-full backdrop-blur-sm ' +
     'top-[120px] h-[calc(100%-120px)] md:top-0 md:h-full'
   );
 }

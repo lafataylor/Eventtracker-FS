@@ -170,7 +170,7 @@ const MapDialog: React.FC<MapDialogProps> = ({ setIsMapDialogOpen }) => {
   return (
     <>
       <div
-        className="fixed top-0 left-0 z-30 flex justify-center items-center w-full h-full backdrop-blur-sm"
+        className="fixed top-0 left-0 z-[70] flex justify-center items-center w-full h-full backdrop-blur-sm"
         onClick={() => {
           setIsMapDialogOpen(false);
           hideMap()(dispatch);

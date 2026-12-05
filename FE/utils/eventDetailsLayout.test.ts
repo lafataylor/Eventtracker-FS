@@ -458,3 +458,41 @@ test('EventDetails flyer has no permanent midnight card under the image', () => 
   );
   assert.match(eventDetailsSrc, /gap-3 lg:gap-6/);
 });
+
+test('public EventDetails overlay stacks above city sticky header (LAF-179)', async () => {
+  // City pages pin Search/filter/menu at z-50; public sheet must cover it.
+  // Dense admin keeps z-20 + top offset (tested in adminEventsDense.test).
+  assert.match(eventDetailsSrc, /adminEventsDenseEditOverlayClass/);
+  const { adminEventsDenseEditOverlayClass } = await import(
+    './adminEventsDense.ts'
+  );
+  const plain = adminEventsDenseEditOverlayClass(false);
+  assert.match(plain, /z-\[60\]/);
+
+  // Nested / page-level dialogs must sit above the details sheet.
+  const mapSrc = readFileSync(
+    join(here, '../components/Dashboard/MapDialog.tsx'),
+    'utf8'
+  );
+  const feedbackSrc = readFileSync(
+    join(here, '../components/Dashboard/FeedbackDialog.tsx'),
+    'utf8'
+  );
+  const actionSrc = readFileSync(
+    join(here, '../components/overlay/ActionDialog.tsx'),
+    'utf8'
+  );
+  const loadingSrc = readFileSync(
+    join(here, '../components/overlay/LoadingDialog.tsx'),
+    'utf8'
+  );
+  const infoSrc = readFileSync(
+    join(here, '../components/Admin/InfoOverlay.tsx'),
+    'utf8'
+  );
+  assert.match(mapSrc, /z-\[70\]/);
+  assert.match(feedbackSrc, /z-\[70\]/);
+  assert.match(actionSrc, /z-\[70\]/);
+  assert.match(loadingSrc, /z-\[70\]/);
+  assert.match(infoSrc, /z-\[80\]/);
+});
