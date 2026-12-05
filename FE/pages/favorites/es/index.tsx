@@ -8,6 +8,7 @@ import {
   eventSpanOverlapsWindow,
   eventStillVisibleAfterEnd,
 } from '../../../utils/eventDateSpan';
+import { majorityFavoritesMapLocation } from '../../../utils/favoritesMapLocation';
 import { Option } from '../../../interface/filterInterface';
 import { Constants } from '../../../utils/constants';
 import { Event } from '../../../interface/objects/simpleObject';
@@ -301,6 +302,11 @@ const Home: NextPage = () => {
     lastYearEvents,
     sort?.value,
   ]);
+
+  const favoritesMapLocation = useMemo(
+    () => majorityFavoritesMapLocation(sortedEvents),
+    [sortedEvents]
+  );
 
   const applyFilters = (events: Event[], filters: any) => {
     let filteredEvents = events;
@@ -670,6 +676,7 @@ const Home: NextPage = () => {
               spaceAfter={true}
               language="es"
               viewMode={viewMode}
+              locationName={favoritesMapLocation || undefined}
             />
           </>
         )}

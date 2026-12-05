@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  mapLocationFooterMessage,
+  primaryVenueGeocodeQuery,
+  venueForGeocode,
+  venueGeocodeQueries,
+} from './venueGeocodeQuery.ts';
+
+describe('venueGeocodeQueries', () => {
+  it('prefers full street line when address exists', () => {
+    assert.deepEqual(
+      venueGeocodeQueries({
+        name: 'Club Tee Gee',
+        address: '3210 Glendale Blvd',
+        city: 'Los Angeles',
+        state: 'CA',
+        country: 'USA',
+      }),
+      [
+        '3210 Glendale Blvd, Los Angeles, CA, USA',
+        '3210 Glendale Blvd',
+        'Club Tee Gee, Los Angeles, CA, USA',
+        'Los Angeles, CA, USA',
+      ]
+    );
+  });
+
+  it('uses venue name + region when address is null (Favorites card case)', () => {
+    assert.deepEqual(
+      venueGeocodeQueries({
+        name: 'Blue Note',
+        address: null,
+        city: 'Tokyo',
+        state: null,
+        country: 'Japan',
+      }),
+      ['Blue Note, Tokyo, Japan', 'Tokyo, Japan']
+    );
+  });
+
+  it('falls back to bare venue name when that is all we have', () => {
+    assert.deepEqual(
+      venueGeocodeQueries({
+        name: 'darling',
+        address: null,
+        city: null,
+        state: null,
+        country: null,
+      }),
+      ['darling']
+    );
+  });
+
+  it('returns empty for missing / blank venues', () => {
+    assert.deepEqual(venueGeocodeQueries(null), []);
+    assert.deepEqual(venueGeocodeQueries({}), []);
+    assert.deepEqual(
+      venueGeocodeQueries({ name: 'N/A', address: '...', city: '' }),
+      []
+    );
+  });
+});
+
+describe('primaryVenueGeocodeQuery', () => {
+  it('returns the richest candidate', () => {
+    assert.equal(
+      primaryVenueGeocodeQuery({
+        name: 'Money Cat',
+        city: 'Los Angeles',
+        state: 'CA',
+      }),
+      'Money Cat, Los Angeles, CA'
+    );
+  });
+});
+
+describe('venueForGeocode', () => {
+  it('borrows forLocation when venue.city is empty', () => {
+    assert.deepEqual(
+      venueGeocodeQueries(
+        venueForGeocode(
+          { name: 'Blue Note', city: null },
+          ['Tokyo', 'Los Angeles']
+        )
+      ),
+      ['Blue Note, Tokyo', 'Tokyo']
+    );
+  });
+
+  it('keeps an existing venue city', () => {
+    assert.equal(
+      venueForGeocode({ name: 'darling', city: 'Los Angeles' }, ['Tokyo'])
+        ?.city,
+      'Los Angeles'
+    );
+  });
+});
+
+describe('mapLocationFooterMessage', () => {
+  it('warns only when some events lack pins', () => {
+    assert.equal(
+      mapLocationFooterMessage({
+        eventCount: 6,
+        pinCount: 2,
+        isGeocoding: false,
+      }),
+      'Some events may not have location data.'
+    );
+  });
+
+  it('does not warn when every event has a pin', () => {
+    assert.equal(
+      mapLocationFooterMessage({
+        eventCount: 6,
+        pinCount: 6,
+        isGeocoding: false,
+      }),
+      '6 locations on the map.'
+    );
+  });
+
+  it('reports empty after geocoding finishes with no pins', () => {
+    assert.equal(
+      mapLocationFooterMessage({
+        eventCount: 3,
+        pinCount: 0,
+        isGeocoding: false,
+      }),
+      'No events have location data. Check console for geocoding details.'
+    );
+  });
+});

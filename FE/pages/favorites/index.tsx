@@ -11,6 +11,7 @@ import {
   eventSpanOverlapsWindow,
   eventStillVisibleAfterEnd,
 } from '../../utils/eventDateSpan';
+import { majorityFavoritesMapLocation } from '../../utils/favoritesMapLocation';
 import { Option } from '../../interface/filterInterface';
 import { Constants } from '../../utils/constants';
 import { Event } from '../../interface/objects/simpleObject';
@@ -305,6 +306,13 @@ const Home: NextPage<{ firstFavoriteEventThumb: string; name: string }> = ({
     lastYearEvents,
     sort?.value,
   ]);
+
+  // Frame Shift+M around the majority metro so one Tokyo favorite stays
+  // drawn (muted) without yanking the camera to a world view.
+  const favoritesMapLocation = useMemo(
+    () => majorityFavoritesMapLocation(sortedEvents),
+    [sortedEvents]
+  );
 
   const applyFilters = (events: Event[], filters: any) => {
     let filteredEvents = events;
@@ -703,6 +711,7 @@ const Home: NextPage<{ firstFavoriteEventThumb: string; name: string }> = ({
                 isLoading={isFetchingEvents}
                 viewMode={viewMode}
                 spaceAfter={true}
+                locationName={favoritesMapLocation || undefined}
               />
             </>
           )}
