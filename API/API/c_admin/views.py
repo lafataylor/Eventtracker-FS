@@ -1264,7 +1264,16 @@ class AdminCities(APIView):
     def put(self, request, format=None):
         city_id = request.data.get('id')
         name = request.data.get('name') or request.data.get('city')
-        if validator.is_missing([city_id]) and validator.is_missing([name]):
+        previous_name = (
+            request.data.get('previous_name')
+            or request.data.get('previousName')
+        )
+        # id, name, or previous_name is enough to find the row (LAF-162 rename).
+        if (
+            validator.is_missing([city_id])
+            and validator.is_missing([name])
+            and validator.is_missing([previous_name])
+        ):
             return MissingInformation()
         try:
             # Only overwrite radius / miles when the client sent the field.
@@ -1275,6 +1284,7 @@ class AdminCities(APIView):
             row = update_served_city(
                 city_id=city_id,
                 name=name,
+                previous_name=previous_name,
                 center_lat=request.data.get('center_lat'),
                 center_lng=request.data.get('center_lng'),
                 aliases=request.data.get('aliases'),

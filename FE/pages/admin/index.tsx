@@ -214,12 +214,47 @@ const Index = () => {
     setEditingCity(null);
   };
 
-  const applyCityResult = (city: NewCityResult, selectIt: boolean) => {
+  const applyCityResult = (
+    city: NewCityResult,
+    selectIt: boolean,
+    previousName?: string | null
+  ) => {
+    const prevKey = (previousName || '').trim().toLowerCase();
+    const nextKey = city.name.trim().toLowerCase();
     setKnownCities((prev) => {
-      if (prev.some((c) => c.toLowerCase() === city.name.toLowerCase())) {
-        return prev;
+      const withoutOld =
+        prevKey && prevKey !== nextKey
+          ? prev.filter((c) => c.toLowerCase() !== prevKey)
+          : prev;
+      if (withoutOld.some((c) => c.toLowerCase() === nextKey)) {
+        return withoutOld;
       }
-      return [...prev, city.name];
+      return [...withoutOld, city.name];
+    });
+    // Optimistic registry row so reopening Edit city shows the saved name /
+    // aliases immediately (do not wait on refresh alone — LAF-162).
+    setCityRows((prev) => {
+      const match = (row: ServedCityPayload) => {
+        if (city.id != null && row.id != null && row.id === city.id) {
+          return true;
+        }
+        const rowName = (row.name || '').trim().toLowerCase();
+        return rowName === nextKey || (Boolean(prevKey) && rowName === prevKey);
+      };
+      const patched: ServedCityPayload = {
+        id: city.id ?? null,
+        name: city.name,
+        center_lat: city.center_lat ?? null,
+        center_lng: city.center_lng ?? null,
+        coverage_radius_miles: city.coverage_radius_miles ?? null,
+        out_of_region_miles: city.out_of_region_miles ?? null,
+        aliases: city.aliases || [],
+      };
+      const idx = prev.findIndex(match);
+      if (idx < 0) return [...prev, patched];
+      const next = prev.slice();
+      next[idx] = { ...next[idx], ...patched };
+      return next;
     });
     if (
       typeof city.center_lat === 'number' &&
@@ -246,7 +281,26 @@ const Index = () => {
   };
 
   const onCityUpdated = (city: NewCityResult) => {
-    applyCityResult(city, false);
+    // Follow a rename so the dropdown / Edit city… stay on the saved row.
+    const previousName = editingCity?.name || '';
+    const renamed =
+      Boolean(previousName) &&
+      previousName.trim().toLowerCase() !== city.name.trim().toLowerCase();
+    const followSelection =
+      renamed ||
+      selectedCity.trim().toLowerCase() === previousName.trim().toLowerCase();
+    if (renamed) {
+      const prevKey = previousName.trim().toLowerCase();
+      setAccounts((prev) =>
+        prev.map((account) =>
+          (account.forLocation || '').trim().toLowerCase() === prevKey
+            ? { ...account, forLocation: city.name }
+            : account
+        )
+      );
+      void refreshAccounts();
+    }
+    applyCityResult(city, followSelection, previousName);
   };
 
   const cityOptions = useMemo(

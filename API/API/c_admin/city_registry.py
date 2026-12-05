@@ -472,21 +472,33 @@ def create_served_city(name, *, center_lat=None, center_lng=None, aliases=None,
     return find_served_city(name)
 
 
-def update_served_city(city_id=None, name=None, *, center_lat=None,
-                       center_lng=None, aliases=None, coverage_radius_miles=None,
-                       set_coverage_radius=False, out_of_region_miles=None,
-                       set_out_of_region_miles=False):
-    from .models import ServedCity
+def update_served_city(city_id=None, name=None, *, previous_name=None,
+                       center_lat=None, center_lng=None, aliases=None,
+                       coverage_radius_miles=None, set_coverage_radius=False,
+                       out_of_region_miles=None, set_out_of_region_miles=False):
+    """Update a ServedCity. Prefer id; else previous_name (pre-rename), else name.
+
+    2026-12-04 LAF-162: looking up only by the *new* name made rename
+    Tokyo→Capital create a second city and leave Tokyo unchanged when the
+    FE had no id. previous_name keeps the update on the row being edited.
+    """
+    from .models import Account, ServedCity
 
     obj = None
-    if city_id is not None:
-        obj = ServedCity.objects.filter(id=int(city_id)).first()
-    if obj is None and name:
-        obj = ServedCity.objects.filter(name__iexact=normalize_city_name(name)).first()
+    if city_id is not None and city_id != '':
+        try:
+            obj = ServedCity.objects.filter(id=int(city_id)).first()
+        except (TypeError, ValueError) as e:
+            raise ValueError('id must be a number') from e
+    # Prefer the name the editor opened with so a rename still finds the row
+    # when id is missing (builtin override / stale FE list).
+    lookup_name = normalize_city_name(previous_name) or normalize_city_name(name)
+    if obj is None and lookup_name:
+        obj = ServedCity.objects.filter(name__iexact=lookup_name).first()
         if obj is None:
             # Creating an override for a builtin via update path.
             return create_served_city(
-                name,
+                name or lookup_name,
                 center_lat=center_lat,
                 center_lng=center_lng,
                 aliases=aliases,
@@ -496,8 +508,19 @@ def update_served_city(city_id=None, name=None, *, center_lat=None,
     if obj is None:
         raise ValueError('City not found')
 
-    if name:
-        obj.name = normalize_city_name(name)
+    old_name = obj.name
+    new_name = normalize_city_name(name) if name else old_name
+    if new_name and new_name.casefold() != old_name.casefold():
+        clash = (
+            ServedCity.objects.filter(name__iexact=new_name)
+            .exclude(id=obj.id)
+            .first()
+        )
+        if clash is not None:
+            raise ValueError(f'A city named {new_name!r} already exists')
+        obj.name = new_name
+    elif name:
+        obj.name = new_name
     if center_lat is not None:
         obj.center_lat = float(center_lat)
     if center_lng is not None:
@@ -527,4 +550,9 @@ def update_served_city(city_id=None, name=None, *, center_lat=None,
                 'out_of_region_miles must be a positive number'
             ) from e
     obj.save()
+    # Keep Manage Accounts buckets with the city when the metro is renamed.
+    if obj.name.casefold() != old_name.casefold():
+        Account.objects.filter(forLocation__iexact=old_name).update(
+            forLocation=obj.name
+        )
     return find_served_city(obj.name)

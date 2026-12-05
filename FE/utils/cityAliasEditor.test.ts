@@ -18,6 +18,7 @@ import {
   parseAliasLines,
   pendingSuggestions,
   removeAlias,
+  removeSelectedAliases,
   selectAllAliasKeys,
   toggleSuggestionSelection,
 } from './cityAliasEditor.ts';
@@ -118,13 +119,30 @@ test('chip helpers: remove, select all, clear, manual add, save', () => {
   assert.deepEqual(addManualAlias(['Tokyo'], 'Shibuya'), ['Tokyo', 'Shibuya']);
   assert.equal(addManualAlias(['Tokyo'], 'tokyo'), null);
   assert.equal(addManualAlias(['Tokyo'], '  '), null);
+  // LAF-162: Save keeps every listed chip; selection does not gate the PUT.
   assert.deepEqual(
     aliasesForSave(['Shibuya', 'Harajuku', 'Osaka'], new Set(['harajuku'])),
-    ['Harajuku']
+    ['Shibuya', 'Harajuku', 'Osaka']
   );
   assert.deepEqual(
     aliasesForSave(['Shibuya'], clearAliasSelection()),
-    []
+    ['Shibuya']
+  );
+  // Pending Add alias… text flushes into the saved list on Save.
+  assert.deepEqual(
+    aliasesForSave(['Shibuya'], new Set(['shibuya']), 'capital'),
+    ['Shibuya', 'capital']
+  );
+  assert.deepEqual(
+    aliasesForSave(['Shibuya'], null, 'shibuya'),
+    ['Shibuya']
+  );
+  assert.deepEqual(
+    removeSelectedAliases(
+      ['Shibuya', 'Harajuku', 'Osaka'],
+      new Set(['harajuku'])
+    ),
+    ['Shibuya', 'Osaka']
   );
 });
 
@@ -158,6 +176,7 @@ test('NewCityDialog LAF-150: map, single coverage radius, alias chips', () => {
   assert.match(dialogSrc, /Regenerate/);
   assert.match(dialogSrc, /Select all/);
   assert.match(dialogSrc, /Clear all/);
+  assert.match(dialogSrc, /Remove selected/);
   assert.match(dialogSrc, /Add alias/);
   assert.match(dialogSrc, /coverage_radius_miles/);
   assert.match(dialogSrc, /out_of_region_miles/);
@@ -169,6 +188,16 @@ test('NewCityDialog LAF-150: map, single coverage radius, alias chips', () => {
   assert.doesNotMatch(dialogSrc, /coverage_radius_km/);
   assert.match(adminServiceSrc, /radius_miles/);
   assert.match(adminServiceSrc, /out_of_region_miles/);
+});
+
+test('LAF-162 Edit city: name editable, previous_name + pending alias on save', () => {
+  // City name must stay editable so Tokyo → Capital can reach the PUT body.
+  assert.doesNotMatch(dialogSrc, /readOnly=\{isEdit\}/);
+  assert.match(dialogSrc, /previous_name:\s*initialCity\?\.name/);
+  assert.match(dialogSrc, /aliasesForSave\(\s*aliases,\s*selectedAliasKeys,\s*manualAlias/);
+  assert.match(adminServiceSrc, /previous_name\?:/);
+  assert.match(adminPageSrc, /followSelection/);
+  assert.match(adminPageSrc, /setCityRows/);
 });
 
 test('CityCoverageMap: draggable pin + live coverage circle', () => {
