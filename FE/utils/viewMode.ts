@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-export type ViewMode = 'flyer' | 'list' | 'board' | 'masonry';
+export type ViewMode = 'flyer' | 'list' | 'board' | 'masonry' | 'radar';
 
 export type ViewModeLayout = 'desktop' | 'mobile';
 
@@ -8,11 +8,11 @@ export type ViewModeLayout = 'desktop' | 'mobile';
 // (hidden md:inline-flex vs md:hidden).
 export const VIEW_MODE_MD_PX = 768;
 
-// Desktop: masonry, list, grid (board), cards (flyer).
-// Phone: grid, list, masonry, cards.
+// Desktop: masonry, list, grid (board), cards (flyer), radar.
+// Phone: grid, list, masonry, cards, radar.
 export const VIEW_MODE_ORDER: Record<ViewModeLayout, readonly ViewMode[]> = {
-  desktop: ['masonry', 'list', 'board', 'flyer'],
-  mobile: ['board', 'list', 'masonry', 'flyer'],
+  desktop: ['masonry', 'list', 'board', 'flyer', 'radar'],
+  mobile: ['board', 'list', 'masonry', 'flyer', 'radar'],
 };
 
 // Short names for the mobile dropdown menu (aria labels keep the longer form).
@@ -21,6 +21,7 @@ export const VIEW_MODE_MENU_LABELS: Record<ViewMode, string> = {
   list: 'List',
   board: 'Grid',
   flyer: 'Cards',
+  radar: 'Radar',
 };
 
 export const VIEW_MODE_STORAGE_KEY = 'lafaslist.viewMode';
@@ -35,7 +36,8 @@ export function isViewMode(value: unknown): value is ViewMode {
     value === 'flyer' ||
     value === 'list' ||
     value === 'board' ||
-    value === 'masonry'
+    value === 'masonry' ||
+    value === 'radar'
   );
 }
 

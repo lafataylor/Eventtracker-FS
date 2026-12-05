@@ -25,36 +25,40 @@ test('desktop default is masonry; phone default is list', () => {
   assert.equal(defaultViewMode(375), 'list');
 });
 
-test('desktop icon order is masonry, list, grid, cards', () => {
+test('desktop icon order is masonry, list, grid, cards, radar', () => {
   assert.deepEqual(VIEW_MODE_ORDER.desktop, [
     'masonry',
     'list',
     'board',
     'flyer',
+    'radar',
   ]);
 });
 
-test('phone icon order is grid, list, masonry, cards', () => {
+test('phone icon order is grid, list, masonry, cards, radar', () => {
   assert.deepEqual(VIEW_MODE_ORDER.mobile, [
     'board',
     'list',
     'masonry',
     'flyer',
+    'radar',
   ]);
 });
 
-test('menu labels match product names for the four views', () => {
+test('menu labels match product names for the five views', () => {
   assert.equal(VIEW_MODE_MENU_LABELS.masonry, 'Masonry');
   assert.equal(VIEW_MODE_MENU_LABELS.list, 'List');
   assert.equal(VIEW_MODE_MENU_LABELS.board, 'Grid');
   assert.equal(VIEW_MODE_MENU_LABELS.flyer, 'Cards');
+  assert.equal(VIEW_MODE_MENU_LABELS.radar, 'Radar');
 });
 
-test('isViewMode accepts only the four modes', () => {
+test('isViewMode accepts only the five modes', () => {
   assert.equal(isViewMode('masonry'), true);
   assert.equal(isViewMode('list'), true);
   assert.equal(isViewMode('board'), true);
   assert.equal(isViewMode('flyer'), true);
+  assert.equal(isViewMode('radar'), true);
   assert.equal(isViewMode('grid'), false);
   assert.equal(isViewMode(''), false);
   assert.equal(isViewMode(null), false);
