@@ -11,6 +11,7 @@ running the real parse -> to_api_payload -> source_key upsert flow:
 Run: python manage.py test c_admin.test_extraction
 """
 
+import re
 from datetime import datetime, timezone as dt_timezone
 from unittest import mock
 from unittest.mock import MagicMock
@@ -150,6 +151,55 @@ class ExtractionParseTests(TestCase):
         _, kwargs = client.beta.chat.completions.parse.call_args
         images = [c for c in kwargs["messages"][0]["content"] if c["type"] == "image_url"]
         self.assertEqual(len(images), 2)
+
+    def test_build_messages_labels_each_carousel_slide(self):
+        # 2026-12-05 LAF-187: unlabeled image blobs made the model lose count on
+        # dense roundups (DgWEe8mI4Ez Santa Cruise 13→14, Concert/Holiday 8↔9).
+        # Each slide must be preceded by an explicit 0-based label matching the
+        # source_slide_index the model should return.
+        from c_admin.extraction import build_messages
+        urls = [f"http://img/{i}.jpg" for i in range(4)]
+        content = build_messages(urls, "Sat: @gellermusic public sounds", "", "")[-1]["content"]
+        # Prompt text first, then (label, image) pairs.
+        self.assertEqual(content[0]["type"], "text")
+        labeled = content[1:]
+        self.assertEqual(len(labeled), 8)
+        for i in range(4):
+            marker = labeled[2 * i]
+            image = labeled[2 * i + 1]
+            self.assertEqual(marker["type"], "text")
+            self.assertIn(f"source_slide_index={i}", marker["text"])
+            self.assertIn(f"Slide {i} of 4", marker["text"])
+            self.assertEqual(image["type"], "image_url")
+            self.assertEqual(image["image_url"]["url"], urls[i])
+
+    def test_prompt_maps_caption_handles_to_labeled_slides(self):
+        # Caption lines/handles must bind to the flyer slide that depicts them;
+        # skipping a captioned slide must not shift later flyer-only events.
+        from c_admin.extraction import build_messages
+        text = build_messages(
+            ["http://img/0.jpg", "http://img/1.jpg"],
+            "Sat 12/5: @gellermusic public sounds",
+            "", "",
+        )[-1]["content"][0]["text"]
+        self.assertRegex(
+            text, re.compile(r"caption.*(@|handle)|@handle|caption line", re.I))
+        self.assertRegex(text, r"source_slide_index")
+        self.assertRegex(
+            text,
+            re.compile(
+                r"(do not|don't|never).{0,40}(shift|renumber|re-?number)|"
+                r"skip(ping)?.{0,60}(must not|does not|don't).{0,40}shift",
+                re.I,
+            ),
+        )
+        self.assertRegex(
+            text,
+            re.compile(
+                r"flyer[- ]only|not (named|mentioned) in the caption|caption never",
+                re.I,
+            ),
+        )
 
     def test_prompt_anchors_on_post_date_when_given(self):
         # Weekday-only flyers ("Wed / Thu / Fri") resolved to different calendar
