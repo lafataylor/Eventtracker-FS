@@ -30,6 +30,14 @@ import {
   formatEventDateSpan,
 } from '../../utils/eventDateSpan';
 import { listDateStack } from '../../utils/listDateStack';
+import {
+  mobileListDateDayClass,
+  mobileListDateHeartWrapClass,
+  mobileListDateIsSpan,
+  mobileListDateMonthClass,
+  mobileListDateStartTimeClass,
+  mobileListDateWeekdayClass,
+} from '../../utils/listDateColumn';
 import { formatMobileListStartTime } from '../../utils/listStartTime';
 import { favoriteEvent } from '../../store/actions/event';
 import { useRouter } from 'next/router';
@@ -878,21 +886,13 @@ function EventCard({
         />
         <div className="w-10 shrink-0 flex flex-col items-center justify-center text-center">
           {listDateParts.weekday ? (
-            // /45 is not on Tailwind's opacity scale, so the class never
-            // emitted and the weekday rendered browser-default black.
-            // Match muted text elsewhere in this row (subtitle, desktop
-            // weekday): text-mist-white/50. 2026-11-15.
-            // Multi-day spans (THU–SUN) must stay one line in w-10; 10px +
-            // letter-spacing still wrapped at the en-dash (owner screenshot
-            // 2026-11-29). Shrink + nowrap for spans only; single-day
-            // keeps 10px / 0.14em. LAF-80 follow-up.
+            // Grouped date (LAF-196): weekday + day + month share one unit;
+            // weekday/month same size + tracking. Spans still shrink for
+            // w-10 (LAF-80). Classes live in listDateColumn.ts.
             <p
-              className={
-                'text-mist-white/50 leading-none whitespace-nowrap ' +
-                (listDateParts.weekday.includes('\u2013')
-                  ? 'text-[8px] tracking-normal'
-                  : 'text-[10px] tracking-[0.14em]')
-              }
+              className={mobileListDateWeekdayClass(
+                mobileListDateIsSpan(listDateParts.weekday)
+              )}
             >
               {listDateParts.weekday}
             </p>
@@ -900,10 +900,8 @@ function EventCard({
           {listDateParts.day ? (
             <p
               className={
-                'font-semibold text-mist-white leading-none mt-[3px] whitespace-nowrap ' +
-                (listDateParts.day.includes('\u2013')
-                  ? 'text-[12px] '
-                  : 'text-[22px] ') +
+                mobileListDateDayClass(mobileListDateIsSpan(listDateParts.day)) +
+                ' ' +
                 dateStyle
               }
             >
@@ -911,30 +909,24 @@ function EventCard({
             </p>
           ) : null}
           {listDateParts.month ? (
-            // Cross-month NOV–DEC matches weekday span width; 10px + tracking
-            // overflows w-10, so shrink + nowrap for spans only. Single-day
-            // month typography unchanged. LAF-80 follow-up 2026-11-29.
             <p
-              className={
-                'font-semibold text-beaming-orange leading-none mt-[3px] whitespace-nowrap ' +
-                (listDateParts.month.includes('\u2013')
-                  ? 'text-[8px] tracking-normal'
-                  : 'text-[10px] tracking-[0.12em]')
-              }
+              className={mobileListDateMonthClass(
+                mobileListDateIsSpan(listDateParts.month)
+              )}
             >
               {listDateParts.month}
             </p>
           ) : null}
-          {/* Start only under the date stack; compact "10:00p". Owner
-              2026-12-05 / LAF-189 — no end time on mobile list chrome. */}
+          {/* Start only under the date stack; compact "7:30p" / "9p".
+              Same typeface as weekday. No end time. LAF-189 / LAF-196. */}
           {mobileListStartTime ? (
-            <p className="text-[10px] leading-none text-mist-white/50 mt-[3px] whitespace-nowrap">
+            <p className={mobileListDateStartTimeClass()}>
               {mobileListStartTime}
             </p>
           ) : null}
           {!hideFavorite ? (
             <div
-              className="relative z-10 mt-1.5 flex h-6 w-6 items-center justify-center pointer-events-auto cursor-pointer"
+              className={mobileListDateHeartWrapClass()}
               role="button"
               tabIndex={0}
               aria-label={
