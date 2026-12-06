@@ -15,7 +15,7 @@ import {
   RenderingType,
 } from '@vis.gl/react-google-maps';
 import { geocodeLocation } from '../../utils/geocode';
-import { resolveGoogleMapsMapId } from '../../utils/googleMapsMapId';
+import { mapIdForEventsMap } from '../../utils/googleMapsMapId';
 import { ViewMode } from '../../utils/viewMode';
 import {
   cityCenterForLocation,
@@ -45,13 +45,11 @@ import {
   shouldBlockMapForGeocode,
 } from '../../utils/progressiveVenueGeocode';
 import RadarOverlay from './RadarOverlay';
+import HtmlMapMarker from './HtmlMapMarker';
 import type { RadarLayout } from '../../utils/radarSweep';
 import {
-  applyRadarMapStyles,
-  nudgeRadarMapTiles,
   RADAR_MAP_BACKGROUND,
   RADAR_MAP_STYLES,
-  shouldRevealRadarMap,
 } from '../../utils/radarMapStyles';
 import {
   radarMapSeedCenter,
@@ -140,8 +138,10 @@ const MapController = ({
   return null;
 };
 
-// Wait for the map instance before attaching AdvancedMarkers. Attaching while
-// the Maps DOM node is still undefined is what throws getRootNode (2026-11-17).
+// Wait for the map instance before attaching markers. Attaching AdvancedMarker
+// while the Maps DOM node is still undefined throws getRootNode (2026-11-17).
+// Radar uses HtmlMapMarker (OverlayView) so the Map can omit mapId and keep
+// client JSON styles on cold open (2026-12-06).
 const EventMapMarkers = ({
   events,
   eventCoordinates,
@@ -179,35 +179,36 @@ const EventMapMarkers = ({
           coordinates
         );
         const hit = radarMode && hitIds?.has(event.id);
+        const markerTitle = outside
+          ? language === 'es'
+            ? 'Fuera de la zona'
+            : 'Outside area'
+          : undefined;
+        const openEvent = () => {
+          import('../../store/actions/eventDetailsDialog').then(({ showEvent }) => {
+            showEvent({
+              ...event,
+              is_favorite: favoritedEvents.includes(event.id) ?? false,
+              viewing_language: language,
+            })(dispatch);
+          });
 
-        return (
-          <AdvancedMarker
-            key={`event_marker_${event.id}_${index}`}
-            position={coordinates}
-            zIndex={outside ? 1 : hit ? 20 : 10}
-            title={
-              outside
-                ? language === 'es'
-                  ? 'Fuera de la zona'
-                  : 'Outside area'
-                : undefined
-            }
-            onClick={() => {
-              import('../../store/actions/eventDetailsDialog').then(({ showEvent }) => {
-                showEvent({
-                  ...event,
-                  is_favorite: favoritedEvents.includes(event.id) ?? false,
-                  viewing_language: language,
-                })(dispatch);
-              });
+          const body = document.querySelector('body');
+          if (body != null) {
+            body.style.overflow = 'hidden';
+          }
+        };
+        const zIndex = outside ? 1 : hit ? 20 : 10;
 
-              const body = document.querySelector('body');
-              if (body != null) {
-                body.style.overflow = 'hidden';
-              }
-            }}
-          >
-            {radarMode ? (
+        if (radarMode) {
+          return (
+            <HtmlMapMarker
+              key={`event_marker_${event.id}_${index}`}
+              position={coordinates}
+              zIndex={zIndex}
+              title={markerTitle}
+              onClick={openEvent}
+            >
               <div className="radar-pin-anchor">
                 <div
                   className={`relative pin${hit ? ' hit' : ''}${outside ? ' opacity-55' : ''}`}
@@ -220,28 +221,38 @@ const EventMapMarkers = ({
                     src={event.orig_thumb}
                     alt=""
                     className="w-full h-full object-cover"
-                    // AdvancedMarker overlays break native lazy-load; always eager.
+                    // Overlay / marker pins break native lazy-load; always eager.
                     priority={isMapMarkerFlyerPriority(index)}
                   />
                 </div>
               </div>
-            ) : (
-              <div
-                className={
-                  'relative w-12 h-12 rounded-full overflow-hidden bg-midnight ' +
-                  (outside
-                    ? 'border-2 border-mist-white/40 opacity-55'
-                    : 'border-2 border-beaming-orange')
-                }
-              >
-                <FlyerThumb
-                  src={event.orig_thumb}
-                  alt="Event Thumbnail"
-                  className="w-full h-full object-cover"
-                  priority={isMapMarkerFlyerPriority(index)}
-                />
-              </div>
-            )}
+            </HtmlMapMarker>
+          );
+        }
+
+        return (
+          <AdvancedMarker
+            key={`event_marker_${event.id}_${index}`}
+            position={coordinates}
+            zIndex={zIndex}
+            title={markerTitle}
+            onClick={openEvent}
+          >
+            <div
+              className={
+                'relative w-12 h-12 rounded-full overflow-hidden bg-midnight ' +
+                (outside
+                  ? 'border-2 border-mist-white/40 opacity-55'
+                  : 'border-2 border-beaming-orange')
+              }
+            >
+              <FlyerThumb
+                src={event.orig_thumb}
+                alt="Event Thumbnail"
+                className="w-full h-full object-cover"
+                priority={isMapMarkerFlyerPriority(index)}
+              />
+            </div>
           </AdvancedMarker>
         );
       })}
@@ -269,61 +280,6 @@ const RadarOriginRecenter = ({
     lastKey.current = key;
     map.panTo(userLocation);
   }, [map, userLocation]);
-
-  return null;
-};
-
-/**
- * Lock Radar JSON styles onto the live map as soon as it exists, nudge a
- * tile refresh (so we do not wait for a drag), and tell the shell when it
- * is safe to fade the Google layer in over the charcoal .radar-view bg.
- *
- * ColorScheme.DARK was removed here: with a mapId, Google's dark scheme and
- * client JSON styles fight, and first paint stayed the default light roadmap
- * until a gesture (2026-12-06). RASTER + RADAR_MAP_STYLES is the muted look.
- */
-const RadarMapStyleGate = ({
-  containerRef,
-}: {
-  containerRef: React.RefObject<HTMLDivElement | null>;
-}) => {
-  const map = useMap();
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!map || !el) return;
-
-    let stylesApplied = applyRadarMapStyles(map);
-    nudgeRadarMapTiles(map);
-    let mapIdle = false;
-    let revealed = false;
-
-    const revealIfReady = () => {
-      if (revealed || !shouldRevealRadarMap(stylesApplied, mapIdle)) return;
-      revealed = true;
-      el.classList.add('radar-styles-ready');
-    };
-
-    const idleListener = map.addListener('idle', () => {
-      stylesApplied = applyRadarMapStyles(map) || stylesApplied;
-      mapIdle = true;
-      revealIfReady();
-    });
-
-    // Safety: if idle is slow, still reveal after a short wait so the map
-    // is not stuck invisible — styles were already pushed above.
-    const fallback = window.setTimeout(() => {
-      stylesApplied = applyRadarMapStyles(map) || stylesApplied;
-      mapIdle = true;
-      revealIfReady();
-    }, 400);
-
-    return () => {
-      window.clearTimeout(fallback);
-      google.maps.event.removeListener(idleListener);
-      el.classList.remove('radar-styles-ready');
-    };
-  }, [map, containerRef]);
 
   return null;
 };
@@ -467,10 +423,7 @@ const EventsSection = ({
     setRadarPinLayout(null);
     setIsGeocoding(false);
     setGeocodingProgress({ processed: 0, total: 0 });
-    radarMapContainerRef.current?.classList.remove(
-      'settled',
-      'radar-styles-ready'
-    );
+    radarMapContainerRef.current?.classList.remove('settled');
   }, [locationName]);
 
   // Radar: in-metro geolocation pans after mount; seed stays city downtown.
@@ -504,6 +457,8 @@ const EventsSection = ({
   // Radar is a first-class view mode; Shift+M still toggles the standard map
   // overlay inside list/grid/cards/masonry — both admin-only for now.
   const showMap = allowAdminMapViews && (isRadar || isMapView);
+  // Radar: undefined (omit mapId). Shift+M map: DEMO_MAP_ID / env Cloud ID.
+  const eventsMapId = mapIdForEventsMap(isRadar);
 
   useEffect(() => {
     if (!allowAdminMapViews && isMapView) {
@@ -544,10 +499,7 @@ const EventsSection = ({
   // entry gets a strong sweep (class survives Map remounts).
   useEffect(() => {
     if (!isRadar) {
-      radarMapContainerRef.current?.classList.remove(
-        'settled',
-        'radar-styles-ready'
-      );
+      radarMapContainerRef.current?.classList.remove('settled');
     }
   }, [isRadar]);
 
@@ -867,7 +819,9 @@ const EventsSection = ({
                         ? radarSeedCenter
                         : cityMapCenter ?? mapCenter
                     }
-                    mapId={resolveGoogleMapsMapId()}
+                    // Radar omits mapId so JSON styles stick on cold open;
+                    // flyer pins use HtmlMapMarker (AdvancedMarker needs mapId).
+                    {...(eventsMapId ? { mapId: eventsMapId } : {})}
                     className="w-full h-full rounded-xl"
                     streetViewControl={false}
                     mapTypeControl={false}
@@ -875,9 +829,8 @@ const EventsSection = ({
                     backgroundColor={
                       isRadar ? RADAR_MAP_BACKGROUND : undefined
                     }
-                    // RASTER + JSON styles = muted charcoal. ColorScheme.DARK
-                    // was dropped: with mapId it fought styles and first-painted
-                    // the default light roadmap until a gesture (2026-12-06).
+                    // RASTER + JSON styles = muted charcoal. No mapId on Radar
+                    // (Google ignores styles when mapId is set; 2026-12-06).
                     renderingType={isRadar ? RenderingType.RASTER : undefined}
                     styles={isRadar ? RADAR_MAP_STYLES : undefined}
                   >
@@ -894,9 +847,6 @@ const EventsSection = ({
                     <RadarOriginRecenter
                       userLocation={isRadar ? activeUserGeo : null}
                     />
-                    {isRadar ? (
-                      <RadarMapStyleGate containerRef={radarMapContainerRef} />
-                    ) : null}
                     <LocationButton />
                     {isRadar ? (
                       <RadarOverlay

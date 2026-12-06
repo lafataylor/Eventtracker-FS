@@ -21,3 +21,15 @@ export function resolveGoogleMapsMapId(
   }
   return trimmed;
 }
+
+/**
+ * Radar must omit mapId so client JSON `styles` apply on first paint.
+ * Google docs: Map `styles` are unavailable when a mapId is present; cloud
+ * styling needs a real Console Map ID (DEMO_MAP_ID cannot carry styles).
+ * #172's setOptions/panBy/hide-until-idle still left cold opens light
+ * (2026-12-06). Non-Radar maps keep mapId for Advanced Markers.
+ */
+export function mapIdForEventsMap(isRadar: boolean): string | undefined {
+  if (isRadar) return undefined;
+  return resolveGoogleMapsMapId();
+}

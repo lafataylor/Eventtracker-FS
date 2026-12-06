@@ -4,12 +4,13 @@
  * the default light roadmap. Tuned to match the owner dark-orange Radar
  * screenshot (not a redesign).
  *
- * First-paint note (2026-12-06): Advanced Markers need a mapId. Google
- * docs say JSON `styles` are unavailable with a mapId, but DEMO_MAP_ID +
- * RASTER + styles still works in practice. The first tiles often paint
- * the default light roadmap until a later setOptions / tile refresh
- * (owner saw this only after a two-finger drag). applyRadarMapStyles +
- * nudgeRadarMapTiles + the .radar-styles-ready shell hide that flash.
+ * First-paint note (2026-12-06 follow-up): Advanced Markers need a mapId,
+ * and Google ignores client JSON `styles` whenever a mapId is present
+ * (DEMO_MAP_ID cannot carry Cloud styles either). #172's setOptions +
+ * panBy + hide-until-idle still left cold open / home-screen reopen on
+ * the default light roadmap. Durable path: Radar omits mapId and uses
+ * OverlayView HTML pins (`HtmlMapMarker`) so RADAR_MAP_STYLES apply on
+ * first paint without a gesture or hard refresh.
  */
 
 /** Matches .radar-view background and owner dark-orange screenshot ground. */
@@ -119,34 +120,3 @@ export const RADAR_MAP_STYLES: google.maps.MapTypeStyle[] = [
     stylers: [{ color: '#3d4a5c' }],
   },
 ];
-
-export function applyRadarMapStyles(
-  map: { setOptions: (opts: google.maps.MapOptions) => void } | null | undefined
-): boolean {
-  if (!map || typeof map.setOptions !== 'function') return false;
-  map.setOptions({
-    styles: RADAR_MAP_STYLES,
-    backgroundColor: RADAR_MAP_BACKGROUND,
-  });
-  return true;
-}
-
-/**
- * Zero-distance pan forces a tile layout pass so DEMO_MAP_ID + JSON styles
- * can stick without waiting for a user gesture.
- */
-export function nudgeRadarMapTiles(
-  map: { panBy?: (x: number, y: number) => void } | null | undefined
-): boolean {
-  if (!map || typeof map.panBy !== 'function') return false;
-  map.panBy(0, 0);
-  return true;
-}
-
-/** Reveal the Google layer only after styles were applied and the map idled. */
-export function shouldRevealRadarMap(
-  stylesApplied: boolean,
-  mapIdle: boolean
-): boolean {
-  return stylesApplied && mapIdle;
-}

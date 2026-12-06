@@ -86,20 +86,6 @@
 }
 
 /*
- * Hide the Google Maps layer until Radar styles have stuck (see
- * RadarMapStyleGate). The .radar-view charcoal shell shows underneath so
- * first paint is never the default light roadmap.
- */
-.radar-view:not(.radar-styles-ready) [data-testid='map'] {
-  opacity: 0;
-}
-
-.radar-view.radar-styles-ready [data-testid='map'] {
-  opacity: 1;
-  transition: opacity 0.15s ease-out;
-}
-
-/*
  * 4:5 portrait flyer pins — full-color, 3px radii, thin orange border.
  * Size is set in px from radarLayout (scales with map zoom).
  */
@@ -219,7 +205,8 @@
   }
 }
 
-/* Center AdvancedMarker content on the lat/lng (default anchor is bottom). */
+/* Pin content is centered by HtmlMapMarker (OverlayView); keep the class
+ * for structure/tests. AdvancedMarker is not used on Radar (no mapId). */
 .radar-view .radar-pin-anchor {
-  transform: translateY(50%);
+  display: block;
 }
