@@ -527,6 +527,64 @@ class ArtistStyleTagTests(TestCase):
             r"venue|promoter|vibe",
             msg="genres Field must forbid vibe/venue/promoter guesses",
         )
+        # LAF-186 (2026-12-05): literal "rave" on flyer/caption → include tag.
+        self.assertRegex(
+            desc,
+            r"\brave\b",
+            msg="genres Field must name the literal rave tag rule",
+        )
+        self.assertRegex(
+            desc,
+            r"literal|appears|printed|word",
+            msg="genres Field must tie rave to literal text, not vibe",
+        )
+
+    def test_prompt_teaches_literal_rave_genre_tag(self):
+        # Owner rule 2026-12-05 / LAF-186: if the word "rave" appears on the
+        # flyer or in caption text used for genres, include `rave` as a tag.
+        # Literal text only — do not invent from vibe/atmosphere alone.
+        from c_admin.extraction import build_messages
+        text = build_messages(["http://img/1.jpg"], "lineup tonight", "", "")[-1]["content"][0]["text"]
+        self.assertRegex(
+            text,
+            r"\brave\b",
+            msg="prompt must name the rave genre/tag",
+        )
+        self.assertRegex(
+            text,
+            r"(word\s+)?rave.*(flyer|caption)|(flyer|caption).*rave",
+            msg="prompt must tie rave to flyer/caption text",
+        )
+        self.assertRegex(
+            text,
+            r"literal|appears|printed|do not invent|not.*vibe",
+            msg="prompt must require literal rave text, not vibe invent",
+        )
+
+    def test_payload_injects_rave_when_caption_has_literal_word(self):
+        # Deterministic caption safety net: whole-word "rave" in caption
+        # forces the tag even if the model omitted it.
+        ev = mk_event(genres="techno, house")
+        p = to_api_payload(
+            ev, shortcode="abc", slide_index=0, ordinal=0,
+            post_link="L", image_url="I",
+            caption="Tonight: warehouse RAVE with local DJs",
+        )
+        tags = [t.strip().lower() for t in p["genres"].split(",")]
+        self.assertIn("rave", tags)
+        self.assertLessEqual(len(tags), 3)
+
+    def test_payload_does_not_invent_rave_without_literal_word(self):
+        # No whole-word "rave" in caption → do not invent the tag from vibe
+        # words or substrings ("brave", "travel").
+        ev = mk_event(genres="techno")
+        p = to_api_payload(
+            ev, shortcode="abc", slide_index=0, ordinal=0,
+            post_link="L", image_url="I",
+            caption="Brave night — travel deep into the warehouse vibe",
+        )
+        self.assertEqual(p["genres"], "techno")
+        self.assertNotIn("rave", (p["genres"] or "").lower().split(","))
 
     def test_offerings_field_description_is_literal_printed_tags(self):
         desc = ExtractedEvent.model_fields["offerings"].description or ""
