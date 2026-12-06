@@ -306,7 +306,7 @@ export default function RadarOverlay({
       {layout.ringSizesPx.map((size, i) => (
         <div
           key={`ring_${i}`}
-          className="ring"
+          className="radar-ring"
           style={{ ['--ring-size' as string]: `${size}px` }}
         />
       ))}

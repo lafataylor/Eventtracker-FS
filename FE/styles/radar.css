@@ -30,7 +30,12 @@
   z-index: 2;
 }
 
-.radar-view .ring {
+/*
+ * Class must NOT be bare `ring` — Tailwind JIT emits .ring as a blue
+ * box-shadow utility (--tw-ring-color #3b82f680). That overpainted the
+ * orange border and made Radar rings look blue (2026-12-06).
+ */
+.radar-view .radar-ring {
   position: absolute;
   left: 50%;
   top: 50%;
@@ -41,6 +46,7 @@
   border-radius: 50%;
   opacity: 0.72;
   box-sizing: border-box;
+  box-shadow: none;
 }
 
 .radar-view .beam {
@@ -75,8 +81,22 @@
 .radar-view.settled .beam {
   opacity: 0.2;
 }
-.radar-view.settled .ring {
+.radar-view.settled .radar-ring {
   opacity: 0.32;
+}
+
+/*
+ * Hide the Google Maps layer until Radar styles have stuck (see
+ * RadarMapStyleGate). The .radar-view charcoal shell shows underneath so
+ * first paint is never the default light roadmap.
+ */
+.radar-view:not(.radar-styles-ready) [data-testid='map'] {
+  opacity: 0;
+}
+
+.radar-view.radar-styles-ready [data-testid='map'] {
+  opacity: 1;
+  transition: opacity 0.15s ease-out;
 }
 
 /*

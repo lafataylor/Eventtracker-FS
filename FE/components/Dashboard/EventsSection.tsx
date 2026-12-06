@@ -12,7 +12,6 @@ import {
   Map,
   AdvancedMarker,
   useMap,
-  ColorScheme,
   RenderingType,
 } from '@vis.gl/react-google-maps';
 import { geocodeLocation } from '../../utils/geocode';
@@ -47,7 +46,13 @@ import {
 } from '../../utils/progressiveVenueGeocode';
 import RadarOverlay from './RadarOverlay';
 import type { RadarLayout } from '../../utils/radarSweep';
-import { RADAR_MAP_STYLES } from '../../utils/radarMapStyles';
+import {
+  applyRadarMapStyles,
+  nudgeRadarMapTiles,
+  RADAR_MAP_BACKGROUND,
+  RADAR_MAP_STYLES,
+  shouldRevealRadarMap,
+} from '../../utils/radarMapStyles';
 import {
   radarMapSeedCenter,
   resolveRadarOrigin,
@@ -268,6 +273,61 @@ const RadarOriginRecenter = ({
   return null;
 };
 
+/**
+ * Lock Radar JSON styles onto the live map as soon as it exists, nudge a
+ * tile refresh (so we do not wait for a drag), and tell the shell when it
+ * is safe to fade the Google layer in over the charcoal .radar-view bg.
+ *
+ * ColorScheme.DARK was removed here: with a mapId, Google's dark scheme and
+ * client JSON styles fight, and first paint stayed the default light roadmap
+ * until a gesture (2026-12-06). RASTER + RADAR_MAP_STYLES is the muted look.
+ */
+const RadarMapStyleGate = ({
+  containerRef,
+}: {
+  containerRef: React.RefObject<HTMLDivElement | null>;
+}) => {
+  const map = useMap();
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!map || !el) return;
+
+    let stylesApplied = applyRadarMapStyles(map);
+    nudgeRadarMapTiles(map);
+    let mapIdle = false;
+    let revealed = false;
+
+    const revealIfReady = () => {
+      if (revealed || !shouldRevealRadarMap(stylesApplied, mapIdle)) return;
+      revealed = true;
+      el.classList.add('radar-styles-ready');
+    };
+
+    const idleListener = map.addListener('idle', () => {
+      stylesApplied = applyRadarMapStyles(map) || stylesApplied;
+      mapIdle = true;
+      revealIfReady();
+    });
+
+    // Safety: if idle is slow, still reveal after a short wait so the map
+    // is not stuck invisible — styles were already pushed above.
+    const fallback = window.setTimeout(() => {
+      stylesApplied = applyRadarMapStyles(map) || stylesApplied;
+      mapIdle = true;
+      revealIfReady();
+    }, 400);
+
+    return () => {
+      window.clearTimeout(fallback);
+      google.maps.event.removeListener(idleListener);
+      el.classList.remove('radar-styles-ready');
+    };
+  }, [map, containerRef]);
+
+  return null;
+};
+
 // Location button component to center map on user's location
 const LocationButton = () => {
   const map = useMap();
@@ -407,7 +467,10 @@ const EventsSection = ({
     setRadarPinLayout(null);
     setIsGeocoding(false);
     setGeocodingProgress({ processed: 0, total: 0 });
-    radarMapContainerRef.current?.classList.remove('settled');
+    radarMapContainerRef.current?.classList.remove(
+      'settled',
+      'radar-styles-ready'
+    );
   }, [locationName]);
 
   // Radar: in-metro geolocation pans after mount; seed stays city downtown.
@@ -481,7 +544,10 @@ const EventsSection = ({
   // entry gets a strong sweep (class survives Map remounts).
   useEffect(() => {
     if (!isRadar) {
-      radarMapContainerRef.current?.classList.remove('settled');
+      radarMapContainerRef.current?.classList.remove(
+        'settled',
+        'radar-styles-ready'
+      );
     }
   }, [isRadar]);
 
@@ -806,7 +872,12 @@ const EventsSection = ({
                     streetViewControl={false}
                     mapTypeControl={false}
                     fullscreenControl={true}
-                    colorScheme={isRadar ? ColorScheme.DARK : ColorScheme.LIGHT}
+                    backgroundColor={
+                      isRadar ? RADAR_MAP_BACKGROUND : undefined
+                    }
+                    // RASTER + JSON styles = muted charcoal. ColorScheme.DARK
+                    // was dropped: with mapId it fought styles and first-painted
+                    // the default light roadmap until a gesture (2026-12-06).
                     renderingType={isRadar ? RenderingType.RASTER : undefined}
                     styles={isRadar ? RADAR_MAP_STYLES : undefined}
                   >
@@ -823,6 +894,9 @@ const EventsSection = ({
                     <RadarOriginRecenter
                       userLocation={isRadar ? activeUserGeo : null}
                     />
+                    {isRadar ? (
+                      <RadarMapStyleGate containerRef={radarMapContainerRef} />
+                    ) : null}
                     <LocationButton />
                     {isRadar ? (
                       <RadarOverlay
