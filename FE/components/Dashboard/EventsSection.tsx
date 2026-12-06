@@ -52,6 +52,11 @@ import {
   radarMapSeedCenter,
   resolveRadarOrigin,
 } from '../../utils/radarOrigin';
+import {
+  FlyerViewKind,
+  isFlyerImagePriority,
+} from '../../utils/flyerThumb';
+import FlyerThumb from './FlyerThumb';
 
 interface EventsSectionProps {
   title: string;
@@ -205,25 +210,28 @@ const EventMapMarkers = ({
                     height: pinHeightPx ? `${pinHeightPx}px` : '50px',
                   }}
                 >
-                  <img
-                    src={event.orig_thumb ? event.orig_thumb : ''}
+                  <FlyerThumb
+                    src={event.orig_thumb}
                     alt=""
+                    className="w-full h-full object-cover"
+                    priority={index < 8}
                   />
                 </div>
               </div>
             ) : (
               <div
                 className={
-                  'w-12 h-12 rounded-full overflow-hidden bg-midnight ' +
+                  'relative w-12 h-12 rounded-full overflow-hidden bg-midnight ' +
                   (outside
                     ? 'border-2 border-mist-white/40 opacity-55'
                     : 'border-2 border-beaming-orange')
                 }
               >
-                <img
-                  src={event.orig_thumb ? event.orig_thumb : ''}
+                <FlyerThumb
+                  src={event.orig_thumb}
                   alt="Event Thumbnail"
                   className="w-full h-full object-cover"
+                  priority={index < 8}
                 />
               </div>
             )}
@@ -339,6 +347,13 @@ const EventsSection = ({
   const isMasonry = mode === 'masonry';
   const isRadar = mode === 'radar';
   const isImageTile = isBoard || isMasonry;
+  const flyerViewKind: FlyerViewKind = isList
+    ? 'list'
+    : isBoard
+    ? 'board'
+    : isMasonry
+    ? 'masonry'
+    : 'cards';
   const [isExpanded, setIsExpanded] = useState(defaultIsExpanded ?? false);
   const [userEmail, setUserEmail] = useState('');
   const [userFirstName, setUserFirstName] = useState('');
@@ -932,6 +947,7 @@ const EventsSection = ({
                   isInBoardView={isBoard}
                   isInMasonryView={isMasonry}
                   sectionDayStartMs={sectionDayStartMs}
+                  imagePriority={isFlyerImagePriority(index, flyerViewKind)}
                 />
                   );
                   })}

@@ -48,6 +48,12 @@ import {
 } from '../../utils/siteTime';
 import Head from 'next/head';
 import { GetServerSideProps, NextPage } from 'next';
+import { resetSearch } from '../../store/actions/search';
+import {
+  emptyCityEventsState,
+  shouldApplyCityFetch,
+  shouldResetCityEvents,
+} from '../../utils/cityEventsReset';
 
 interface LocationPageProps {
   locationName: string;
@@ -78,6 +84,9 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
   const [yearEvents, setYearEvents] = useState<Event[] | null>(null);
   const [lastYearEvents, setLastYearEvents] = useState<Event[] | null>(null);
   const [lastClickedSection, setLastClickedSection] = useState<string>('');
+  // Tracks which city the buckets above belong to. When locationName flips,
+  // reset during render so the previous city's flyers never paint (LAF-185).
+  const [eventsForLocation, setEventsForLocation] = useState(locationName);
 
   const [filteredEvents, setFilteredEvents] = useState<Event[] | null>(null);
   const [userFirstName, setUserFirstName] = useState<string | null>(null);
@@ -122,6 +131,26 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
   useEffect(() => {
     setLocations(initialLocations);
   }, [initialLocations]);
+
+  // Sync reset: one frame of old-city thumbs is enough to feel "stuck".
+  if (shouldResetCityEvents(eventsForLocation, locationName)) {
+    setEventsForLocation(locationName);
+    const empty = emptyCityEventsState();
+    setTodayEvents(empty.todayEvents);
+    setTomorrowEvents(empty.tomorrowEvents);
+    setWeekendEvents(empty.weekendEvents);
+    setWeekEvents(empty.weekEvents);
+    setYearEvents(empty.yearEvents);
+    setLastYearEvents(empty.lastYearEvents);
+    setFilteredEvents(empty.filteredEvents);
+    setIsFetchingEvents(empty.isFetchingEvents);
+    setIsTodayLoading(empty.isTodayLoading);
+    setIsTomorrowLoading(empty.isTomorrowLoading);
+    setIsWeekendLoading(empty.isWeekendLoading);
+    setIsWeekLoading(empty.isWeekLoading);
+    setIsYearLoading(empty.isYearLoading);
+    setIsLastYearLoading(empty.isLastYearLoading);
+  }
 
   // Always refetch on mount / when SSR props change. Stale cached props can
   // omit newly registered cities (e.g. tokyo) even though /event/locations/
@@ -245,9 +274,16 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
   };
 
   useEffect(() => {
+    let cancelled = false;
+    const fetchLocation = locationName as string;
     const userEmail = localStorage.getItem('userEmail');
-
     const currentTimeHour = getSiteCalendarParts().hour;
+
+    // Drop search results from the previous city so they cannot sit on top.
+    resetSearch()(dispatch);
+
+    const applyIfCurrent = () =>
+      shouldApplyCityFetch(cancelled, fetchLocation, locationName as string);
 
     const fetchEvents = async () => {
       if (!locationName) return;
@@ -288,7 +324,7 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
       lastYearEnd.setDate(today.getDate() - 1);
 
       try {
-        const location = locationName as string;
+        const location = fetchLocation;
         try {
           const todayData =
             currentTimeHour >= 5
@@ -297,11 +333,12 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
                   start: formatDate(yesterdaysDate),
                   end: formatDate(today),
                 });
+          if (!applyIfCurrent()) return;
           setTodayEvents(filterEventsByLocation(todayData.data.data, location));
           setIsTodayLoading(false);
         } catch (error) {
           console.error('Fetching today events failed:', error);
-          setIsTodayLoading(false);
+          if (applyIfCurrent()) setIsTodayLoading(false);
         }
 
         try {
@@ -311,13 +348,14 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
           const tomorrowData = await EventService.getEventByDate({
             date: formatDate(tomorrow),
           });
+          if (!applyIfCurrent()) return;
           setTomorrowEvents(
             filterEventsByLocation(tomorrowData.data.data, location)
           );
           setIsTomorrowLoading(false);
         } catch (error) {
           console.error('Fetching tomorrow events failed:', error);
-          setIsTomorrowLoading(false);
+          if (applyIfCurrent()) setIsTomorrowLoading(false);
         }
 
         try {
@@ -325,13 +363,14 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
             start: formatDate(weekendStart),
             end: formatDate(weekendEnd),
           });
+          if (!applyIfCurrent()) return;
           setWeekendEvents(
             filterEventsByLocation(weekendData.data.data, location)
           );
           setIsWeekendLoading(false);
         } catch (error) {
           console.error('Fetching weekend events failed:', error);
-          setIsWeekendLoading(false);
+          if (applyIfCurrent()) setIsWeekendLoading(false);
         }
 
         try {
@@ -339,11 +378,12 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
             start: formatDate(weekStart),
             end: formatDate(weekEnd),
           });
+          if (!applyIfCurrent()) return;
           setWeekEvents(filterEventsByLocation(weekData.data.data, location));
           setIsWeekLoading(false);
         } catch (error) {
           console.error('Fetching week events failed:', error);
-          setIsWeekLoading(false);
+          if (applyIfCurrent()) setIsWeekLoading(false);
         }
 
         try {
@@ -351,11 +391,12 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
             start: formatDate(new Date()),
             end: formatDate(yearEnd),
           });
+          if (!applyIfCurrent()) return;
           setYearEvents(filterEventsByLocation(yearData.data.data, location));
           setIsYearLoading(false);
         } catch (error) {
           console.error('Fetching year events failed:', error);
-          setIsYearLoading(false);
+          if (applyIfCurrent()) setIsYearLoading(false);
         }
 
         try {
@@ -363,18 +404,20 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
             start: formatDate(lastYearStart),
             end: formatDate(lastYearEnd),
           });
+          if (!applyIfCurrent()) return;
           setLastYearEvents(
             filterEventsByLocation(lastYearData.data.data, location)
           );
           setIsLastYearLoading(false);
         } catch (error) {
           console.error('Fetching last year events failed:', error);
-          setIsLastYearLoading(false);
+          if (applyIfCurrent()) setIsLastYearLoading(false);
         }
 
-        setIsFetchingEvents(false);
+        if (applyIfCurrent()) setIsFetchingEvents(false);
       } catch (error) {
         console.error('Fetching events failed:', error);
+        if (!applyIfCurrent()) return;
         setIsFetchingEvents(false);
         setIsTodayLoading(false);
         setIsTomorrowLoading(false);
@@ -390,6 +433,9 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
     });
 
     fetchEvents();
+    return () => {
+      cancelled = true;
+    };
   }, [locationName]);
 
   const sortListByProperty = (
