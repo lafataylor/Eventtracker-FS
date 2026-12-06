@@ -181,6 +181,38 @@ class BuildPayloadTests(SimpleTestCase):
         self.assertEqual(payloads[0]["shortcode"], "abc")
         self.assertEqual(payloads[0]["forLocation"], "Mexico City")
 
+    def test_roundup_shift_bug_wires_thumb_from_claimed_index(self):
+        # LAF-187 / DgWEe8mI4Ez: model skipped Geller (slide 13) and assigned
+        # Santa Cruise→13 and Drum Circle→14 (true flyers are 14 and 15).
+        # build_payloads must stay index-faithful (LAF-119); the extraction
+        # message labels + prompt stop the wrong claim. This locks the cascade
+        # shape so a future "helpful" zip-by-order remap cannot land.
+        urls = [f"DgWEe8mI4Ez__{i}.jpg" for i in range(16)]
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Santa Cruise", source_slide_index=13,
+                     venue="Santa Monica City Hall"),
+            mk_event(event_name="Drum Circle Gathering", source_slide_index=14)])
+        payloads = build_payloads(
+            extraction, shortcode="DgWEe8mI4Ez", post_link="L", slide_urls=urls)
+        self.assertEqual(
+            [(p["name"], p["sourceSlideIndex"], p["orig_thumb"]) for p in payloads],
+            [("Santa Cruise", 13, "DgWEe8mI4Ez__13.jpg"),
+             ("Drum Circle Gathering", 14, "DgWEe8mI4Ez__14.jpg")])
+        # Correct claims (after labeled extraction) bind the true flyers.
+        fixed = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="public sounds", source_slide_index=13),
+            mk_event(event_name="Santa Cruise", source_slide_index=14,
+                     venue="Santa Monica City Hall"),
+            mk_event(event_name="Drum Circle Gathering", source_slide_index=15)])
+        fixed_payloads = build_payloads(
+            fixed, shortcode="DgWEe8mI4Ez", post_link="L", slide_urls=urls)
+        self.assertEqual(
+            [(p["name"], p["sourceSlideIndex"], p["orig_thumb"])
+             for p in fixed_payloads],
+            [("public sounds", 13, "DgWEe8mI4Ez__13.jpg"),
+             ("Santa Cruise", 14, "DgWEe8mI4Ez__14.jpg"),
+             ("Drum Circle Gathering", 15, "DgWEe8mI4Ez__15.jpg")])
+
     def test_out_of_range_slide_is_dropped(self):
         # 2026-12-01 LAF-119: falling back to slide_urls[0] put the wrong
         # flyer on the event. Out-of-range indices are rejected instead.

@@ -133,8 +133,11 @@ class ExtractedEvent(BaseModel):
     link_in_bio: bool
     rsvp_required: bool
     source_slide_index: Optional[int] = Field(
-        description="0-based index of the carousel slide this event came from, "
-                    "or null for a single-image post.")
+        description="0-based index from the explicit 'Slide k of N "
+                    "(source_slide_index=k)' label preceding the carousel "
+                    "image whose flyer matches this event. Null only for a "
+                    "true single-image post. Never renumber after skipping "
+                    "a slide.")
     recurrence: Optional[str] = Field(
         description="For a repeating series, how often it repeats: 'weekly', "
                     "'biweekly', or 'monthly'. 'daily' only for explicit "
@@ -441,9 +444,26 @@ is_event=false. An atmospheric club photo plus a backward-looking caption is \
 not a listing, even when the venue and age restriction are obvious. Do not \
 invent a start_date for these.
 
-2) For each event set source_slide_index to the 0-based slide it came from \
-(null for a single-image post). If a roundup lists events in the caption rather than \
-per-slide, use the slide that best depicts each, else null.
+2) source_slide_index (critical for carousels — 2026-12-05 / LAF-187, \
+la_freebies DgWEe8mI4Ez Santa Cruise 13→14 and Holiday Nights↔Concert 8↔9):
+   Each image below is preceded by an explicit label \
+"Slide k of N (source_slide_index=k)". Copy that labeled k into \
+source_slide_index for the slide whose FLYER text matches the event \
+(null only for a true single-image post).
+   Caption @handles and caption lines must map to the labeled slide that \
+depicts that act/event (e.g. caption "@gellermusic public sounds" → the \
+slide whose flyer says public sounds / Geller — not the next flyer).
+   Flyer-only events not named in the caption still use the labeled index \
+of THEIR flyer (e.g. a "Santa Cruise" flyer on Slide 14 → \
+source_slide_index=14 even when the caption never mentions Santa Cruise).
+   NEVER renumber by counting only the events you extract. Skipping a \
+slide (or omitting an event for it) must NOT shift later indices — \
+Slide 14 stays 14.
+   Do not swap adjacent slides. Read the title printed on the labeled \
+image; the source_slide_index is that label's number, not "the next \
+extracted event's place in order".
+   If a roundup lists events in the caption with no matching flyer slide, \
+pick the slide that best depicts each, else null.
 
 Date rules (apply strictly):
 - {date_context}
@@ -683,8 +703,20 @@ def apply_relative_date_anchor(extraction, post_date=None, caption=""):
     return extraction.model_copy(update={"events": new_events})
 
 
+def slide_index_marker(index, total):
+    """Explicit 0-based label placed immediately before each carousel image.
+
+    2026-12-05 LAF-187: unlabeled image blobs let the model lose count on dense
+    roundups (Santa Cruise claimed slide 13 while its flyer was 14; adjacent
+    Holiday Nights / Concert for U swapped 8↔9). The marker text is what the
+    model must copy into source_slide_index — same index build_payloads uses
+    into slide_urls before real_slide_indexes remap.
+    """
+    return f"Slide {index} of {total} (source_slide_index={index}):"
+
+
 def build_messages(image_urls, caption, biography, external_url, post_date=None):
-    """One vision message containing the prompt and every slide image."""
+    """One vision message containing the prompt and every labeled slide image."""
     schema = get_live_extraction_schema()
     content = [{
         "type": "text",
@@ -701,7 +733,11 @@ def build_messages(image_urls, caption, biography, external_url, post_date=None)
             biography=biography or "",
             external_url=external_url or ""),
     }]
-    for url in image_urls:
+    # Label every slide before its image so caption↔flyer mapping uses a
+    # stable index instead of silently counting blobs (LAF-187).
+    n = len(image_urls or [])
+    for i, url in enumerate(image_urls or []):
+        content.append({"type": "text", "text": slide_index_marker(i, n)})
         content.append({"type": "image_url", "image_url": {"url": url}})
     return [{"role": "user", "content": content}]
 
