@@ -30,6 +30,7 @@ import {
   formatEventDateSpan,
 } from '../../utils/eventDateSpan';
 import { listDateStack } from '../../utils/listDateStack';
+import { formatMobileListStartTime } from '../../utils/listStartTime';
 import { favoriteEvent } from '../../store/actions/event';
 import { useRouter } from 'next/router';
 import { isMexicoCity } from '../../utils/utils';
@@ -380,6 +381,8 @@ function EventCard({
       late: event.late,
     })
   );
+  // Mobile list date column only (LAF-189): "10:00p", never end time.
+  const mobileListStartTime = formatMobileListStartTime(event.start_time);
 
   const listCityLine = (() => {
     const city = venue.city && venue.city.trim() !== '' ? venue.city.trim() : '';
@@ -917,6 +920,13 @@ function EventCard({
               }
             >
               {listDateParts.month}
+            </p>
+          ) : null}
+          {/* Start only under the date stack; compact "10:00p". Owner
+              2026-12-05 / LAF-189 — no end time on mobile list chrome. */}
+          {mobileListStartTime ? (
+            <p className="text-[10px] leading-none text-mist-white/50 mt-[3px] whitespace-nowrap">
+              {mobileListStartTime}
             </p>
           ) : null}
           {!hideFavorite ? (
