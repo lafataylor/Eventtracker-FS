@@ -47,6 +47,7 @@ import {
 } from '../../utils/imageTileMetaLine';
 import { listSubtitle as resolveListSubtitle } from '../../utils/listSubtitle';
 import { safeVenue } from '../../utils/eventVenue';
+import FlyerThumb from './FlyerThumb';
 
 interface EventCardsProp {
   event: Event;
@@ -70,6 +71,8 @@ interface EventCardsProp {
   sectionDayStartMs?: number;
   /** Admin list reuse: same public list row, no heart. Public site unchanged. */
   hideFavorite?: boolean;
+  /** First-viewport flyer: eager + high fetchPriority (LAF-185). */
+  imagePriority?: boolean;
 }
 
 function OutsideRegionLabel({ language }: { language?: string }) {
@@ -169,6 +172,7 @@ function EventCard({
   isInMasonryView,
   sectionDayStartMs,
   hideFavorite = false,
+  imagePriority = false,
 }: EventCardsProp) {
   const outsideCueClass = outsideRegion ? 'opacity-80 ' : '';
   const isImageTileView = isInBoardView || isInMasonryView;
@@ -575,10 +579,11 @@ function EventCard({
         }
       >
         <div className={imageTileFrameClass(!!isInMasonryView)}>
-          <img
-            src={event.orig_thumb ? event.orig_thumb : ''}
+          <FlyerThumb
+            src={event.orig_thumb}
             alt=""
             className={imageTileImgClass(!!isInMasonryView)}
+            priority={imagePriority}
           />
           {isInMasonryView && (
             <div
@@ -685,10 +690,11 @@ function EventCard({
             heart click does not open the event. Owner 2026-11-14 / 15:
             list view, the whole row opens the event, not just the flyer. */}
         <div className={`${desktopListThumbFrameClass()} pointer-events-none`}>
-          <img
-            src={event.orig_thumb ? event.orig_thumb : ''}
+          <FlyerThumb
+            src={event.orig_thumb}
             alt="Event Thumbnail"
             className="absolute top-0 left-0 w-full h-full object-cover"
+            priority={imagePriority}
           />
         </div>
         <div className="min-w-0 pointer-events-none">
@@ -800,10 +806,11 @@ function EventCard({
         {/* Mobile list only: portrait 3:4. Desktop list stays 130×86.
             Owner 2026-11-16 / LAF-17. */}
         <div className={`${mobileListThumbFrameClass()} pointer-events-none`}>
-          <img
-            src={event.orig_thumb ? event.orig_thumb : ''}
+          <FlyerThumb
+            src={event.orig_thumb}
             alt=""
             className="absolute inset-0 w-full h-full object-cover"
+            priority={imagePriority}
           />
         </div>
         <div className="min-w-0 flex-1 flex flex-col justify-center gap-0.5 pointer-events-none">
@@ -980,10 +987,11 @@ function EventCard({
       <div className={`flex  ${isInListView ? 'flex-row w-full ' : 'flex-col'}`}>
         <div className={`flex  ${isInListView ? 'flex-row justify-start gap-3 w-full ' : 'flex-col gap-1'}`}>
           <div className={flyerCardImageFrameClass(!!isInListView)}>
-            <img
-              className={`absolute top-0 left-0 object-cover rounded-xl object-cover bg-midnight ${isInListView ? ' min-w-[100px] h-[100px] '  : ' w-full h-full  '}`}
-              src={event.orig_thumb ? event.orig_thumb : ''}
+            <FlyerThumb
+              className={`absolute top-0 left-0 object-cover rounded-xl bg-midnight ${isInListView ? ' min-w-[100px] h-[100px] '  : ' w-full h-full  '}`}
+              src={event.orig_thumb}
               alt="Event Thumbnail"
+              priority={imagePriority}
             />
           </div>
           <div className={`flex justify-between items-start ${isInListView ? 'flex-1' : ''}`}>
