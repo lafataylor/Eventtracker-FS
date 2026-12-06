@@ -17,6 +17,7 @@ parse -> map -> payload flow can be tested offline with a mock, spending
 nothing. Real API calls happen only when a caller passes a live client.
 """
 
+import re
 import time
 from typing import List, Literal, Optional, Tuple
 
@@ -88,18 +89,23 @@ class ExtractedEvent(BaseModel):
         # known-lineup training knowledge of a real style. Keep #123 ban on
         # filler (house-leaning/underground/garage/lofi invent) and
         # venue/promoter/vibe-photo guesses.
+        # LAF-186 (2026-12-05): literal word "rave" on flyer/caption → include
+        # `rave` as a genre/tag; do not invent from vibe alone.
         description="Comma-separated style tags (at most 3). Emit when "
                     "(a) flyer/caption names a style/genre or states one for "
                     "the act/event, or (b) the lineup is reasonably known "
                     "and training knowledge supplies a concrete music style "
                     "for those acts (e.g. 'Afro House, amapiano' or 'jazz' "
-                    "or 'natural wine, cold plunge'). Prefer a concrete "
-                    "genre over null for music nights with known acts. "
-                    "Prefer null when only a vibe photo and unknown/"
-                    "ambiguous acts. Never invent house-leaning / "
-                    "underground / garage / lofi as filler; never guess "
-                    "from venue, promoter, or vibe alone. Never artist/"
-                    "person names, event-title restates, tickets/free "
+                    "or 'natural wine, cold plunge'). If the literal word "
+                    "rave appears anywhere on the flyer or in caption text "
+                    "used for genres, include rave as a genre/tag — literal "
+                    "text only; do not invent rave from vibe/atmosphere "
+                    "alone. Prefer a concrete genre over null for music "
+                    "nights with known acts. Prefer null when only a vibe "
+                    "photo and unknown/ambiguous acts. Never invent "
+                    "house-leaning / underground / garage / lofi as filler; "
+                    "never guess from venue, promoter, or vibe alone. Never "
+                    "artist/person names, event-title restates, tickets/free "
                     "entry, or generic nightlife/dj/party. Null if none.")
     start_date: Optional[str] = Field(description="MM-DD-YYYY, or null if not found.")
     end_date: Optional[str] = Field(description="MM-DD-YYYY, or null.")
@@ -508,6 +514,10 @@ style for those acts from training knowledge (e.g. Amtrac → house / melodic \
 house; a known jazz headliner → jazz). Prefer a concrete genre over leaving \
 genres null for music nights with known acts. Artist names still go in \
 artists/openers/hosts — never in genres.
+- LITERAL "rave" (LAF-186, 2026-12-05): if the word rave appears anywhere on \
+the flyer or in caption text used for genres, include `rave` as a genre/tag. \
+Literal text only — do not invent rave from vibe, atmosphere, warehouse \
+photos, or "party energy" alone.
 - Prefer null when the post is only a vibe photo and the acts are unknown or \
 ambiguous (local names you cannot confidently style). Do NOT invent \
 house-leaning / underground / garage / lofi as filler for unknowns.
@@ -1145,6 +1155,32 @@ def normalize_genres(genres):
     return _clip_tag_string(_join(tags))
 
 
+# LAF-186 (2026-12-05): whole-word "rave" in caption text → force genre tag.
+# Flyer text is vision-only (prompt rule); caption is available here as a
+# deterministic safety net. Word boundary only — not "brave" / "travel".
+_RAVE_WORD_RE = re.compile(r"\brave\b", re.IGNORECASE)
+
+
+def caption_has_literal_rave(text):
+    """True when caption contains the whole word rave (case-insensitive)."""
+    if not text:
+        return False
+    return bool(_RAVE_WORD_RE.search(str(text)))
+
+
+def ensure_literal_rave_genre(genres, caption=None):
+    """Prepend `rave` when caption has the literal word and genres omit it.
+
+    Keeps the ≤3 extrapolated cap: rave wins a slot (prepend, then truncate).
+    """
+    tags = _split_comma_tags(genres)
+    if not caption_has_literal_rave(caption):
+        return _clip_tag_string(_join(tags[:MAX_EXTRAPOLATED_TAGS]))
+    if any(t.lower() == "rave" for t in tags):
+        return _clip_tag_string(_join(tags[:MAX_EXTRAPOLATED_TAGS]))
+    return _clip_tag_string(_join((["rave"] + tags)[:MAX_EXTRAPOLATED_TAGS]))
+
+
 # LAF-108 (2026-11-30): "ticket"/"tickets" are commerce language, not an
 # offering. Exact whole-tag match only — "tix" skipped (not common in data).
 # FE chip builders filter the same labels so old rows clean up on display.
@@ -1203,7 +1239,8 @@ def to_api_payload(event: ExtractedEvent, *, shortcode, slide_index, ordinal,
                                    serialize_artist_instagram)
 
     slide = slide_index if slide_index is not None else event.source_slide_index
-    genres = normalize_genres(event.genres)
+    # LAF-186: caption whole-word "rave" forces the tag after normalize.
+    genres = ensure_literal_rave_genre(normalize_genres(event.genres), caption)
     artist_ig = serialize_artist_instagram(build_artist_instagram_entries(
         event.artists,
         getattr(event, 'artist_handles', None) or [],
