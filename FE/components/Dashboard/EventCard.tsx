@@ -652,7 +652,7 @@ function EventCard({
         </p>
         {imageTileMeta ? (
           <p
-            className="px-2 text-[10px] md:text-[11px] font-normal uppercase tracking-wide leading-tight text-mist-white/90 overflow-hidden truncate"
+            className="px-2 text-[10px] md:text-[11px] font-bold uppercase tracking-wide leading-tight text-mist-white/90 overflow-hidden truncate"
           >
             {imageTileMeta}
           </p>
