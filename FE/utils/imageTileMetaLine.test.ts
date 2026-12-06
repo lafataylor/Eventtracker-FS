@@ -56,19 +56,27 @@ test('EventCard image tiles render title then meta line helper', () => {
   );
 });
 
+function imageTileVenueClassName(src: string): string {
+  const match = src.match(
+    /\{imageTileMeta \? \(\s*<p[\s\S]*?className="([^"]*)"/
+  );
+  assert.ok(match, 'image-tile venue <p> className present');
+  return match![1];
+}
+
 test('EventCard image-tile venue line is bold (grid + masonry)', () => {
   // Owner LAF-192: venue under flyer tiles should read bold; list view is
   // a separate branch and stays unchanged.
-  const imageTileBranch = eventCardSrc.match(
-    /\{isImageTileView && \([\s\S]*?\n    \)\}/
-  )?.[0];
-  assert.ok(imageTileBranch, 'image-tile branch present');
-  assert.match(
-    imageTileBranch!,
-    /\{imageTileMeta \? \(\s*<p\s+className="[^"]*\bfont-bold\b/
-  );
-  assert.doesNotMatch(
-    imageTileBranch!,
-    /\{imageTileMeta \? \(\s*<p\s+className="[^"]*\bfont-normal\b/
-  );
+  const cls = imageTileVenueClassName(eventCardSrc);
+  assert.match(cls, /\bfont-bold\b/);
+  assert.doesNotMatch(cls, /\bfont-normal\b/);
+});
+
+test('EventCard image-tile venue line is not indented vs title', () => {
+  // Owner LAF-194: venue had px-2 while the title above did not, so the
+  // name sat inset on masonry/grid. Keep flush with the title.
+  const cls = imageTileVenueClassName(eventCardSrc);
+  assert.doesNotMatch(cls, /\bpx-2\b/);
+  assert.doesNotMatch(cls, /\bpl-\d+\b/);
+  assert.doesNotMatch(cls, /\bml-\d+\b/);
 });
