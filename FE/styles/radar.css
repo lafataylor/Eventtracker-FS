@@ -99,6 +99,11 @@
 }
 
 .radar-view .pin img {
+  /* Absolute fill so FlyerThumb's in-flow/opacity dance cannot collapse the
+   * visible flyer inside AdvancedMarker content (LAF-190). Ping rings still
+   * need overflow:visible on .pin, so clip the bitmap here via inset+radius. */
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;

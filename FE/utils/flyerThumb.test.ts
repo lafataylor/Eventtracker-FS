@@ -1,12 +1,15 @@
 // Run: npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   FLYER_PRIORITY_COUNT,
   FLYER_THUMB_SKELETON_CLASS,
   flyerImgLoadingAttrs,
   flyerPriorityCount,
   isFlyerImagePriority,
+  isMapMarkerFlyerPriority,
 } from './flyerThumb.ts';
 
 test('priority counts cover list / board / masonry / cards', () => {
@@ -41,4 +44,36 @@ test('flyerImgLoadingAttrs sets eager/high only when priority', () => {
 test('skeleton class keeps a non-empty placeholder shell', () => {
   assert.match(FLYER_THUMB_SKELETON_CLASS, /absolute/);
   assert.match(FLYER_THUMB_SKELETON_CLASS, /animate-pulse/);
+});
+
+test('map / radar marker flyers are always priority (eager)', () => {
+  assert.equal(isMapMarkerFlyerPriority(), true);
+  assert.equal(isMapMarkerFlyerPriority(0), true);
+  assert.equal(isMapMarkerFlyerPriority(8), true);
+  assert.equal(isMapMarkerFlyerPriority(99), true);
+});
+
+test('EventMapMarkers pass isMapMarkerFlyerPriority into FlyerThumb', () => {
+  const src = readFileSync(
+    join(process.cwd(), 'components/Dashboard/EventsSection.tsx'),
+    'utf8'
+  );
+  assert.match(src, /isMapMarkerFlyerPriority/);
+  assert.match(src, /priority=\{isMapMarkerFlyerPriority\(index\)\}/);
+  assert.doesNotMatch(src, /priority=\{index < 8\}/);
+});
+
+test('FlyerThumb reveals cached complete images without waiting onLoad', () => {
+  const src = readFileSync(
+    join(process.cwd(), 'components/Dashboard/FlyerThumb.tsx'),
+    'utf8'
+  );
+  assert.match(src, /img\.complete/);
+  assert.match(src, /naturalWidth/);
+});
+
+test('radar pin imgs absolute-fill the portrait frame', () => {
+  const css = readFileSync(join(process.cwd(), 'styles/radar.css'), 'utf8');
+  assert.match(css, /\.radar-view \.pin img\s*\{[^}]*position:\s*absolute/s);
+  assert.match(css, /\.radar-view \.pin img\s*\{[^}]*inset:\s*0/s);
 });
