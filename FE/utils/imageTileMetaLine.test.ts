@@ -55,3 +55,20 @@ test('EventCard image tiles render title then meta line helper', () => {
     /isImageTileView && \([\s\S]*?\{imageTileMeta\}/
   );
 });
+
+test('EventCard image-tile venue line is bold (grid + masonry)', () => {
+  // Owner LAF-192: venue under flyer tiles should read bold; list view is
+  // a separate branch and stays unchanged.
+  const imageTileBranch = eventCardSrc.match(
+    /\{isImageTileView && \([\s\S]*?\n    \)\}/
+  )?.[0];
+  assert.ok(imageTileBranch, 'image-tile branch present');
+  assert.match(
+    imageTileBranch!,
+    /\{imageTileMeta \? \(\s*<p\s+className="[^"]*\bfont-bold\b/
+  );
+  assert.doesNotMatch(
+    imageTileBranch!,
+    /\{imageTileMeta \? \(\s*<p\s+className="[^"]*\bfont-normal\b/
+  );
+});
