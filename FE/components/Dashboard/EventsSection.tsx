@@ -55,6 +55,7 @@ import {
 import {
   FlyerViewKind,
   isFlyerImagePriority,
+  isMapMarkerFlyerPriority,
 } from '../../utils/flyerThumb';
 import FlyerThumb from './FlyerThumb';
 
@@ -204,7 +205,7 @@ const EventMapMarkers = ({
             {radarMode ? (
               <div className="radar-pin-anchor">
                 <div
-                  className={`pin${hit ? ' hit' : ''}${outside ? ' opacity-55' : ''}`}
+                  className={`relative pin${hit ? ' hit' : ''}${outside ? ' opacity-55' : ''}`}
                   style={{
                     width: pinWidthPx ? `${pinWidthPx}px` : '40px',
                     height: pinHeightPx ? `${pinHeightPx}px` : '50px',
@@ -214,7 +215,8 @@ const EventMapMarkers = ({
                     src={event.orig_thumb}
                     alt=""
                     className="w-full h-full object-cover"
-                    priority={index < 8}
+                    // AdvancedMarker overlays break native lazy-load; always eager.
+                    priority={isMapMarkerFlyerPriority(index)}
                   />
                 </div>
               </div>
@@ -231,7 +233,7 @@ const EventMapMarkers = ({
                   src={event.orig_thumb}
                   alt="Event Thumbnail"
                   className="w-full h-full object-cover"
-                  priority={index < 8}
+                  priority={isMapMarkerFlyerPriority(index)}
                 />
               </div>
             )}

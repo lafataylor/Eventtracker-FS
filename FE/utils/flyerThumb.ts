@@ -43,3 +43,16 @@ export function flyerImgLoadingAttrs(priority: boolean): {
 /** Soft placeholder while the real flyer bytes arrive / after a src swap. */
 export const FLYER_THUMB_SKELETON_CLASS =
   'absolute inset-0 bg-stone-gray/80 animate-pulse pointer-events-none';
+
+/**
+ * Map / Radar AdvancedMarker flyers must always load eagerly.
+ *
+ * Native `loading="lazy"` uses IntersectionObserver against the viewport;
+ * Google Maps marker content sits in transformed overlay panes that often
+ * never count as "visible", so lazy imgs never fire load. FlyerThumb then
+ * stays at opacity-0 and radar pins look like empty dark orange frames
+ * (2026-12-06 / LAF-190). List/grid lazy hints stay unchanged.
+ */
+export function isMapMarkerFlyerPriority(_index?: number): boolean {
+  return true;
+}
