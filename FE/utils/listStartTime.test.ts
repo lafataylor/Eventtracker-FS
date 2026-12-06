@@ -1,7 +1,8 @@
 // Run: npm test
 //
-// Mobile list start under the date stack: compact "10:00p" / "9:30a"
-// (single-letter meridian). End time stays off this chrome. LAF-189.
+// Mobile list start under the date stack: compact "10p" / "9:30a"
+// (single-letter meridian, omit :00). End time stays off this chrome.
+// LAF-189 / LAF-196.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -9,13 +10,17 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formatMobileListStartTime } from './listStartTime.ts';
 
-test('formats afternoon start with trailing p', () => {
-  assert.equal(formatMobileListStartTime('10:00 PM'), '10:00p');
-  assert.equal(formatMobileListStartTime('10:00 pm'), '10:00p');
+test('omits :00 minutes with trailing p', () => {
+  assert.equal(formatMobileListStartTime('10:00 PM'), '10p');
+  assert.equal(formatMobileListStartTime('10:00 pm'), '10p');
+  assert.equal(formatMobileListStartTime('9:00 PM'), '9p');
+  assert.equal(formatMobileListStartTime('8:00 AM'), '8a');
 });
 
-test('formats morning start with trailing a', () => {
+test('keeps non-zero minutes', () => {
   assert.equal(formatMobileListStartTime('9:30 AM'), '9:30a');
+  assert.equal(formatMobileListStartTime('7:30 PM'), '7:30p');
+  assert.equal(formatMobileListStartTime('10:45 PM'), '10:45p');
   assert.equal(formatMobileListStartTime('09:05 am'), '9:05a');
 });
 
@@ -28,7 +33,7 @@ test('blank / unparseable / ellipsis yield empty', () => {
 });
 
 test('never emits am/pm spelling', () => {
-  const samples = ['10:00 PM', '11:45 am', '1:00 PM', '12:00 AM'];
+  const samples = ['10:00 PM', '11:45 am', '1:00 PM', '12:00 AM', '7:30 PM'];
   for (const sample of samples) {
     const out = formatMobileListStartTime(sample);
     assert.doesNotMatch(out, /am|pm/i);
