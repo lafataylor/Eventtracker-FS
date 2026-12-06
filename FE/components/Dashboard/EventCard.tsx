@@ -650,9 +650,12 @@ function EventCard({
         >
           {eventTitle}
         </p>
+        {/* 2026-12-06 / LAF-194: no px-2 — title above has none, so
+            horizontal padding made the venue look indented. Keep
+            font-bold from #170 / LAF-192. */}
         {imageTileMeta ? (
           <p
-            className="px-2 text-[10px] md:text-[11px] font-bold uppercase tracking-wide leading-tight text-mist-white/90 overflow-hidden truncate"
+            className="text-[10px] md:text-[11px] font-bold uppercase tracking-wide leading-tight text-mist-white/90 overflow-hidden truncate"
           >
             {imageTileMeta}
           </p>
