@@ -9,12 +9,16 @@ import {
   adminDupesEventColClass,
   adminDupesEventRowClass,
   adminDupesEventWidthClass,
+  adminDupesFlaggedHelpText,
   adminDupesGroupActionsClass,
   adminDupesGroupCardClass,
   adminDupesGroupHeaderClass,
   adminDupesKeepAllLabel,
   adminDupesKeepButtonClass,
+  adminDupesPairsHelpText,
+  adminDupesViewTabClass,
 } from '../../../utils/adminDupesCompare';
+import { IoIosInformationCircle } from 'react-icons/io';
 import { useStore } from '../../../store/store';
 import LoadingDialog from '../../../components/overlay/LoadingDialog';
 import ActionDialog from '../../../components/overlay/ActionDialog';
@@ -89,6 +93,9 @@ const Index = () => {
   const { overlay } = auth;
 
   const [view, setView] = useState<ViewMode>('pairs');
+  // Keyboard / restore help stays available but off by default — the tall
+  // always-on paragraph ate the first screen of flyers (owner 2026-12-06).
+  const [showHelp, setShowHelp] = useState(false);
   const [groups, setGroups] = useState<Group[]>([]);
   const [totalGroups, setTotalGroups] = useState(0);
   const [pendingTotal, setPendingTotal] = useState(0);
@@ -461,27 +468,38 @@ const Index = () => {
           )}
         </nav>
 
-        <div className="flex gap-2 mt-4 px-3">
+        <div className="flex items-center gap-2 mt-4 px-3">
           {(['pairs', 'flagged'] as ViewMode[]).map((v) => (
             <button
               key={v}
               onClick={() => setView(v)}
-              className={`py-2 px-4 rounded-lg font-medium ${
-                view === v
-                  ? 'bg-beaming-orange text-black'
-                  : 'border border-stone-gray text-off-white'
-              }`}
+              className={adminDupesViewTabClass(view === v)}
             >
               {v === 'pairs' ? 'Duplicate pairs' : 'Previously flagged'}
             </button>
           ))}
+          <button
+            type="button"
+            className="p-1 text-beaming-orange hover:opacity-80"
+            aria-label={showHelp ? 'Hide review tips' : 'Show review tips'}
+            aria-expanded={showHelp}
+            aria-controls="duplicates-help"
+            onClick={() => setShowHelp((open) => !open)}
+          >
+            <IoIosInformationCircle className="w-5 h-5" />
+          </button>
         </div>
 
-        <p className="mt-4 px-3 text-stone-gray max-w-3xl">
-          {view === 'pairs'
-            ? 'The fuller flyer is pre-selected. Enter keeps it and hops to the next group. Left/right pick a different card. Space keeps an extra (two of three). [ keeps all. ] deletes all (it asks first).'
-            : 'Events currently hidden as duplicates by the automatic scraper. If any is a real event that should be live, restore it.'}
-        </p>
+        {showHelp && (
+          <p
+            id="duplicates-help"
+            className="mt-2 px-3 text-sm text-stone-gray max-w-3xl"
+          >
+            {view === 'pairs'
+              ? adminDupesPairsHelpText()
+              : adminDupesFlaggedHelpText()}
+          </p>
+        )}
 
         <div className="flex-1 w-full overflow-y-auto py-8">
           {isLoading ? (
@@ -585,7 +603,12 @@ const Index = () => {
                       Select
                     </label>
                     <div className="w-64">
-                      <EventCard event={event} disabled={false} isFavorite={false} />
+                      <EventCard
+                        event={event}
+                        disabled={false}
+                        isFavorite={false}
+                        hideFavorite={true}
+                      />
                     </div>
                     {/* Why it is hidden, and what survived in its place, so a
                         restore decision needs no search on the main page. */}
@@ -766,7 +789,12 @@ const Index = () => {
                               )}
                             </div>
                             <div className={adminDupesEventWidthClass()}>
-                              <EventCard event={ev} disabled={false} isFavorite={false} />
+                              <EventCard
+                                event={ev}
+                                disabled={false}
+                                isFavorite={false}
+                                hideFavorite={true}
+                              />
                             </div>
                             <button
                               className={adminDupesKeepButtonClass()}

@@ -79,3 +79,33 @@ export function adminDupesKeepAllLabel(): string {
 export function adminDupesDeleteAllLabel(): string {
   return 'Delete all  ]';
 }
+
+/**
+ * Pairs / Previously flagged switch. Owner 2026-12-06: the old py-2 tabs
+ * read too tall above the review list; keep single-line labels and a short
+ * control so the flyers start sooner.
+ */
+export function adminDupesViewTabClass(active: boolean): string {
+  const base =
+    'py-1 px-3 text-sm leading-tight rounded-lg font-medium whitespace-nowrap';
+  return active
+    ? `${base} bg-beaming-orange text-black`
+    : `${base} border border-stone-gray text-off-white`;
+}
+
+/** Pairs-mode keyboard review copy (shown behind the info icon). */
+export function adminDupesPairsHelpText(): string {
+  return (
+    'The fuller flyer is pre-selected. Enter keeps it and hops to the next group. ' +
+    'Left/right pick a different card. Space keeps an extra (two of three). ' +
+    '[ keeps all. ] deletes all (it asks first).'
+  );
+}
+
+/** Flagged-mode restore copy (shown behind the info icon). */
+export function adminDupesFlaggedHelpText(): string {
+  return (
+    'Events currently hidden as duplicates by the automatic scraper. ' +
+    'If any is a real event that should be live, restore it.'
+  );
+}

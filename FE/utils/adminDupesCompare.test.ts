@@ -9,11 +9,14 @@ import {
   adminDupesEventColClass,
   adminDupesEventRowClass,
   adminDupesEventWidthClass,
+  adminDupesFlaggedHelpText,
   adminDupesGroupActionsClass,
   adminDupesGroupCardClass,
   adminDupesGroupHeaderClass,
   adminDupesKeepAllLabel,
   adminDupesKeepButtonClass,
+  adminDupesPairsHelpText,
+  adminDupesViewTabClass,
 } from './adminDupesCompare.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -115,4 +118,39 @@ test('duplicates page wires overflow + same-line actions (no page x-pan)', () =>
   assert.match(duplicatesPageSrc, /adminDupesKeepAllLabel\(/);
   assert.match(duplicatesPageSrc, /adminDupesDeleteAllLabel\(/);
   assert.match(duplicatesPageSrc, /inline:\s*['"]nearest['"]/);
+});
+
+test('view tabs stay short and single-line', () => {
+  const active = adminDupesViewTabClass(true);
+  const idle = adminDupesViewTabClass(false);
+  assert.match(active, /\bpy-1\b/);
+  assert.match(active, /\btext-sm\b/);
+  assert.match(active, /\bwhitespace-nowrap\b/);
+  assert.match(active, /\bbg-beaming-orange\b/);
+  assert.doesNotMatch(active, /\bpy-2\b/);
+  assert.match(idle, /\bpy-1\b/);
+  assert.match(idle, /\bborder-stone-gray\b/);
+  assert.doesNotMatch(idle, /\bbg-beaming-orange\b/);
+});
+
+test('review help copy stays available behind the info control', () => {
+  assert.match(adminDupesPairsHelpText(), /fuller flyer is pre-selected/);
+  assert.match(adminDupesFlaggedHelpText(), /restore it/);
+  assert.match(duplicatesPageSrc, /adminDupesPairsHelpText\(/);
+  assert.match(duplicatesPageSrc, /adminDupesFlaggedHelpText\(/);
+  assert.match(duplicatesPageSrc, /IoIosInformationCircle/);
+  assert.match(duplicatesPageSrc, /showHelp/);
+  // Always-on paragraph would put the copy in JSX without the toggle.
+  assert.doesNotMatch(
+    duplicatesPageSrc,
+    /<p className="mt-4 px-3 text-stone-gray max-w-3xl">/
+  );
+});
+
+test('duplicates page hides favorite hearts on EventCards', () => {
+  // Grid EventCard used to ignore hideFavorite; page must pass it, and both
+  // EventCard call sites on this page should opt out of hearts.
+  const hides = duplicatesPageSrc.match(/hideFavorite=\{true\}/g) || [];
+  assert.equal(hides.length, 2);
+  assert.match(duplicatesPageSrc, /adminDupesViewTabClass\(/);
 });

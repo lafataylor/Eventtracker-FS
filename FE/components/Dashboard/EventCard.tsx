@@ -1116,6 +1116,9 @@ function EventCard({
               
             </span>
 
+            {/* Grid card heart missed hideFavorite (list/tile paths honored it).
+                Admin duplicates reuse this card — no hearts there (2026-12-06). */}
+            {!hideFavorite ? (
             <div
               className="relative z-10 mr-1 mt-[6px] flex h-7 w-7 flex-shrink-0 items-center justify-center pointer-events-auto cursor-pointer"
               role="button"
@@ -1151,6 +1154,7 @@ function EventCard({
                 />
               )}
             </div>
+            ) : null}
           </div>
         </div>
         {!hideGridDateForSpanningEvent && (
