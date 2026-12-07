@@ -4,9 +4,9 @@ export default function Document() {
   return (
     <Html lang="en">
       <Head>
-        {/* Manifest link is set in _app from the current city path so
-            Add to Home Screen keeps start_url on that city (LAF-184).
-            Scope stays site-wide via the dynamic /api/manifest. */}
+        {/* Manifest link is set in _app from the current path so Add to
+            Home Screen keeps start_url on that city or /admin/ (LAF-184 /
+            LAF-209). Scope stays site-wide via the dynamic /api/manifest. */}
         <meta name="theme-color" content="#0B0B0B" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />

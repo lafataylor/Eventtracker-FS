@@ -2,8 +2,8 @@ import type { NextApiRequest, NextApiResponse } from 'next';
 import { buildWebManifest } from '../../utils/locationSlug';
 
 // Dynamic web manifest so Add to Home Screen from /losangeles/ starts
-// there (scope stays "/"). Static start_url "/" always opened CDMX
-// (LAF-184, 2026-12-05).
+// there, and from /admin… starts at /admin/ (scope stays "/"). Static
+// start_url "/" always opened the public city home (LAF-184 / LAF-209).
 
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method && req.method !== 'GET' && req.method !== 'HEAD') {

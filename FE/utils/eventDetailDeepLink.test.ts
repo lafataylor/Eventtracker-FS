@@ -69,11 +69,12 @@ test('share page redirects into city ?event= deep link, does not nest Home', () 
   assert.doesNotMatch(shareSrc, /<Home\s*\/>/);
 });
 
-test('web manifest scopes the whole site; start_url is city-aware (LAF-183/184)', () => {
+test('web manifest scopes the whole site; start_url is city/admin-aware (LAF-183/184/209)', () => {
   // Dynamic /api/manifest keeps scope "/" (city hops stay in-app) while
-  // start_url follows the page via _app → pwaManifestHref (LAF-184).
+  // start_url follows the page via _app → pwaManifestHref (LAF-184/209).
   assert.match(manifestApiSrc, /buildWebManifest/);
   assert.match(manifestApiSrc, /scope/);
+  assert.match(manifestApiSrc, /LAF-209/);
   assert.match(appSrc, /pwaManifestHref/);
   assert.match(appSrc, /rel="manifest"/);
   assert.match(documentSrc, /apple-mobile-web-app-capable/);

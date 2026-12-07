@@ -6,8 +6,10 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  ADMIN_PWA_START_URL,
   WEB_MANIFEST_PATH,
   buildWebManifest,
+  isAdminAppPath,
   normalizeAppPath,
   pwaManifestHref,
   pwaStartUrlFromPath,
@@ -36,12 +38,21 @@ test('pwaStartUrlFromPath keeps the city you are browsing', () => {
   assert.equal(pwaStartUrlFromPath('/mexicocity/'), '/mexicocity/');
 });
 
-test('pwaStartUrlFromPath falls back to root off city pages', () => {
+test('pwaStartUrlFromPath falls back to root off city and admin pages', () => {
   assert.equal(pwaStartUrlFromPath('/'), '/');
   assert.equal(pwaStartUrlFromPath('/favorites/'), '/');
   assert.equal(pwaStartUrlFromPath('/about'), '/');
   assert.equal(pwaStartUrlFromPath('/event/share/12'), '/');
-  assert.equal(pwaStartUrlFromPath('/admin/events/'), '/');
+});
+
+test('pwaStartUrlFromPath keeps Admin on /admin/ (LAF-209)', () => {
+  assert.equal(pwaStartUrlFromPath('/admin'), ADMIN_PWA_START_URL);
+  assert.equal(pwaStartUrlFromPath('/admin/'), ADMIN_PWA_START_URL);
+  assert.equal(pwaStartUrlFromPath('/admin/events/'), ADMIN_PWA_START_URL);
+  assert.equal(pwaStartUrlFromPath('/admin/duplicates?x=1'), ADMIN_PWA_START_URL);
+  assert.equal(pwaStartUrlFromPath('/admin/login/'), ADMIN_PWA_START_URL);
+  assert.equal(isAdminAppPath('/admin/settings/'), true);
+  assert.equal(isAdminAppPath('/losangeles/'), false);
 });
 
 test('sanitizeManifestStartUrl rejects unsafe and reserved starts', () => {
@@ -49,27 +60,33 @@ test('sanitizeManifestStartUrl rejects unsafe and reserved starts', () => {
   assert.equal(sanitizeManifestStartUrl('/es/berlin'), '/es/berlin/');
   assert.equal(sanitizeManifestStartUrl('https://evil.example/'), '/');
   assert.equal(sanitizeManifestStartUrl('//evil.example/x'), '/');
-  assert.equal(sanitizeManifestStartUrl('/admin/'), '/');
+  assert.equal(sanitizeManifestStartUrl('/admin/'), ADMIN_PWA_START_URL);
+  assert.equal(sanitizeManifestStartUrl('/admin/events/'), ADMIN_PWA_START_URL);
   assert.equal(sanitizeManifestStartUrl('/favorites/'), '/');
   assert.equal(sanitizeManifestStartUrl('/api/secret'), '/');
   assert.equal(sanitizeManifestStartUrl(undefined), '/');
   assert.equal(sanitizeManifestStartUrl(['/tokyo/', '/nope/']), '/tokyo/');
 });
 
-test('buildWebManifest keeps site-wide scope and city start_url', () => {
+test('buildWebManifest keeps site-wide scope and city/admin start_url', () => {
   const manifest = buildWebManifest('/losangeles/');
   assert.equal(manifest.scope, '/');
   assert.equal(manifest.display, 'standalone');
   assert.equal(manifest.start_url, '/losangeles/');
   assert.equal(buildWebManifest('/').start_url, '/');
   assert.equal(buildWebManifest('https://evil.test').start_url, '/');
+  assert.equal(buildWebManifest('/admin/events/').start_url, ADMIN_PWA_START_URL);
 });
 
-test('pwaManifestHref passes start only for city pages', () => {
+test('pwaManifestHref passes start for city and admin pages', () => {
   assert.equal(pwaManifestHref('/favorites/'), WEB_MANIFEST_PATH);
   assert.equal(
     pwaManifestHref('/losangeles/'),
     `${WEB_MANIFEST_PATH}?start=${encodeURIComponent('/losangeles/')}`
+  );
+  assert.equal(
+    pwaManifestHref('/admin/events/'),
+    `${WEB_MANIFEST_PATH}?start=${encodeURIComponent(ADMIN_PWA_START_URL)}`
   );
 });
 

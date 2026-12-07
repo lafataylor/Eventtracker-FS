@@ -15,7 +15,7 @@ import { pwaManifestHref } from '../utils/locationSlug';
 
 function MyApp({ Component, pageProps }: AppProps) {
   const router = useRouter();
-  // City path → manifest start_url for that city; other pages → "/".
+  // City path → that city; /admin… → /admin/; other pages → "/".
   const manifestHref = pwaManifestHref(router.asPath || '/');
 
   return (
