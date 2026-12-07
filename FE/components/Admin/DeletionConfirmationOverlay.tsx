@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { toastOverlayPositionClass } from '../../utils/toastOverlayLayout';
 
 interface DeletionConfirmationOverlayProps {
   result: {
@@ -25,7 +26,7 @@ const DeletionConfirmationOverlay: React.FC<
 
   return (
     <div
-      className={`w-1/2 fixed bottom-10 left-1/2 -translate-x-1/2 px-8 py-6 bg-slate-black flex flex-row justify-between items-center shadow-[8px_8px_32px_rgba(0,0,0,0.25)] shadow-transparent-black rounded-2xl z-[8] ${
+      className={`w-1/2 ${toastOverlayPositionClass()} px-8 py-6 bg-slate-black flex flex-row justify-between items-center shadow-[8px_8px_32px_rgba(0,0,0,0.25)] shadow-transparent-black rounded-2xl z-[8] ${
         !result.success && !result.error && 'hidden'
       }`}
     >

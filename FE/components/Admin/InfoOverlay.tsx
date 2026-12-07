@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { toastOverlayPositionClass } from '../../utils/toastOverlayLayout';
 
 interface InfoOverlayProps {
   message: string;
@@ -37,7 +38,7 @@ const InfoOverlay: React.FC<InfoOverlayProps> = ({
 
   return (
     <div
-      className={`fixed bottom-[50vh] min-w-[90%] md:min-w-[40%] left-1/2 -translate-x-1/2 px-8 py-6 bg-slate-black flex flex-row justify-between gap-5 items-center shadow-[8px_8px_32px_rgba(0,0,0,0.25)] shadow-overlay_shadow rounded-2xl z-[80] border border-[1px] border-midnight ${
+      className={`${toastOverlayPositionClass()} min-w-[90%] md:min-w-[40%] px-8 py-6 bg-slate-black flex flex-row justify-between gap-5 items-center shadow-[8px_8px_32px_rgba(0,0,0,0.25)] shadow-overlay_shadow rounded-2xl z-[80] border border-[1px] border-midnight ${
         !message && 'hidden'
       }`}
     >
