@@ -11,12 +11,17 @@
 
 /** Row of event columns inside a review group. */
 export function adminDupesEventRowClass(): string {
+  // py-1.5 / px-0.5: overflow-x-auto computes overflow-y to auto too, which
+  // clipped the focused card's orange ring at the top (and squared the radius).
+  // A little pad keeps the full ring + rounded corners inside the carousel
+  // clip (owner 2026-12-06).
   return (
     'flex flex-nowrap md:flex-wrap gap-2 md:gap-4 ' +
     'w-full min-w-0 max-w-full ' +
     'overflow-x-auto md:overflow-x-visible ' +
     'snap-x snap-mandatory md:snap-none ' +
-    'overscroll-x-contain'
+    'overscroll-x-contain ' +
+    'py-1.5 px-0.5'
   );
 }
 
@@ -50,10 +55,42 @@ export function adminDupesKeepButtonClass(): string {
 /** Review group shell: tighter pad on phone so two columns fit. */
 export function adminDupesGroupCardClass(isActive: boolean): string {
   // overflow-x-hidden: carousel stays inside the orange ring (LAF-200).
+  // scroll-mt-2: when scrollIntoView parks a group at the top of the list
+  // pane, leave room so the active ring + rounded corners are not clipped
+  // (owner 2026-12-06).
   const base =
-    'p-3 md:p-6 bg-stone-gray bg-opacity-20 rounded-2xl max-w-full overflow-x-hidden';
+    'p-3 md:p-6 bg-stone-gray bg-opacity-20 rounded-2xl max-w-full ' +
+    'overflow-x-hidden scroll-mt-2';
   const ring = isActive ? 'ring-2 ring-beaming-orange' : '';
   return ring ? `${base} ${ring}` : base;
+}
+
+/**
+ * Main pane chrome for /duplicates only. Tighter than the generic md:pt-8
+ * so the title + count between the orange rules take less vertical room
+ * (owner 2026-12-06).
+ */
+export function adminDupesMainPaneExtraClass(): string {
+  return 'px-4 md:px-8 md:pt-4';
+}
+
+/**
+ * Duplicates page title row (title + count above the orange rule).
+ * pb-1.5 instead of pb-3 to shorten the header band.
+ */
+export function adminDupesHeaderNavClass(): string {
+  return (
+    'border-b-4 border-beaming-orange flex justify-start items-center pb-1.5 gap-4'
+  );
+}
+
+/**
+ * Space under the Duplicate pairs / Previously flagged tabs before the
+ * first group (or flagged) card. A little more than the old py-8 top pad
+ * (owner 2026-12-06).
+ */
+export function adminDupesListPadClass(): string {
+  return 'flex-1 w-full overflow-y-auto pt-10 pb-8';
 }
 
 /** Group header row: title/meta may wrap; actions stay one unit. */

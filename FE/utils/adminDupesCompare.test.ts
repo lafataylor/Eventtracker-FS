@@ -13,8 +13,11 @@ import {
   adminDupesGroupActionsClass,
   adminDupesGroupCardClass,
   adminDupesGroupHeaderClass,
+  adminDupesHeaderNavClass,
   adminDupesKeepAllLabel,
   adminDupesKeepButtonClass,
+  adminDupesListPadClass,
+  adminDupesMainPaneExtraClass,
   adminDupesPairsHelpText,
   adminDupesViewTabClass,
 } from './adminDupesCompare.ts';
@@ -41,6 +44,9 @@ test('event row is a contained mobile carousel (not free page pan)', () => {
   assert.match(cls, /\bsnap-x\b/);
   assert.match(cls, /\bsnap-mandatory\b/);
   assert.match(cls, /\boverscroll-x-contain\b/);
+  // Pad so the focused orange ring is not clipped at the top/sides.
+  assert.match(cls, /\bpy-1\.5\b/);
+  assert.match(cls, /\bpx-0\.5\b/);
 });
 
 test('event column is half-width on phone so two sit side-by-side', () => {
@@ -82,6 +88,8 @@ test('group card clips horizontal overflow to the orange frame', () => {
   assert.match(idle, /\bmd:p-6\b/);
   assert.match(idle, /\bmax-w-full\b/);
   assert.match(idle, /\boverflow-x-hidden\b/);
+  assert.match(idle, /\brounded-2xl\b/);
+  assert.match(idle, /\bscroll-mt-2\b/);
   assert.doesNotMatch(idle, /(?:^|\s)p-6(?:\s|$)/);
   assert.doesNotMatch(idle, /\bring-2\b/);
 
@@ -89,6 +97,8 @@ test('group card clips horizontal overflow to the orange frame', () => {
   assert.match(active, /\bring-2\b/);
   assert.match(active, /\bring-beaming-orange\b/);
   assert.match(active, /\boverflow-x-hidden\b/);
+  assert.match(active, /\brounded-2xl\b/);
+  assert.match(active, /\bscroll-mt-2\b/);
 });
 
 test('Keep all / Delete all stay one nowrap unit with spaced key hints', () => {
@@ -153,4 +163,27 @@ test('duplicates page hides favorite hearts on EventCards', () => {
   const hides = duplicatesPageSrc.match(/hideFavorite=\{true\}/g) || [];
   assert.equal(hides.length, 2);
   assert.match(duplicatesPageSrc, /adminDupesViewTabClass\(/);
+});
+
+test('duplicates header is tighter; list has more pad under the tabs', () => {
+  const pane = adminDupesMainPaneExtraClass();
+  assert.match(pane, /\bmd:pt-4\b/);
+  assert.doesNotMatch(pane, /\bmd:pt-8\b/);
+  assert.match(pane, /\bpx-4\b/);
+  assert.match(pane, /\bmd:px-8\b/);
+
+  const nav = adminDupesHeaderNavClass();
+  assert.match(nav, /\bborder-b-4\b/);
+  assert.match(nav, /\bborder-beaming-orange\b/);
+  assert.match(nav, /\bpb-1\.5\b/);
+  assert.doesNotMatch(nav, /\bpb-3\b/);
+
+  const list = adminDupesListPadClass();
+  assert.match(list, /\bpt-10\b/);
+  assert.match(list, /\bpb-8\b/);
+  assert.doesNotMatch(list, /(?:^|\s)py-8(?:\s|$)/);
+
+  assert.match(duplicatesPageSrc, /adminDupesMainPaneExtraClass\(/);
+  assert.match(duplicatesPageSrc, /adminDupesHeaderNavClass\(/);
+  assert.match(duplicatesPageSrc, /adminDupesListPadClass\(/);
 });
