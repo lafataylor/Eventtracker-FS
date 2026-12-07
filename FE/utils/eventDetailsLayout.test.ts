@@ -339,6 +339,18 @@ test('flyer card sparkle row renders genre+offering Tag chips, not plain text', 
   );
 });
 
+test('flyer sparkle chip row clips/truncates inside narrow cards (LAF-205)', () => {
+  const eventCardSrc = readFileSync(
+    join(here, '../components/Dashboard/EventCard.tsx'),
+    'utf8'
+  );
+  // Offering chips must not paint past half-width duplicate-review cells.
+  assert.match(
+    eventCardSrc,
+    /min-w-0 overflow-hidden flex flex-wrap items-center gap-x-1\.5 gap-y-1/
+  );
+});
+
 test('muted location + footer use lightened light-beige (not stone-gray)', () => {
   assert.match(EVENT_DETAILS_ADDRESS_CLASS, /text-light-beige/);
   assert.match(EVENT_DETAILS_FOOTER_CLASS, /text-light-beige/);

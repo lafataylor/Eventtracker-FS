@@ -994,7 +994,10 @@ function EventCard({
         (event.is_event ? ' bg-slate-black border border-2 border-[#403E3C80] ' : 'bg-slate-black border border-2 border-[#403E3C80] ') +
         (almostOver ? ' opacity-70 bg-opacity-50 border-dotted border-2 border-midnight ' : '') +
         outsideCueClass +
-        (isInListView ? ' md:hidden rounded-xl p-2 z-[1]' : ' p-[0.65rem] rounded-2xl shadow-[8px_8px_24px_rgba(0,0,0,0.15)] z-[1] md:w-[250px] justify-between ')
+        // max-w-full: half-width dupe cells (~w-56) are narrower than
+        // md:w-[250px]; without the cap the flyer (and its chips) spilled
+        // past the orange ring (LAF-205). City-page parents stay ≥250px.
+        (isInListView ? ' md:hidden rounded-xl p-2 z-[1]' : ' p-[0.65rem] rounded-2xl shadow-[8px_8px_24px_rgba(0,0,0,0.15)] z-[1] max-w-full md:w-[250px] justify-between ')
       }
     >
       <div className={`flex  ${isInListView ? 'flex-row w-full ' : 'flex-col'}`}>
@@ -1194,8 +1197,10 @@ function EventCard({
         ) : null}
         {!hasVenueDisplay && <div className="h-[5px]" />}
         {flyerTagChips.length > 0 && (
+          // min-w-0 + overflow-hidden: half-width dupe cells used to let
+          // long offering chips paint past the orange ring (LAF-205).
           <div
-            className={`flex gap-2 items-start justify-start w-full mb-2 ${isInListView ? 'hidden' : ''}`}
+            className={`flex gap-2 items-start justify-start w-full min-w-0 mb-2 ${isInListView ? 'hidden' : ''}`}
           >
             <div className="shrink-0 ml-[-1px] mt-[3px] mr-[-1px]">
               <img
@@ -1205,7 +1210,7 @@ function EventCard({
               />
             </div>
             <div
-              className={`min-w-0 flex flex-wrap items-center gap-x-1.5 gap-y-1 ${genreOrOfferingStyle}`}
+              className={`min-w-0 overflow-hidden flex flex-wrap items-center gap-x-1.5 gap-y-1 ${genreOrOfferingStyle}`}
             >
               {flyerTagChips.map((chip, i) => (
                 <ListOfferingChip key={`${chip}-${i}`} label={chip} />

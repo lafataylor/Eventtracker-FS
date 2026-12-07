@@ -38,9 +38,13 @@ export function adminDupesEventColClass(focused: boolean): string {
   return ring ? `${base} ${ring}` : base;
 }
 
-/** Width shared by the "More text" strip, EventCard shell, and Keep button. */
+/** Width shared by the EventCard shell, keep-suggestion strip (above the
+ * Keep button), and Keep button. min-w-0 lets the flyer shrink in
+ * half-width phone columns so offering chips can truncate instead of
+ * forcing the cell wider (LAF-205).
+ */
 export function adminDupesEventWidthClass(): string {
-  return 'w-full md:w-56';
+  return 'w-full md:w-56 min-w-0';
 }
 
 /** Keep-this-one control: full column width on phone, w-56 from md. */
