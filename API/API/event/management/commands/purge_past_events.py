@@ -26,8 +26,9 @@ verified, if free disk is under 1.5x the database size, or if the SCRAPER
 wrote a log row in the last 15 minutes. detect_duplicates writes no log
 rows, so it is kept apart by the shared maintenance lock the cron wrappers
 take (flock on /home/ubuntu/lafaslist-db-maint.lock) plus the schedule gap
-(dedupe 03:37, purge 04:10). The real
-disaster-recovery backup is the daily EBS snapshot (DLM policy
+(dedupe 20:00 UTC / noon PT, purge 20:40 UTC / 12:40 PM PT after the
+morning scrape; older afternoon-era gap was dedupe 03:37, purge 04:10 UTC).
+The real disaster-recovery backup is the daily EBS snapshot (DLM policy
 policy-08449f25f08bb03cd, ~07:52 UTC, verified current 2026-09-04); the
 pre-purge copies (two kept) are the fast local undo. An earlier version
 inferred "a backup exists" from the newest file in the directory, so a stray
@@ -218,8 +219,10 @@ class Command(BaseCommand):
         # 500 for that one request), and while it holds PENDING no new reader
         # on any worker is admitted, so reads stall up to 5 s. Do NOT raise
         # the timeout to "fix" this: a longer wait stretches the site-wide
-        # read stall to the whole copy. The 04:10 UTC slot (21:10 LA) keeps
-        # the exposure to a stray feedback or favourite write.
+        # read stall to the whole copy. The 20:40 UTC slot (12:40 PM PT in
+        # winter), after noon dedupe and long after the 4:00 AM PT scrape,
+        # keeps the exposure to a stray feedback or favourite write.
+        # (Older afternoon-era slot was 04:10 UTC / 8:10 PM PT.)
         src.backup(dst, pages=-1)
 
     def _take_verified_backup(self, backup_dir):

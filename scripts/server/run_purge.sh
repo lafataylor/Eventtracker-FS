@@ -2,10 +2,12 @@
 # Nightly retention purge for lafaslist (owner-approved 2026-09-03: gone from
 # sight after 1 day, deleted 30 days after the event; 90 days for undated and
 # Jan-1 sentinel rows). Installed at /home/ubuntu/EventTracker-API/API/run_purge.sh
-# and scheduled at 04:10 UTC - AFTER run_dedupe.sh (03:37) and long after the
-# nightly scrape (21:01 -> ~01:45). Never co-schedule with either: the purge
-# refuses while the pipeline wrote a log row in the last 15 minutes, and its
-# pre-purge copy cannot finish under a steady writer.
+# and scheduled at 20:40 UTC / 12:40 PM America/Los_Angeles (winter) — AFTER
+# run_dedupe.sh (20:00 UTC / noon PT) and after the morning scrape (12:00 UTC /
+# 4:00 AM PT, typically done ~9–10:30 AM PT). Older afternoon-era clocks were
+# scrape 21:01, dedupe 03:37, purge 04:10 UTC. Never co-schedule with scrape or
+# dedupe: the purge refuses while the pipeline wrote a log row in the last 15
+# minutes, and its pre-purge copy cannot finish under a steady writer.
 #
 # OPENAI_API_KEY: c_admin/scraper.py builds an OpenAI client at import, so every
 # manage.py command needs SOME value; nothing here calls OpenAI.
