@@ -198,8 +198,9 @@ test('admin events default sort is start date ascending (soonest first)', () => 
   assert.match(eventsPageSrc, /useState\(Constants\.defaultAdminEventsSort\)/);
 });
 
-test('admin events page wires sticky city dropdown + paged fetch', () => {
+test('admin events page wires city dropdown + paged fetch', () => {
   assert.match(eventsPageSrc, /AdminEventsCitySelect/);
+  assert.match(eventsPageSrc, /chromeHidden=\{chromeHidden\}/);
   assert.match(eventsPageSrc, /readRememberedAdminEventsCity/);
   assert.match(eventsPageSrc, /writeRememberedAdminEventsCity/);
   assert.match(eventsPageSrc, /readAdminEventsSummary/);
@@ -210,8 +211,11 @@ test('admin events page wires sticky city dropdown + paged fetch', () => {
   assert.doesNotMatch(eventsPageSrc, /ADMIN_EVENTS_CITY_SECTIONS\.map/);
 });
 
-test('city select is searchable orange sticky control with Select slot', () => {
-  assert.match(citySelectSrc, /sticky/);
+test('city select is searchable orange chrome-stack control with Select slot', () => {
+  // LAF-203: attached to hide-on-scroll chrome, not a mid-list pin.
+  assert.match(citySelectSrc, /adminEventsDenseCityBarClass/);
+  assert.match(citySelectSrc, /chromeHidden/);
+  assert.doesNotMatch(citySelectSrc, /\bsticky\b/);
   assert.match(citySelectSrc, /beaming-orange/);
   assert.match(citySelectSrc, /Search cities|search cities|placeholder=.*[Cc]it/);
   assert.match(citySelectSrc, /filterAdminEventsCityOptions/);

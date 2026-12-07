@@ -1,6 +1,7 @@
 // Dense mobile chrome for admin Manage Events (owner 2026-11-27).
 // Header 52–56px + 2px orange rule; Search+Filter+Sort+More on one row;
-// Select beside the section label; hide chrome on scroll-down, reveal on up.
+// city/events orange bar under that; Select beside the city trigger;
+// hide the whole stack on scroll-down, reveal on up.
 // Desktop (md+) is unchanged — these helpers are mobile-only class strings.
 //
 // 2026-11-27 follow-up (LAF-68): clearance must match header 56 + toolbar 64.
@@ -11,6 +12,9 @@
 // the scroll content clears the overlay and scrolls away naturally (no
 // leftover black bar, no layout jump). The accordion `before:` orange
 // connector stays desktop-only.
+//
+// 2026-12-06 (LAF-203): city/events bar joins the fixed chrome stack instead
+// of a separate sticky top-[120px] that stayed mid-list while the header hid.
 
 /** Fixed mobile admin bar height (includes 2px orange bottom border). */
 export const ADMIN_EVENTS_MOBILE_HEADER_PX = 56;
@@ -22,9 +26,19 @@ export const ADMIN_EVENTS_MOBILE_HEADER_PX = 56;
  */
 export const ADMIN_EVENTS_MOBILE_TOOLBAR_PX = 64;
 
-/** Header + toolbar: in-flow spacer height under the fixed overlay stack. */
-export const ADMIN_EVENTS_MOBILE_CHROME_PX =
+/**
+ * Fixed mobile city/events bar under the toolbar (orange pill + Select).
+ * Matches toolbar h-16 so the stack stays in lockstep with the spacer.
+ */
+export const ADMIN_EVENTS_MOBILE_CITY_BAR_PX = 64;
+
+/** Header + toolbar under the fixed overlay (city bar sits below this). */
+export const ADMIN_EVENTS_MOBILE_HEADER_TOOLBAR_PX =
   ADMIN_EVENTS_MOBILE_HEADER_PX + ADMIN_EVENTS_MOBILE_TOOLBAR_PX;
+
+/** Full mobile chrome: header + toolbar + city bar (in-flow spacer height). */
+export const ADMIN_EVENTS_MOBILE_CHROME_PX =
+  ADMIN_EVENTS_MOBILE_HEADER_TOOLBAR_PX + ADMIN_EVENTS_MOBILE_CITY_BAR_PX;
 
 /** Touch target for icon-only Filter / Sort / More. */
 export const ADMIN_EVENTS_ICON_BTN_PX = 44;
@@ -77,12 +91,12 @@ export function adminEventsDenseContentPadClass(): string {
 
 /**
  * In-flow spacer at the top of the Events scroll content.
- * Matches fixed header (56) + toolbar (64). Because it is real content,
- * it scrolls away as the owner scrolls — chrome can translate off-screen
- * without shrinking scrollHeight or shoving cards (LAF-81).
+ * Matches fixed header (56) + toolbar (64) + city bar (64). Because it is
+ * real content, it scrolls away as the owner scrolls — chrome can translate
+ * off-screen without shrinking scrollHeight or shoving cards (LAF-81).
  */
 export function adminEventsDenseScrollSpacerClass(): string {
-  return 'md:hidden shrink-0 w-full h-[120px] pointer-events-none';
+  return 'md:hidden shrink-0 w-full h-[184px] pointer-events-none';
 }
 
 /**
@@ -95,12 +109,13 @@ export function adminEventsDenseScrollSpacerClass(): string {
  * covers the header for the modal. Nested image/map/feedback/action/loading
  * dialogs use z-[70]+ so they stay on top of this sheet.
  *
- * Manage Events dense chrome: Header (z-40) + search toolbar (z-[35]) stay
- * above the sheet (z-20). A top-0 overlay put the mobile title under ~120px
- * of chrome (owner 2026-11-29: "Girls Night, burnt edition" clipped under
- * Search). Offset below the stack on phone; desktop stays full-viewport.
- * Separate from the list scroll spacer (LAF-81) — do not reuse that for
- * this overlay, and do not toggle list padding here.
+ * Manage Events dense chrome: Header (z-40) + search toolbar (z-[35]) +
+ * city bar (z-[34]) stay above the sheet (z-20). A top-0 overlay put the
+ * mobile title under the chrome stack (owner 2026-11-29: "Girls Night,
+ * burnt edition" clipped under Search). Offset below the full stack on
+ * phone; desktop stays full-viewport. Separate from the list scroll spacer
+ * (LAF-81) — do not reuse that for this overlay, and do not toggle list
+ * padding here.
  */
 export function adminEventsDenseEditOverlayClass(
   denseAdminChrome: boolean
@@ -116,7 +131,7 @@ export function adminEventsDenseEditOverlayClass(
   }
   return (
     'fixed left-0 z-20 overflow-y-auto w-full backdrop-blur-sm ' +
-    'top-[120px] h-[calc(100%-120px)] md:top-0 md:h-full'
+    'top-[184px] h-[calc(100%-184px)] md:top-0 md:h-full'
   );
 }
 
@@ -143,6 +158,29 @@ export function adminEventsDenseToolbarClass(chromeHidden: boolean): string {
     'border-b border-beaming-orange/30 ' +
     'transition-transform duration-200 ease-out ' +
     hide
+  );
+}
+
+/**
+ * Mobile city/events bar under the search toolbar.
+ * Fixed h-16 at top-[120px]; slides away with header+toolbar (LAF-203).
+ * Desktop: static in the list flow (no independent sticky mid-list).
+ */
+export function adminEventsDenseCityBarClass(chromeHidden: boolean): string {
+  const hide = chromeHidden
+    ? '-translate-y-[calc(100%+120px)] pointer-events-none'
+    : 'translate-y-0';
+  return (
+    'fixed left-0 right-0 top-[120px] z-[34] ' +
+    'box-border h-16 flex items-center px-3 ' +
+    'bg-midnight/95 backdrop-blur-sm ' +
+    'border-b border-beaming-orange/30 ' +
+    'transition-transform duration-200 ease-out ' +
+    hide +
+    ' ' +
+    'md:static md:translate-y-0 md:pointer-events-auto ' +
+    'md:h-auto md:px-0 md:bg-transparent md:backdrop-blur-none ' +
+    'md:border-b-0 md:mb-2 md:transition-none'
   );
 }
 

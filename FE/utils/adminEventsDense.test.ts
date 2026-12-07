@@ -4,8 +4,11 @@ import assert from 'node:assert/strict';
 import {
   ADMIN_EVENTS_ICON_BTN_PX,
   ADMIN_EVENTS_MOBILE_CHROME_PX,
+  ADMIN_EVENTS_MOBILE_CITY_BAR_PX,
   ADMIN_EVENTS_MOBILE_HEADER_PX,
+  ADMIN_EVENTS_MOBILE_HEADER_TOOLBAR_PX,
   ADMIN_EVENTS_MOBILE_TOOLBAR_PX,
+  adminEventsDenseCityBarClass,
   adminEventsDenseContentPadClass,
   adminEventsDenseEditOverlayClass,
   adminEventsDenseEditSheetClass,
@@ -20,17 +23,24 @@ import {
   shouldHideAdminChrome,
 } from './adminEventsDense.ts';
 
-test('dense Events header/toolbar sizes match owner range', () => {
+test('dense Events header/toolbar/city sizes match owner range', () => {
   assert.ok(
     ADMIN_EVENTS_MOBILE_HEADER_PX >= 52 && ADMIN_EVENTS_MOBILE_HEADER_PX <= 56
   );
   // Toolbar clears SearchBar h-12 + py-2 (= 64), not the 56px header.
   assert.equal(ADMIN_EVENTS_MOBILE_TOOLBAR_PX, 64);
+  assert.equal(ADMIN_EVENTS_MOBILE_CITY_BAR_PX, 64);
   assert.equal(
-    ADMIN_EVENTS_MOBILE_CHROME_PX,
+    ADMIN_EVENTS_MOBILE_HEADER_TOOLBAR_PX,
     ADMIN_EVENTS_MOBILE_HEADER_PX + ADMIN_EVENTS_MOBILE_TOOLBAR_PX
   );
-  assert.equal(ADMIN_EVENTS_MOBILE_CHROME_PX, 120);
+  assert.equal(ADMIN_EVENTS_MOBILE_HEADER_TOOLBAR_PX, 120);
+  assert.equal(
+    ADMIN_EVENTS_MOBILE_CHROME_PX,
+    ADMIN_EVENTS_MOBILE_HEADER_TOOLBAR_PX + ADMIN_EVENTS_MOBILE_CITY_BAR_PX
+  );
+  // LAF-203: city bar is in the chrome stack (was 120 without it).
+  assert.equal(ADMIN_EVENTS_MOBILE_CHROME_PX, 184);
   assert.ok(
     ADMIN_EVENTS_ICON_BTN_PX >= 40 && ADMIN_EVENTS_ICON_BTN_PX <= 44
   );
@@ -60,10 +70,10 @@ test('scroll body has no collapsing sticky top pad (LAF-81)', () => {
   assert.doesNotMatch(cls, /\bpt-2\b/);
 });
 
-test('in-flow spacer clears header+toolbar and is mobile-only', () => {
+test('in-flow spacer clears header+toolbar+city and is mobile-only', () => {
   const cls = adminEventsDenseScrollSpacerClass();
   assert.match(cls, /\bmd:hidden\b/);
-  assert.match(cls, /h-\[120px\]/);
+  assert.match(cls, /h-\[184px\]/);
   assert.match(cls, /\bshrink-0\b/);
   assert.match(cls, /\bpointer-events-none\b/);
 });
@@ -74,7 +84,7 @@ test('edit overlay clears dense chrome without changing list spacer (LAF-91)', (
   assert.match(plain, /\bfixed\b/);
   assert.match(plain, /\btop-0\b/);
   assert.match(plain, /\bh-full\b/);
-  assert.doesNotMatch(plain, /top-\[120px\]/);
+  assert.doesNotMatch(plain, /top-\[184px\]/);
   // LAF-179: city sticky Search header is z-50; sheet must cover it so the
   // close X is tappable (was z-20 under the header on phone).
   assert.match(plain, /z-\[60\]/);
@@ -82,17 +92,17 @@ test('edit overlay clears dense chrome without changing list spacer (LAF-91)', (
   // LAF-183: dim the city list under the sheet (was transparent; list peeked).
   assert.match(plain, /bg-black\/70/);
 
-  // Manage Events mobile: sit below header(56)+toolbar(64).
+  // Manage Events mobile: sit below header(56)+toolbar(64)+city(64).
   const dense = adminEventsDenseEditOverlayClass(true);
-  assert.match(dense, /top-\[120px\]/);
-  assert.match(dense, /h-\[calc\(100%-120px\)\]/);
+  assert.match(dense, /top-\[184px\]/);
+  assert.match(dense, /h-\[calc\(100%-184px\)\]/);
   assert.match(dense, /\bmd:top-0\b/);
   assert.match(dense, /\bmd:h-full\b/);
   assert.match(dense, /(?:^|\s)z-20(?:\s|$)/);
   assert.doesNotMatch(dense, /z-\[60\]/);
   // Must not reuse / alter the list in-flow spacer contract (LAF-81 / #66).
   const spacer = adminEventsDenseScrollSpacerClass();
-  assert.match(spacer, /h-\[120px\]/);
+  assert.match(spacer, /h-\[184px\]/);
   assert.match(spacer, /\bmd:hidden\b/);
 });
 
@@ -120,6 +130,26 @@ test('toolbar is one fixed h-16 row under the header and slides away when hidden
   assert.match(hidden, /-translate-y-\[calc\(100%\+56px\)\]/);
   // Off-screen chrome must not steal touches (stuck-scroll follow-up).
   assert.match(hidden, /\bpointer-events-none\b/);
+});
+
+test('city bar is fixed under toolbar and slides away with chrome (LAF-203)', () => {
+  const shown = adminEventsDenseCityBarClass(false);
+  assert.match(shown, /\bfixed\b/);
+  assert.match(shown, /top-\[120px\]/);
+  assert.match(shown, /\bh-16\b/);
+  assert.match(shown, /z-\[34\]/);
+  assert.match(shown, /\btranslate-y-0\b/);
+  assert.doesNotMatch(shown, /-translate-y-\[calc/);
+  assert.doesNotMatch(shown, /\bpointer-events-none\b/);
+  // Desktop returns to document flow — not an independent sticky mid-list.
+  assert.match(shown, /\bmd:static\b/);
+  assert.doesNotMatch(shown, /\bsticky\b/);
+
+  const hidden = adminEventsDenseCityBarClass(true);
+  assert.match(hidden, /-translate-y-\[calc\(100%\+120px\)\]/);
+  assert.match(hidden, /\bpointer-events-none\b/);
+  assert.match(hidden, /\bmd:translate-y-0\b/);
+  assert.match(hidden, /\bmd:pointer-events-auto\b/);
 });
 
 test('icon buttons are 44px touch targets', () => {
