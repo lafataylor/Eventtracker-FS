@@ -71,6 +71,8 @@ test('inner shells fill the column on phone and stay w-56 from md', () => {
   const cls = adminDupesEventWidthClass();
   assert.match(cls, /\bw-full\b/);
   assert.match(cls, /\bmd:w-56\b/);
+  // min-w-0 so long offering chips truncate inside the half-width cell.
+  assert.match(cls, /\bmin-w-0\b/);
   assert.doesNotMatch(cls, /(?:^|\s)w-56(?:\s|$)/);
 });
 
@@ -163,6 +165,19 @@ test('duplicates page hides favorite hearts on EventCards', () => {
   const hides = duplicatesPageSrc.match(/hideFavorite=\{true\}/g) || [];
   assert.equal(hides.length, 2);
   assert.match(duplicatesPageSrc, /adminDupesViewTabClass\(/);
+});
+
+test('keep-suggestion label sits directly above Keep this one', () => {
+  // Owner 2026-12-06: "More text" used to sit above the flyer; it belongs
+  // immediately above the Keep button.
+  const flyerThenLabel = duplicatesPageSrc.search(
+    /hideFavorite=\{true\}[\s\S]*?More text[\s\S]*?adminDupesKeepButtonClass/
+  );
+  assert.ok(flyerThenLabel >= 0, 'EventCard → More text → Keep button order');
+  const labelBeforeFlyer = duplicatesPageSrc.search(
+    /More text[\s\S]*?hideFavorite=\{true\}/
+  );
+  assert.equal(labelBeforeFlyer, -1, 'More text must not appear before EventCard');
 });
 
 test('duplicates header is tighter; list has more pad under the tabs', () => {

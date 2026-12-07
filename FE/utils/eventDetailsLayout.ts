@@ -76,8 +76,9 @@ export const EVENT_DETAILS_SECTION_HEADING_CLASS =
 // String duplicated from listChipStyles.ts — node:test cannot resolve
 // extensionless sibling imports; tsc rejects a .ts extension. Tests assert
 // EVENT_DETAILS_PILL_CLASS === DESKTOP_LIST_CHIP_CLASS.
+// LAF-205: keep in lockstep with listChipStyles truncate/max-w-full.
 export const EVENT_DETAILS_PILL_CLASS =
-  'text-[11px] text-mist-white bg-[#353432] rounded-md px-2.5 py-[3px] whitespace-nowrap shrink-0';
+  'text-[11px] text-mist-white bg-[#353432] rounded-md px-2.5 py-[3px] whitespace-nowrap min-w-0 max-w-full truncate';
 
 export const EVENT_DETAILS_FOOTER_CLASS =
   'text-[13px] font-normal text-light-beige';

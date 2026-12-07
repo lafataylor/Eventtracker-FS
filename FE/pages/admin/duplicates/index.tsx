@@ -783,14 +783,6 @@ const Index = () => {
                               if (!pinningExtras) setKeepPicks([ev.id]);
                             }}
                           >
-                            <div className={`${adminDupesEventWidthClass()} text-xs text-center h-4`}>
-                              {suggested && (
-                                <span className="text-beaming-orange font-semibold">More text</span>
-                              )}
-                              {pinned && keepPicks.length > 1 && (
-                                <span className="text-off-white"> · keeping</span>
-                              )}
-                            </div>
                             <div className={adminDupesEventWidthClass()}>
                               <EventCard
                                 event={ev}
@@ -798,6 +790,16 @@ const Index = () => {
                                 isFavorite={false}
                                 hideFavorite={true}
                               />
+                            </div>
+                            {/* Keep-suggestion sits just above Keep this one
+                                (owner 2026-12-06) — not above the flyer. */}
+                            <div className={`${adminDupesEventWidthClass()} text-xs text-center h-4`}>
+                              {suggested && (
+                                <span className="text-beaming-orange font-semibold">More text</span>
+                              )}
+                              {pinned && keepPicks.length > 1 && (
+                                <span className="text-off-white"> · keeping</span>
+                              )}
                             </div>
                             <button
                               className={adminDupesKeepButtonClass()}
