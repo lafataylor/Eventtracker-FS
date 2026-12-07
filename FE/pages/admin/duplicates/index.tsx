@@ -5,10 +5,14 @@ import {
   adminPageTitleClass,
 } from '../../../utils/adminMobileLayout';
 import {
+  adminDupesDeleteAllLabel,
   adminDupesEventColClass,
   adminDupesEventRowClass,
   adminDupesEventWidthClass,
+  adminDupesGroupActionsClass,
   adminDupesGroupCardClass,
+  adminDupesGroupHeaderClass,
+  adminDupesKeepAllLabel,
   adminDupesKeepButtonClass,
 } from '../../../utils/adminDupesCompare';
 import { useStore } from '../../../store/store';
@@ -389,7 +393,11 @@ const Index = () => {
   useEffect(() => {
     if (view !== 'pairs' || activeGroupKey == null) return;
     const el = document.querySelector(`[data-review-group="${activeGroupKey}"]`);
-    if (el) (el as HTMLElement).scrollIntoView({ block: 'nearest' });
+    // inline nearest + page overflow-x-hidden: do not pan the orange group
+    // sideways when hopping between review clusters (LAF-200).
+    if (el) {
+      (el as HTMLElement).scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
   }, [activeGroupKey, view]);
 
   useEffect(() => {
@@ -443,7 +451,7 @@ const Index = () => {
   return (
     <div className="w-full flex h-full font-montserrat overflow-hidden">
       <AdminSideBar currentPage="duplicates" />
-      <div className={adminMainPaneClass("px-4 md:px-8 md:pt-8 overflow-x-auto")}>
+      <div className={adminMainPaneClass('px-4 md:px-8 md:pt-8')}>
         <nav className="border-b-4 border-beaming-orange flex justify-start items-center pb-3 gap-4">
           <div className={adminPageTitleClass()}>Duplicates</div>
           {!isLoading && view === 'pairs' && (
@@ -687,7 +695,7 @@ const Index = () => {
                       if (!isActive) activateGroup(g);
                     }}
                   >
-                    <div className="flex items-center gap-3 mb-2 md:mb-3 flex-wrap">
+                    <div className={adminDupesGroupHeaderClass()}>
                       <input
                         type="checkbox"
                         checked={selectedGroups.has(g.key)}
@@ -702,20 +710,22 @@ const Index = () => {
                         {g.later_dates ? ` · ${g.later_dates} later date${g.later_dates === 1 ? '' : 's'} covered` : ''}
                       </span>
                       <span className="flex-1" />
-                      <button
-                        className="py-2 px-4 rounded-lg border border-stone-gray text-off-white hover:border-beaming-orange disabled:opacity-50 whitespace-nowrap"
-                        onClick={() => resolveGroup(g, 'keep_all')}
-                        disabled={busy}
-                      >
-                        Keep all [
-                      </button>
-                      <button
-                        className="py-2 px-4 rounded-lg border border-stone-gray text-off-white hover:border-red-500 hover:text-red-400 disabled:opacity-50 whitespace-nowrap"
-                        onClick={() => resolveGroup(g, 'delete_all')}
-                        disabled={busy}
-                      >
-                        Delete all ]
-                      </button>
+                      <div className={adminDupesGroupActionsClass()}>
+                        <button
+                          className="py-2 px-4 rounded-lg border border-stone-gray text-off-white hover:border-beaming-orange disabled:opacity-50 whitespace-nowrap"
+                          onClick={() => resolveGroup(g, 'keep_all')}
+                          disabled={busy}
+                        >
+                          {adminDupesKeepAllLabel()}
+                        </button>
+                        <button
+                          className="py-2 px-4 rounded-lg border border-stone-gray text-off-white hover:border-red-500 hover:text-red-400 disabled:opacity-50 whitespace-nowrap"
+                          onClick={() => resolveGroup(g, 'delete_all')}
+                          disabled={busy}
+                        >
+                          {adminDupesDeleteAllLabel()}
+                        </button>
+                      </div>
                     </div>
                     {reasonChips.length > 0 && (
                       <div className="flex flex-wrap gap-2 mb-4" aria-label="Why these look like duplicates">
