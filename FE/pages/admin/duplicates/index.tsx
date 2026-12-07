@@ -1,10 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import AdminSideBar from '../../../components/Admin/AdminSideBar';
+import { adminPageTitleClass } from '../../../utils/adminMobileLayout';
 import {
-  adminMainPaneClass,
-  adminPageTitleClass,
-} from '../../../utils/adminMobileLayout';
-import {
+  adminDupesChromeClass,
   adminDupesDeleteAllLabel,
   adminDupesEventColClass,
   adminDupesEventRowClass,
@@ -17,10 +15,13 @@ import {
   adminDupesKeepAllLabel,
   adminDupesKeepButtonClass,
   adminDupesListPadClass,
-  adminDupesMainPaneExtraClass,
+  adminDupesMainPaneClass,
   adminDupesPairsHelpText,
+  adminDupesScrollSpacerClass,
+  adminDupesSelectAllRowClass,
   adminDupesViewTabClass,
 } from '../../../utils/adminDupesCompare';
+import { shouldHideAdminChrome } from '../../../utils/adminEventsDense';
 import { IoIosInformationCircle } from 'react-icons/io';
 import { useStore } from '../../../store/store';
 import LoadingDialog from '../../../components/overlay/LoadingDialog';
@@ -99,6 +100,10 @@ const Index = () => {
   // Keyboard / restore help stays available but off by default — the tall
   // always-on paragraph ate the first screen of flyers (owner 2026-12-06).
   const [showHelp, setShowHelp] = useState(false);
+  // Hide title/tabs/select-all chrome on scroll-down (Manage Events pattern).
+  const [chromeHidden, setChromeHidden] = useState(false);
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+  const lastScrollTopRef = useRef(0);
   const [groups, setGroups] = useState<Group[]>([]);
   const [totalGroups, setTotalGroups] = useState(0);
   const [pendingTotal, setPendingTotal] = useState(0);
@@ -261,6 +266,8 @@ const Index = () => {
 
   useEffect(() => {
     setBusyIds(new Set());
+    setChromeHidden(false);
+    lastScrollTopRef.current = 0;
     if (view === 'pairs') fetchGroups(0);
     else fetchFlagged();
   }, [view]);
@@ -411,6 +418,29 @@ const Index = () => {
   }, [activeGroupKey, view]);
 
   useEffect(() => {
+    const el = scrollBodyRef.current;
+    if (!el) return;
+    const onScroll = () => {
+      const scrollTop = el.scrollTop;
+      setChromeHidden((currentlyHidden) =>
+        shouldHideAdminChrome({
+          scrollTop,
+          lastScrollTop: lastScrollTopRef.current,
+          currentlyHidden,
+        })
+      );
+      lastScrollTopRef.current = scrollTop;
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => el.removeEventListener('scroll', onScroll);
+  }, [view, isLoading]);
+
+  // An open help blurb should not float alone after the chrome slides away.
+  useEffect(() => {
+    if (chromeHidden) setShowHelp(false);
+  }, [chromeHidden]);
+
+  useEffect(() => {
     if (view !== 'pairs') return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -458,10 +488,18 @@ const Index = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, [view]);
 
+  const showPairsSelectAll = view === 'pairs' && !isLoading && groups.length > 0;
+  const showFlaggedSelectAll =
+    view === 'flagged' && !isLoading && flagged.length > 0;
+
   return (
     <div className="w-full flex h-full font-montserrat overflow-hidden">
-      <AdminSideBar currentPage="duplicates" />
-      <div className={adminMainPaneClass(adminDupesMainPaneExtraClass())}>
+      <AdminSideBar
+        currentPage="duplicates"
+        mobileTitle="Duplicates"
+        mobileBarHidden={chromeHidden}
+      />
+      <div className={adminDupesMainPaneClass()}>
         <nav className={adminDupesHeaderNavClass()}>
           <div className={adminPageTitleClass()}>Duplicates</div>
           {!isLoading && view === 'pairs' && (
@@ -471,40 +509,145 @@ const Index = () => {
           )}
         </nav>
 
-        <div className="flex items-center gap-2 mt-4 px-3">
-          {(['pairs', 'flagged'] as ViewMode[]).map((v) => (
+        {/* Tabs + select-all live in header chrome (not a list row). Phone:
+            fixed under the admin bar and hide on scroll-down with it. */}
+        <div className={adminDupesChromeClass(chromeHidden)}>
+          <div className="flex items-center gap-2 flex-wrap">
+            {(['pairs', 'flagged'] as ViewMode[]).map((v) => (
+              <button
+                key={v}
+                onClick={() => setView(v)}
+                className={adminDupesViewTabClass(view === v)}
+              >
+                {v === 'pairs' ? 'Duplicate pairs' : 'Previously flagged'}
+              </button>
+            ))}
             <button
-              key={v}
-              onClick={() => setView(v)}
-              className={adminDupesViewTabClass(view === v)}
+              type="button"
+              className="p-1 text-beaming-orange hover:opacity-80"
+              aria-label={showHelp ? 'Hide review tips' : 'Show review tips'}
+              aria-expanded={showHelp}
+              aria-controls="duplicates-help"
+              onClick={() => setShowHelp((open) => !open)}
             >
-              {v === 'pairs' ? 'Duplicate pairs' : 'Previously flagged'}
+              <IoIosInformationCircle className="w-5 h-5" />
             </button>
-          ))}
-          <button
-            type="button"
-            className="p-1 text-beaming-orange hover:opacity-80"
-            aria-label={showHelp ? 'Hide review tips' : 'Show review tips'}
-            aria-expanded={showHelp}
-            aria-controls="duplicates-help"
-            onClick={() => setShowHelp((open) => !open)}
-          >
-            <IoIosInformationCircle className="w-5 h-5" />
-          </button>
+            {!isLoading && view === 'pairs' && (
+              <span className="md:hidden text-sm text-stone-gray">
+                {totalGroups} group{totalGroups === 1 ? '' : 's'}
+              </span>
+            )}
+          </div>
+
+          {(showPairsSelectAll || showFlaggedSelectAll) && (
+            <div className={adminDupesSelectAllRowClass()}>
+              {showPairsSelectAll && (
+                <>
+                  <label className="flex items-center gap-2 text-sm cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={
+                        selectedGroups.size > 0 &&
+                        selectedGroups.size === groups.length
+                      }
+                      onChange={(e) =>
+                        setSelectedGroups(
+                          e.target.checked
+                            ? new Set(groups.map((g) => g.key))
+                            : new Set()
+                        )
+                      }
+                    />
+                    Select all loaded
+                  </label>
+                  {selectedGroups.size > 0 && (
+                    <>
+                      <span className="text-stone-gray text-sm">
+                        {selectedGroups.size} selected
+                      </span>
+                      <button
+                        className="py-1 px-3 rounded-lg border border-stone-gray text-off-white hover:border-beaming-orange disabled:opacity-50 text-sm"
+                        onClick={() => bulkGroups('keep_all')}
+                        disabled={bulkBusy}
+                      >
+                        Keep all of each
+                      </button>
+                      <button
+                        className="py-1 px-3 rounded-lg border border-stone-gray text-off-white hover:border-red-500 hover:text-red-400 disabled:opacity-50 text-sm"
+                        onClick={() => bulkGroups('delete_all')}
+                        disabled={bulkBusy}
+                      >
+                        Delete all of each
+                      </button>
+                      {bulkBusy && (
+                        <Spinner colorClass="text-beaming-orange" size={18} />
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+              {showFlaggedSelectAll && (
+                <>
+                  <label className="flex items-center gap-2 text-sm cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={
+                        selectedFlagged.size > 0 &&
+                        selectedFlagged.size === flagged.length
+                      }
+                      onChange={(e) =>
+                        setSelectedFlagged(
+                          e.target.checked
+                            ? new Set(flagged.map((ev) => ev.id))
+                            : new Set()
+                        )
+                      }
+                    />
+                    Select all loaded
+                  </label>
+                  {selectedFlagged.size > 0 && (
+                    <>
+                      <span className="text-stone-gray text-sm">
+                        {selectedFlagged.size} selected
+                      </span>
+                      <button
+                        className="py-1 px-3 rounded-lg border border-stone-gray text-off-white hover:border-beaming-orange disabled:opacity-50 text-sm"
+                        onClick={() => bulkFlagged('restore')}
+                        disabled={bulkBusy}
+                      >
+                        Restore selected
+                      </button>
+                      <button
+                        className="py-1 px-3 rounded-lg border border-stone-gray text-off-white hover:border-red-500 hover:text-red-400 disabled:opacity-50 text-sm"
+                        onClick={() => bulkFlagged('delete')}
+                        disabled={bulkBusy}
+                      >
+                        Delete selected
+                      </button>
+                      {bulkBusy && (
+                        <Spinner colorClass="text-beaming-orange" size={18} />
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {showHelp && (
+            <p
+              id="duplicates-help"
+              className="text-sm text-stone-gray max-w-3xl md:px-3"
+            >
+              {view === 'pairs'
+                ? adminDupesPairsHelpText()
+                : adminDupesFlaggedHelpText()}
+            </p>
+          )}
         </div>
 
-        {showHelp && (
-          <p
-            id="duplicates-help"
-            className="mt-2 px-3 text-sm text-stone-gray max-w-3xl"
-          >
-            {view === 'pairs'
-              ? adminDupesPairsHelpText()
-              : adminDupesFlaggedHelpText()}
-          </p>
-        )}
-
-        <div className={adminDupesListPadClass()}>
+        <div ref={scrollBodyRef} className={adminDupesListPadClass()}>
+          <div className={adminDupesScrollSpacerClass()} aria-hidden />
           {isLoading ? (
             <div className="w-full h-64 flex items-center justify-center">
               <Spinner colorClass="text-beaming-orange" size={48} />
@@ -524,7 +667,7 @@ const Index = () => {
             {/* Two different kinds of hidden row, kept apart on purpose: the
                 scraper's old flags are the restorable ones, and would be
                 buried under ~25k duplicate collapses if merged into one list. */}
-            <div className="flex gap-2 mb-4">
+            <div className="flex gap-2 mb-4 flex-wrap">
               {([['flagged', 'Flagged (old scraper)'],
                  ['merged', 'Hidden as duplicates'],
                  ['non_event', 'Hidden as not an event']] as const).map(([s, label]) => (
@@ -545,39 +688,6 @@ const Index = () => {
                   {label}
                 </button>
               ))}
-              {flagged.length > 0 && (
-                <label className="flex items-center gap-2 text-sm cursor-pointer ml-4">
-                  <input
-                    type="checkbox"
-                    checked={selectedFlagged.size > 0 && selectedFlagged.size === flagged.length}
-                    onChange={(e) =>
-                      setSelectedFlagged(e.target.checked
-                        ? new Set(flagged.map((ev) => ev.id))
-                        : new Set())}
-                  />
-                  Select all loaded
-                </label>
-              )}
-              {selectedFlagged.size > 0 && (
-                <>
-                  <span className="text-stone-gray text-sm">{selectedFlagged.size} selected</span>
-                  <button
-                    className="py-1 px-3 rounded-lg border border-stone-gray text-off-white hover:border-beaming-orange disabled:opacity-50 text-sm"
-                    onClick={() => bulkFlagged('restore')}
-                    disabled={bulkBusy}
-                  >
-                    Restore selected
-                  </button>
-                  <button
-                    className="py-1 px-3 rounded-lg border border-stone-gray text-off-white hover:border-red-500 hover:text-red-400 disabled:opacity-50 text-sm"
-                    onClick={() => bulkFlagged('delete')}
-                    disabled={bulkBusy}
-                  >
-                    Delete selected
-                  </button>
-                  {bulkBusy && <Spinner colorClass="text-beaming-orange" size={18} />}
-                </>
-              )}
             </div>
             {flagged.length === 0 ? (
               <div className="w-full h-64 flex flex-col items-center justify-center gap-2">
@@ -668,41 +778,6 @@ const Index = () => {
             </div>
           ) : (
             <div className="flex flex-col gap-8 max-w-6xl">
-              {/* Bulk toolbar */}
-              <div className="flex items-center gap-3 flex-wrap">
-                <label className="flex items-center gap-2 text-sm cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={selectedGroups.size > 0 && selectedGroups.size === groups.length}
-                    onChange={(e) =>
-                      setSelectedGroups(e.target.checked
-                        ? new Set(groups.map((g) => g.key))
-                        : new Set())}
-                  />
-                  Select all loaded
-                </label>
-                {selectedGroups.size > 0 && (
-                  <>
-                    <span className="text-stone-gray text-sm">{selectedGroups.size} selected</span>
-                    <button
-                      className="py-1 px-3 rounded-lg border border-stone-gray text-off-white hover:border-beaming-orange disabled:opacity-50 text-sm"
-                      onClick={() => bulkGroups('keep_all')}
-                      disabled={bulkBusy}
-                    >
-                      Keep all of each
-                    </button>
-                    <button
-                      className="py-1 px-3 rounded-lg border border-stone-gray text-off-white hover:border-red-500 hover:text-red-400 disabled:opacity-50 text-sm"
-                      onClick={() => bulkGroups('delete_all')}
-                      disabled={bulkBusy}
-                    >
-                      Delete all of each
-                    </button>
-                    {bulkBusy && <Spinner colorClass="text-beaming-orange" size={18} />}
-                  </>
-                )}
-              </div>
-
               {groups.map((g) => {
                 const busy = busyIds.has(g.key) || bulkBusy;
                 const labels = groupHeaderLabels({
