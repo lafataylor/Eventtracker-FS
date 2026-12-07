@@ -70,9 +70,22 @@ export function adminDupesGroupCardClass(isActive: boolean): string {
 }
 
 /**
- * Main pane chrome for /duplicates only. Tighter than the generic md:pt-8
- * so the title + count between the orange rules take less vertical room
- * (owner 2026-12-06).
+ * Main pane for /duplicates. Own class (not adminMainPaneClass) so mobile
+ * can use pt-0 + an in-flow spacer under the fixed hide-on-scroll chrome,
+ * same LAF-81 lesson as Manage Events — toggling pt-* jumps the list.
+ * Desktop keeps a short md:pt-4 title band (owner 2026-12-06).
+ */
+export function adminDupesMainPaneClass(): string {
+  return (
+    'min-w-0 flex-1 h-full font-montserrat flex flex-col text-off-white ' +
+    'overflow-x-hidden overflow-y-hidden ' +
+    'px-4 md:px-8 pt-0 md:pt-4'
+  );
+}
+
+/**
+ * @deprecated Prefer adminDupesMainPaneClass(); kept so older tests that
+ * imported the extra-string helper still resolve during the chrome move.
  */
 export function adminDupesMainPaneExtraClass(): string {
   return 'px-4 md:px-8 md:pt-4';
@@ -80,21 +93,78 @@ export function adminDupesMainPaneExtraClass(): string {
 
 /**
  * Duplicates page title row (title + count above the orange rule).
- * pb-1.5 instead of pb-3 to shorten the header band.
+ * Desktop only — phone uses AdminSideBar's mobile title. pb-1.5 shortens
+ * the header band (owner 2026-12-06).
  */
 export function adminDupesHeaderNavClass(): string {
   return (
-    'border-b-4 border-beaming-orange flex justify-start items-center pb-1.5 gap-4'
+    'hidden md:flex border-b-4 border-beaming-orange justify-start ' +
+    'items-center pb-1.5 gap-4'
   );
 }
 
 /**
- * Space under the Duplicate pairs / Previously flagged tabs before the
- * first group (or flagged) card. A little more than the old py-8 top pad
- * (owner 2026-12-06).
+ * Fixed mobile admin bar height (matches AdminSideBar h-14 / Events).
+ */
+export const ADMIN_DUPES_MOBILE_HEADER_PX = 56;
+
+/**
+ * Tabs + select-all band under the mobile header when both rows show.
+ * Tabs ~40 + select-all ~48; spacer uses this max so the list never sits
+ * under the fixed chrome. Extra air before the first group is list pad.
+ */
+export const ADMIN_DUPES_MOBILE_PAGE_CHROME_PX = 88;
+
+/** Full mobile clearance: hamburger bar + page chrome (spacer height). */
+export const ADMIN_DUPES_MOBILE_CHROME_PX =
+  ADMIN_DUPES_MOBILE_HEADER_PX + ADMIN_DUPES_MOBILE_PAGE_CHROME_PX;
+
+/**
+ * Tabs + "Select all loaded" chrome.
+ * Phone: fixed under the 56px admin bar; slides away with it on scroll-down
+ * (Manage Events hide-on-scroll pattern). Desktop: static under the title
+ * so select-all lives in the header band, not a list row (LAF-208).
+ */
+export function adminDupesChromeClass(chromeHidden: boolean): string {
+  const hide = chromeHidden
+    ? '-translate-y-[calc(100%+56px)] pointer-events-none'
+    : 'translate-y-0';
+  return (
+    'fixed left-0 right-0 top-[56px] z-[35] ' +
+    'box-border flex flex-col justify-center gap-2 ' +
+    'px-3 py-2 bg-midnight border-b border-beaming-orange/30 ' +
+    'transition-transform duration-200 ease-out ' +
+    hide +
+    ' ' +
+    'md:static md:translate-y-0 md:pointer-events-auto ' +
+    'md:px-0 md:py-0 md:mt-4 md:bg-transparent ' +
+    'md:border-b-0 md:transition-none md:z-auto'
+  );
+}
+
+/**
+ * In-flow spacer at the top of the Duplicates scroll content (phone only).
+ * Clears fixed header (56) + tabs/select-all (88). Scrolls away so chrome
+ * can translate off without shrinking scrollHeight (LAF-81 / LAF-208).
+ */
+export function adminDupesScrollSpacerClass(): string {
+  return 'md:hidden shrink-0 w-full h-[144px] pointer-events-none';
+}
+
+/**
+ * Scroll body under the header chrome. Phone clearance for the fixed bar is
+ * the spacer; this top pad is the visible air under tabs/select-all before
+ * the first orange group. #180's pt-10 still read tight (owner screenshot
+ * 2026-12-06); moving select-all into the chrome also dropped the old
+ * in-list gap-8, so bump past both (pt-12 / md:pt-14) without going huge.
  */
 export function adminDupesListPadClass(): string {
-  return 'flex-1 w-full overflow-y-auto pt-10 pb-8';
+  return 'flex-1 w-full overflow-y-auto pt-12 md:pt-14 pb-8';
+}
+
+/** Select-all + bulk actions row inside the header chrome (only when mounted). */
+export function adminDupesSelectAllRowClass(): string {
+  return 'flex items-center gap-3 flex-wrap';
 }
 
 /** Group header row: title/meta may wrap; actions stay one unit. */
