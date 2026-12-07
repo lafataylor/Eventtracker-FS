@@ -367,6 +367,31 @@ class GroupVerdictTests(GroupFixtureMixin, TestCase):
         self.assertEqual(BlacklistedLink.objects.count(), 3)
         self.assertFalse(EventMatch.objects.filter(id__in=self.ids).exists())
 
+    def test_delete_all_with_match_ids_from_two_groups_clears_both(self):
+        # Owner 2026-12-06: Select all loaded → Delete all must remove every
+        # selected group. One resolve with all selected match_ids (what the
+        # FE bulk bar now sends) deletes every member, not only the first card.
+        a, b = self._ev('group1 A'), self._ev('group1 B')
+        c, d = self._ev('group2 A'), self._ev('group2 B')
+        p1, p2 = self._pair(a, b), self._pair(c, d)
+        r = self._resolve_group([p1.id, p2.id], 'delete_all')
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(Event.objects.filter(id__in=[a.id, b.id, c.id, d.id]).exists())
+        self.assertEqual(BlacklistedLink.objects.count(), 4)
+        self.assertFalse(EventMatch.objects.filter(id__in=[p1.id, p2.id]).exists())
+
+    def test_delete_all_with_shared_event_across_weak_pairs_deletes_every_side(self):
+        # Weak pairs stay separate review cards but can share an event. A
+        # per-group loop deleted the first card, cascade-dropped the second
+        # match, and left the leftover listing on the site.
+        a, b, c = self._ev('shared A'), self._ev('B only'), self._ev('C only')
+        p1 = self._pair(a, b, score=85.0, match_type='same_place_day')
+        p2 = self._pair(a, c, score=85.0, match_type='same_place_day')
+        r = self._resolve_group([p1.id, p2.id], 'delete_all')
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(Event.objects.filter(id__in=[a.id, b.id, c.id]).exists())
+        self.assertEqual(BlacklistedLink.objects.count(), 3)
+
     def test_keep_needs_a_member_of_the_group(self):
         stranger = self._ev('stranger')
         r = self._resolve_group(self.ids, 'keep', keep_id=stranger.id)

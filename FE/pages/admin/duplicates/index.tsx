@@ -49,6 +49,7 @@ import {
   groupReasonChips,
   idsToKeep,
   initialKeepId,
+  matchIdsForSelectedGroups,
   reviewKeyAction,
   togglePinned,
 } from '../../../utils/duplicateReview';
@@ -272,6 +273,54 @@ const Index = () => {
     else fetchFlagged();
   }, [view]);
 
+  // --- bulk selection (owner: "select multiple / select all and delete") ---
+  const [selectedGroups, setSelectedGroups] = useState<Set<number>>(new Set());
+  const [selectedFlagged, setSelectedFlagged] = useState<Set<number>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const toggleGroup = (key: number) =>
+    setSelectedGroups((prev) => {
+      const next = new Set(prev);
+      next.has(key) ? next.delete(key) : next.add(key);
+      return next;
+    });
+  const toggleFlagged = (id: number) =>
+    setSelectedFlagged((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+
+  // Bulk = one resolve with every selected group's match_ids, then refetch.
+  // A per-group loop stopped after the first when later calls saw empty
+  // pending (shared events across weak cards) or failed mid-flight
+  // (owner 2026-12-06: Select all loaded → Delete all left the rest).
+  const bulkGroups = async (action: 'keep_all' | 'delete_all') => {
+    const picked = groups.filter((g) => selectedGroups.has(g.key));
+    if (picked.length === 0) return;
+    if (action === 'delete_all' &&
+        !window.confirm(`Delete every event of ${picked.length} selected group${picked.length === 1 ? '' : 's'}? ` +
+                        'Their Instagram posts will be blacklisted so the nightly scan cannot re-add them. ' +
+                        'This cannot be undone.')) return;
+    if (!(await requestMiddleware(dispatch))) return;
+    setBulkBusy(true);
+    const matchIds = matchIdsForSelectedGroups(groups, selectedGroups);
+    let ok = 0, failed = 0;
+    try {
+      await resolveEventMatchGroup(matchIds, action);
+      ok = picked.length;
+    } catch (error) {
+      // axiosClient rejects with a string, so status is not readable here;
+      // treat a hard failure as "none of the selection finished".
+      failed = picked.length;
+    }
+    setSelectedGroups(new Set());
+    setBulkBusy(false);
+    notify(failed === 0
+      ? `${ok} group${ok === 1 ? '' : 's'} ${action === 'delete_all' ? 'deleted' : 'kept'}.`
+      : `${ok} done, ${failed} failed — the rest are still in the list.`, failed > 0);
+    reloadLoadedGroups();
+  };
+
   // One verdict for a whole group. The server hides, rejects or deletes
   // every member and carries the verdict to the other dates of the same
   // posts, so the group (and its later-week twins) leave the list together.
@@ -281,6 +330,15 @@ const Index = () => {
     keepId?: number,
     keepIds?: number[],
   ) => {
+    // Select-all then Delete all / Keep all on any checked card (or ]) must
+    // clear every selected group, not only the active one (owner 2026-12-06).
+    if (
+      (action === 'keep_all' || action === 'delete_all') &&
+      selectedGroups.size > 1 &&
+      selectedGroups.has(g.key)
+    ) {
+      return bulkGroups(action);
+    }
     if (action === 'delete_all' &&
         !window.confirm(`Delete all ${g.events.length} events of this group? Their posts will be blacklisted. This cannot be undone.`)) return;
     if (!(await requestMiddleware(dispatch))) return;
@@ -301,51 +359,6 @@ const Index = () => {
     }
   };
 
-  // --- bulk selection (owner: "select multiple / select all and delete") ---
-  const [selectedGroups, setSelectedGroups] = useState<Set<number>>(new Set());
-  const [selectedFlagged, setSelectedFlagged] = useState<Set<number>>(new Set());
-  const [bulkBusy, setBulkBusy] = useState(false);
-  const toggleGroup = (key: number) =>
-    setSelectedGroups((prev) => {
-      const next = new Set(prev);
-      next.has(key) ? next.delete(key) : next.add(key);
-      return next;
-    });
-  const toggleFlagged = (id: number) =>
-    setSelectedFlagged((prev) => {
-      const next = new Set(prev);
-      next.has(id) ? next.delete(id) : next.add(id);
-      return next;
-    });
-
-  // Bulk = a sequential loop over the group endpoint, then one refetch.
-  // Sequential on purpose: SQLite serialises writes anyway.
-  const bulkGroups = async (action: 'keep_all' | 'delete_all') => {
-    const picked = groups.filter((g) => selectedGroups.has(g.key));
-    if (picked.length === 0) return;
-    if (action === 'delete_all' &&
-        !window.confirm(`Delete every event of ${picked.length} selected group${picked.length === 1 ? '' : 's'}? ` +
-                        'Their Instagram posts will be blacklisted so the nightly scan cannot re-add them. ' +
-                        'This cannot be undone.')) return;
-    if (!(await requestMiddleware(dispatch))) return;
-    setBulkBusy(true);
-    let ok = 0, failed = 0;
-    for (const g of picked) {
-      try {
-        await resolveEventMatchGroup(g.pairs.map((p) => p.match_id), action);
-        ok++;
-      } catch (error) {
-        if ((error as any)?.response?.status === 404) ok++;
-        else failed++;
-      }
-    }
-    setSelectedGroups(new Set());
-    setBulkBusy(false);
-    notify(failed === 0
-      ? `${ok} group${ok === 1 ? '' : 's'} ${action === 'delete_all' ? 'deleted' : 'kept'}.`
-      : `${ok} done, ${failed} failed — the rest are still in the list.`, failed > 0);
-    reloadLoadedGroups();
-  };
   const bulkFlagged = async (kind: 'restore' | 'delete') => {
     const ids = flagged.filter((e) => selectedFlagged.has(e.id)).map((e) => e.id);
     if (ids.length === 0) return;
