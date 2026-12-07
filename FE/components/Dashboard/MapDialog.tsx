@@ -13,6 +13,7 @@ import Spinner from '../Spinner';
 import BottomDrawer from './BottomDrawer';
 import { resolveGoogleMapsMapId } from '../../utils/googleMapsMapId';
 import { isPlaceholderCaliforniaCenter } from '../../utils/geocodeConstants';
+import { buildExternalMapsUrls } from '../../utils/externalMapsUrls';
 
 interface MapDialogProps {
   setIsMapDialogOpen: (open: boolean) => void;
@@ -117,14 +118,11 @@ const MapDialog: React.FC<MapDialogProps> = ({ setIsMapDialogOpen }) => {
   const [state, dispatch] = useStore();
   const { mapDialog, loader } = state;
 
-  const mapQuery = encodeURIComponent(mapDialog.location);
-
   // Open in Maps uses the address string — that path stayed correct while the
   // preview pin used failed-geocode fallback coords near Fresno.
-  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${mapQuery}`;
-  const geoUrl = `geo:0,0?q=${mapQuery}`;
-  const appleMapsUrl = `https://maps.apple.com/?q=${mapQuery}`;
-  const googleMapsIOSUrl = `comgooglemaps://?q=${mapQuery}`;
+  const { googleWeb, androidGeo, appleMaps, googleIos } = buildExternalMapsUrls(
+    mapDialog.location
+  );
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
@@ -142,24 +140,26 @@ const MapDialog: React.FC<MapDialogProps> = ({ setIsMapDialogOpen }) => {
 
   const handleOpenMaps = () => {
     if (isMobile) {
+      // Chooser lives in BottomDrawer (z above this dialog). Without that
+      // stack, the sheet opens under the map and looks like a dead button.
       setIsDrawerOpen(true);
     } else {
-      window.open(mapsUrl, '_blank');
+      window.open(googleWeb, '_blank', 'noopener,noreferrer');
     }
   };
 
   const openGoogleMapApp = () => {
     if (deviceType === 'ios') {
-      window.location.href = googleMapsIOSUrl;
+      window.location.href = googleIos;
     } else if (deviceType === 'android') {
-      window.location.href = geoUrl;
+      window.location.href = androidGeo;
     }
     setIsDrawerOpen(false);
   };
 
   const openAppleMapApp = () => {
     if (deviceType === 'ios') {
-      window.location.href = appleMapsUrl;
+      window.location.href = appleMaps;
     }
     setIsDrawerOpen(false);
   };
