@@ -13,8 +13,11 @@ import {
   adminDupesGroupActionsClass,
   adminDupesGroupCardClass,
   adminDupesGroupHeaderClass,
+  adminDupesHeaderNavClass,
   adminDupesKeepAllLabel,
   adminDupesKeepButtonClass,
+  adminDupesListPadClass,
+  adminDupesMainPaneExtraClass,
   adminDupesPairsHelpText,
   adminDupesViewTabClass,
 } from '../../../utils/adminDupesCompare';
@@ -458,11 +461,11 @@ const Index = () => {
   return (
     <div className="w-full flex h-full font-montserrat overflow-hidden">
       <AdminSideBar currentPage="duplicates" />
-      <div className={adminMainPaneClass('px-4 md:px-8 md:pt-8')}>
-        <nav className="border-b-4 border-beaming-orange flex justify-start items-center pb-3 gap-4">
+      <div className={adminMainPaneClass(adminDupesMainPaneExtraClass())}>
+        <nav className={adminDupesHeaderNavClass()}>
           <div className={adminPageTitleClass()}>Duplicates</div>
           {!isLoading && view === 'pairs' && (
-            <div className="text-lg text-stone-gray self-end pb-1">
+            <div className="text-lg text-stone-gray self-end pb-0.5">
               {totalGroups} group{totalGroups === 1 ? '' : 's'} to review ({pendingTotal} pair{pendingTotal === 1 ? '' : 's'})
             </div>
           )}
@@ -501,7 +504,7 @@ const Index = () => {
           </p>
         )}
 
-        <div className="flex-1 w-full overflow-y-auto py-8">
+        <div className={adminDupesListPadClass()}>
           {isLoading ? (
             <div className="w-full h-64 flex items-center justify-center">
               <Spinner colorClass="text-beaming-orange" size={48} />
