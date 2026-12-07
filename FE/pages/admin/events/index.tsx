@@ -724,7 +724,7 @@ const Index = () => {
             adminEventsDenseContentPadClass()
           }
         >
-          {/* In-flow spacer (not sticky pt-*) so fixed header+toolbar
+          {/* In-flow spacer (not sticky pt-*) so fixed header+toolbar+city
               clear the first card; scrolls away when chrome hides via
               transform only — no layout jump / stuck scroll (LAF-81). */}
           <div
@@ -738,6 +738,7 @@ const Index = () => {
                 value={selectedCity}
                 onChange={onCityChange}
                 selectControl={selectControl}
+                chromeHidden={chromeHidden}
               />
             ) : null}
             <div className="text-sm text-stone-gray px-1 mb-2">

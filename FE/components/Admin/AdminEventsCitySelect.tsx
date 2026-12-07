@@ -4,6 +4,7 @@ import {
   AdminEventsCityOption,
   filterAdminEventsCityOptions,
 } from '../../utils/adminEventsCity';
+import { adminEventsDenseCityBarClass } from '../../utils/adminEventsDense';
 import { mobileSafeInputTextClass } from '../../utils/mobileSafeInputText';
 
 interface AdminEventsCitySelectProps {
@@ -12,19 +13,28 @@ interface AdminEventsCitySelectProps {
   onChange: (city: string) => void;
   /** Select / Done control rendered beside the closed trigger. */
   selectControl?: React.ReactNode;
+  /**
+   * When set, the bar joins the Manage Events hide-on-scroll chrome
+   * (fixed under header+toolbar on phone). Omit only in isolated tests.
+   */
+  chromeHidden?: boolean;
 }
 
 /**
- * Sticky orange city dropdown for Manage Events (LAF-124).
+ * City dropdown for Manage Events (LAF-124).
  * Closed: city name + event count (and optional Select). Open: searchable
  * list of All cities + four metros with counts — same shape as Manage
  * Accounts, orange chrome to match the old accordion header.
+ *
+ * 2026-12-06 (LAF-203): on phone this is part of the fixed header stack and
+ * hides with it — not a mid-list pin that stays after the header scrolls away.
  */
 const AdminEventsCitySelect = ({
   options,
   value,
   onChange,
   selectControl,
+  chromeHidden = false,
 }: AdminEventsCitySelectProps) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -62,16 +72,18 @@ const AdminEventsCitySelect = ({
     };
   }, [open]);
 
+  // Close the menu when chrome hides so an open list does not float alone.
+  useEffect(() => {
+    if (chromeHidden) setOpen(false);
+  }, [chromeHidden]);
+
   return (
     <div
       ref={rootRef}
-      className={
-        'sticky top-[120px] md:top-0 z-[34] -mx-3 md:mx-0 px-3 md:px-0 ' +
-        'bg-midnight/95 md:bg-transparent backdrop-blur-sm md:backdrop-blur-none ' +
-        'py-2 mb-2'
-      }
+      className={adminEventsDenseCityBarClass(chromeHidden)}
+      onClick={(e) => e.stopPropagation()}
     >
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 w-full min-w-0">
         <div className="relative min-w-0 flex-1 z-[5]">
           <button
             type="button"
@@ -83,7 +95,7 @@ const AdminEventsCitySelect = ({
             }}
             className={
               'w-full flex items-center gap-2.5 rounded-xl bg-beaming-orange ' +
-              'px-3.5 py-3 text-left border border-beaming-orange-dark ' +
+              'px-3.5 py-2.5 md:py-3 text-left border border-beaming-orange-dark ' +
               'hover:brightness-95'
             }
           >
