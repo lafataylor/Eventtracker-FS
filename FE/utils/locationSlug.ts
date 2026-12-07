@@ -186,12 +186,15 @@ export const redirectHyphenatedCityPath = (pathname: string): string | null => {
   return `/${prefix}${slug.replace(/-/g, '')}/`;
 };
 
-// --- PWA / Add to Home Screen (LAF-184) ---------------------------------
+// --- PWA / Add to Home Screen (LAF-184 / LAF-209) -----------------------
 // Kept in this file (no sibling imports) so node --test can load it.
 // #163 set start_url "/"; icons saved from /losangeles/ opened Mexico City.
 // Prefer the current city path; "/" falls through middleware → lastCity.
+// 2026-12-06: Admin Add to Home Screen also hit "/" (public city) — use
+// /admin/ for any /admin… page (LAF-209).
 
 export const WEB_MANIFEST_PATH = '/api/manifest';
+export const ADMIN_PWA_START_URL = '/admin/';
 
 /** Path only (no query/hash), with a trailing slash to match trailingSlash. */
 export const normalizeAppPath = (raw: string): string => {
@@ -200,12 +203,19 @@ export const normalizeAppPath = (raw: string): string => {
   return path.endsWith('/') ? path : `${path}/`;
 };
 
+/** True for /admin and /admin/... (normalized trailing slash). */
+export const isAdminAppPath = (asPath: string): boolean => {
+  const path = normalizeAppPath(asPath);
+  return path === ADMIN_PWA_START_URL || path.startsWith('/admin/');
+};
+
 /**
- * City page → that city's path. Anything else → "/" so lastCity / default
- * can decide (Favorites, About, share landings, root).
+ * City page → that city's path. Admin → /admin/. Anything else → "/" so
+ * lastCity / default can decide (Favorites, About, share landings, root).
  */
 export const pwaStartUrlFromPath = (asPath: string): string => {
   const path = normalizeAppPath(asPath);
+  if (isAdminAppPath(path)) return ADMIN_PWA_START_URL;
   const slug = citySlugFromPath(path);
   if (!slug) return '/';
   const isEs = path === '/es/' || path.startsWith('/es/');
@@ -213,8 +223,9 @@ export const pwaStartUrlFromPath = (asPath: string): string => {
 };
 
 /**
- * Only allow /{city}/ or /es/{city}/ (or root). Rejects absolute URLs,
- * protocol-relative hosts, and reserved site sections.
+ * Only allow /{city}/, /es/{city}/, /admin/, or root. Rejects absolute
+ * URLs, protocol-relative hosts, and other reserved site sections.
+ * Admin deep links (events, duplicates, …) canonicalize to /admin/.
  */
 export const sanitizeManifestStartUrl = (
   raw?: string | string[] | null
@@ -231,6 +242,8 @@ export const sanitizeManifestStartUrl = (
   if (path === '/') return '/';
   if (!path.startsWith('/') || path.startsWith('//')) return '/';
   if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(path)) return '/';
+
+  if (isAdminAppPath(path)) return ADMIN_PWA_START_URL;
 
   const segments = path.split('/').filter(Boolean);
   if (segments.length === 1) {
