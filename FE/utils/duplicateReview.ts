@@ -82,6 +82,29 @@ export function idsToKeep(picks: number[], focus: number | null): number[] {
   return ids;
 }
 
+/**
+ * Match ids for every selected review group, in on-screen order.
+ *
+ * Bulk Delete all / Keep all used to POST one group at a time. A later call
+ * could see empty pending (shared event already cascade-deleted) or fail
+ * mid-flight, so only the first group disappeared (owner 2026-12-06). The
+ * page now sends this flat list in one resolve call.
+ */
+export function matchIdsForSelectedGroups(
+  groups: { key: number; pairs: { match_id: number }[] }[],
+  selected: Iterable<number>,
+): number[] {
+  const keys = selected instanceof Set ? selected : new Set(selected);
+  const ids: number[] = [];
+  for (const g of groups) {
+    if (!keys.has(g.key)) continue;
+    for (const p of g.pairs) {
+      ids.push(p.match_id);
+    }
+  }
+  return ids;
+}
+
 // Mirrors API/API/event/dedupe.py STRONG_GROUP_SCORE (venue-anchor / ~90+).
 const STRONG_GROUP_SCORE = 90;
 

@@ -13,10 +13,14 @@ import {
   groupReasonChips,
   idsToKeep,
   initialKeepId,
+  matchIdsForSelectedGroups,
   moveFocus,
   reviewKeyAction,
   togglePinned,
 } from './duplicateReview.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 test('the suggested flyer is the starting pick', () => {
   assert.equal(initialKeepId([10, 20, 30], 20), 20);
@@ -54,6 +58,33 @@ test('enter keeps, brackets keep-all and delete-all, arrows only move', () => {
   assert.deepEqual(reviewKeyAction('ArrowRight'), { type: 'arrow', direction: 1 });
   assert.deepEqual(reviewKeyAction('ArrowLeft'), { type: 'arrow', direction: -1 });
   assert.equal(reviewKeyAction('x'), null);
+});
+
+test('bulk delete collects match ids from every selected group', () => {
+  // Owner 2026-12-06: Select all loaded → Delete all must cover each
+  // selected group, not stop after the first card's pairs.
+  const groups = [
+    { key: 10, pairs: [{ match_id: 101 }, { match_id: 102 }] },
+    { key: 20, pairs: [{ match_id: 201 }] },
+    { key: 30, pairs: [{ match_id: 301 }, { match_id: 302 }] },
+  ];
+  assert.deepEqual(
+    matchIdsForSelectedGroups(groups, new Set([10, 30])),
+    [101, 102, 301, 302],
+  );
+  assert.deepEqual(matchIdsForSelectedGroups(groups, [20]), [201]);
+  assert.deepEqual(matchIdsForSelectedGroups(groups, new Set()), []);
+});
+
+test('duplicates page posts one bulk resolve for the whole selection', () => {
+  const page = path.join(
+    path.dirname(fileURLToPath(import.meta.url)),
+    '../pages/admin/duplicates/index.tsx',
+  );
+  const src = fs.readFileSync(page, 'utf8');
+  assert.match(src, /matchIdsForSelectedGroups\(groups, selectedGroups\)/);
+  assert.match(src, /await resolveEventMatchGroup\(matchIds, action\)/);
+  assert.doesNotMatch(src, /for \(const g of picked\)/);
 });
 
 test('space pins a second listing and never leaves the set empty', () => {
