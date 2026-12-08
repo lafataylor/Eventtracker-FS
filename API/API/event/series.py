@@ -44,9 +44,46 @@ Cross-post repeats are the dedupe's job, with its own evidence rules: a title
 alone must never collapse two posts.
 """
 
+import re
+
 
 def _norm(value):
     return (value or '').strip().lower()
+
+
+# Same patterns as c_admin.post_ingest.shortcode_from_url / migration 0010,
+# kept here so event.series does not import the scraper package.
+_POST_RE = re.compile(r'/(?:p|reel|tv)/([^/?#]+)')
+_STORY_RE = re.compile(r'/stories/[^/]+/(\d+)')
+
+
+def shortcode_from_url(url):
+    """Parse an Instagram post id from a /p/, /reel/, /tv/, or stories URL."""
+    if not url:
+        return None
+    story = _STORY_RE.search(url)
+    if story:
+        return f'story_{story.group(1)}'[:100]
+    post = _POST_RE.search(url)
+    return post.group(1)[:100] if post else None
+
+
+def instagram_post_id(event):
+    """Stable Instagram post identity for grouping / series / same-post skips.
+
+    Prefer the stored shortcode; if it is blank, parse orig_link so a reel URL
+    and a /p/ URL for the same post count as one identity. Without this,
+    later-week duplicate collapse and exact re-scrape grouping treat the same
+    flyer as two posts (LAF-218). Falls back to the raw link, then the row id.
+    """
+    if getattr(event, 'shortcode', None):
+        return event.shortcode
+    parsed = shortcode_from_url(getattr(event, 'orig_link', None))
+    if parsed:
+        return parsed
+    if getattr(event, 'orig_link', None):
+        return event.orig_link
+    return ('id', event.id)
 
 
 def series_key(event):
@@ -56,7 +93,7 @@ def series_key(event):
     — so identical thumbs override title splits without changing how a keep
     or reject travels across nights of a titled series.
     """
-    post = event.shortcode or event.orig_link or ('id', event.id)
+    post = instagram_post_id(event)
     name = _norm(event.name)
     if name:
         return (post, 'title', name)
@@ -70,7 +107,7 @@ def _identity_keys(event):
     dhash collapse Lodge Room-style roundups where extraction named each
     artist but reused one calendar image.
     """
-    post = event.shortcode or event.orig_link or ('id', event.id)
+    post = instagram_post_id(event)
     keys = []
     name = _norm(event.name)
     thumb = (event.orig_thumb or '').strip()
