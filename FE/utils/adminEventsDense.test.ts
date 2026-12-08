@@ -78,41 +78,47 @@ test('in-flow spacer clears header+toolbar+city and is mobile-only', () => {
   assert.match(cls, /\bpointer-events-none\b/);
 });
 
-test('edit overlay clears dense chrome without changing list spacer (LAF-91)', () => {
-  // Default (public / non-dense admin): full-viewport overlay above city header.
+test('edit overlay stacks above city bar and dense chrome (LAF-219)', () => {
+  // Public and Manage Events share one full-viewport sheet. City sticky
+  // Search is z-50; Manage Events header/toolbar/city are z-40/35/34.
+  // Dense used to sit at z-20 under a top-[184px] offset so chrome stayed
+  // visible — the orange city bar still painted across the edit dialog
+  // (owner 2026-12-07: "Berlin 221 events" over The Dark Monday).
   const plain = adminEventsDenseEditOverlayClass(false);
   assert.match(plain, /\bfixed\b/);
   assert.match(plain, /\btop-0\b/);
   assert.match(plain, /\bh-full\b/);
-  assert.doesNotMatch(plain, /top-\[184px\]/);
-  // LAF-179: city sticky Search header is z-50; sheet must cover it so the
-  // close X is tappable (was z-20 under the header on phone).
   assert.match(plain, /z-\[60\]/);
   assert.doesNotMatch(plain, /(?:^|\s)z-20(?:\s|$)/);
+  assert.doesNotMatch(plain, /top-\[184px\]/);
   // LAF-183: dim the city list under the sheet (was transparent; list peeked).
   assert.match(plain, /bg-black\/70/);
 
-  // Manage Events mobile: sit below header(56)+toolbar(64)+city(64).
   const dense = adminEventsDenseEditOverlayClass(true);
-  assert.match(dense, /top-\[184px\]/);
-  assert.match(dense, /h-\[calc\(100%-184px\)\]/);
-  assert.match(dense, /\bmd:top-0\b/);
-  assert.match(dense, /\bmd:h-full\b/);
-  assert.match(dense, /(?:^|\s)z-20(?:\s|$)/);
-  assert.doesNotMatch(dense, /z-\[60\]/);
-  // Must not reuse / alter the list in-flow spacer contract (LAF-81 / #66).
+  assert.match(dense, /\bfixed\b/);
+  assert.match(dense, /\btop-0\b/);
+  assert.match(dense, /\bh-full\b/);
+  assert.match(dense, /z-\[60\]/);
+  assert.match(dense, /bg-black\/70/);
+  assert.doesNotMatch(dense, /(?:^|\s)z-20(?:\s|$)/);
+  assert.doesNotMatch(dense, /top-\[184px\]/);
+  assert.doesNotMatch(dense, /h-\[calc\(100%-184px\)\]/);
+
+  // City bar / toolbar / header must stay below the sheet.
+  const cityBar = adminEventsDenseCityBarClass(false);
+  assert.match(cityBar, /z-\[34\]/);
+  const toolbar = adminEventsDenseToolbarClass(false);
+  assert.match(toolbar, /z-\[35\]/);
+
+  // List in-flow spacer contract unchanged (LAF-81 / #66 / LAF-203).
   const spacer = adminEventsDenseScrollSpacerClass();
   assert.match(spacer, /h-\[184px\]/);
   assert.match(spacer, /\bmd:hidden\b/);
 });
 
-test('edit sheet keeps small mobile gap under dense overlay offset', () => {
+test('edit sheet keeps standard gap once overlay is full-viewport', () => {
   assert.equal(adminEventsDenseEditSheetClass(false), 'my-10');
-  const dense = adminEventsDenseEditSheetClass(true);
-  assert.match(dense, /\bmt-3\b/);
-  assert.match(dense, /\bmb-10\b/);
-  assert.match(dense, /\bmd:my-10\b/);
-  assert.doesNotMatch(dense, /(?:^|\s)my-10(?:\s|$)/);
+  assert.equal(adminEventsDenseEditSheetClass(true), 'my-10');
 });
 
 test('toolbar is one fixed h-16 row under the header and slides away when hidden', () => {

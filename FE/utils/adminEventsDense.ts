@@ -102,49 +102,38 @@ export function adminEventsDenseScrollSpacerClass(): string {
 /**
  * Fixed EventDetails / EventCreate overlay.
  *
- * Public (denseAdminChrome false): full-viewport sheet above the city-page
- * sticky search header. City pages pin that nav at z-50 so Radar/Maps cannot
- * cover the city switcher (2026-12-04); with the old z-20 sheet the header
- * hid the title + close X on phone (LAF-179, "Donation Drive"). z-[60]
- * covers the header for the modal. Nested image/map/feedback/action/loading
- * dialogs use z-[70]+ so they stay on top of this sheet.
+ * Full-viewport sheet above every sticky / fixed chrome layer:
+ * - City pages pin Search at z-50 (LAF-179: old z-20 hid the close X).
+ * - Manage Events: header z-40, toolbar z-[35], city bar z-[34].
  *
- * Manage Events dense chrome: Header (z-40) + search toolbar (z-[35]) +
- * city bar (z-[34]) stay above the sheet (z-20). A top-0 overlay put the
- * mobile title under the chrome stack (owner 2026-11-29: "Girls Night,
- * burnt edition" clipped under Search). Offset below the full stack on
- * phone; desktop stays full-viewport. Separate from the list scroll spacer
- * (LAF-81) — do not reuse that for this overlay, and do not toggle list
- * padding here.
+ * Dense admin used to keep chrome above the sheet (z-20 + top-[184px]
+ * offset, LAF-91) so the title cleared Search. After the city bar joined
+ * that stack (LAF-203), the orange "City N events" control still painted
+ * across the edit dialog (LAF-219, "The Dark Monday"). Same z-[60] cover
+ * for public and Manage Events; nested image/map/feedback/action/loading
+ * dialogs stay at z-[70]+. List scroll spacer (LAF-81) is separate — do
+ * not reuse it here.
  */
 export function adminEventsDenseEditOverlayClass(
-  denseAdminChrome: boolean
+  _denseAdminChrome: boolean
 ): string {
-  if (!denseAdminChrome) {
-    // Above city sticky header (z-50); child overlays are z-[70]+.
-    // Dim the city list under the sheet so it cannot peek through the
-    // my-10 gap and look like a second page blocking the detail (LAF-183).
-    return (
-      'fixed left-0 top-0 z-[60] h-full overflow-y-auto w-full ' +
-      'bg-black/70 backdrop-blur-sm '
-    );
-  }
+  // Dim the list under the sheet so it cannot peek through the my-10 gap
+  // and look like a second page blocking the detail (LAF-183).
   return (
-    'fixed left-0 z-20 overflow-y-auto w-full backdrop-blur-sm ' +
-    'top-[184px] h-[calc(100%-184px)] md:top-0 md:h-full'
+    'fixed left-0 top-0 z-[60] h-full overflow-y-auto w-full ' +
+    'bg-black/70 backdrop-blur-sm '
   );
 }
 
 /**
  * Sheet margin inside the edit overlay.
- * When the overlay already clears header+toolbar, keep only a small
- * mobile gap (my-10 would add another 40px empty band). Desktop unchanged.
+ * Overlay is full-viewport for public and dense admin, so both use the
+ * same vertical gap (LAF-219 dropped the dense top-offset path).
  */
 export function adminEventsDenseEditSheetClass(
-  denseAdminChrome: boolean
+  _denseAdminChrome: boolean
 ): string {
-  if (!denseAdminChrome) return 'my-10';
-  return 'mt-3 mb-10 md:my-10';
+  return 'my-10';
 }
 
 /** One-row mobile toolbar under the header. Fixed h-16; transform-only hide. */
