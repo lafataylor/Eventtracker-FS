@@ -52,6 +52,46 @@ still said "keep only the two newest". That left 9 byte-identical copies
 from 15 November, about 5.9 GB. The server copy was put back to `+3` on
 2026-11-28.
 
+## Code rollback tarballs
+
+Each API deploy also writes
+`/home/ubuntu/misc/api-code-predeploy-<time>.tar.gz` before it syncs code.
+`autodeploy.sh` reads that path out of the deploy log and, if the deploy
+fails, extracts it over the live API tree (`tar xzf`). A file left out of
+the archive is left as it is on disk.
+
+On 2026-12-08 the archive excluded only the file named `db.sqlite3`. Backup
+files next to it, such as
+`db.sqlite3.bak-2026-11-28-044530-pre-stuck-log-fix` (about 670 MB), were
+packed into every tarball. Those grew from about 1 MB to 100-200 MB.
+Nothing deleted old ones. About 200 API and website tarballs filled 7.7 GB
+on a 32 GB disk, and preflight's 3 GB free check started refusing deploys.
+
+The archive now skips database files and backups (`db.sqlite3*`,
+`*.sqlite3*`, `*.bak*`), sqlite `-wal` / `-shm` / `-journal` sidecars,
+logs, bytecode, and `posters/`. `posters/` is scraped images. Every image
+is uploaded to Firebase before use, and nothing serves the local copies.
+The live database has its own `db.sqlite3.predeploy-*` copy, above.
+Putting the code back overwrites code files and leaves the database and
+the posters where they are.
+
+After the archive is written, the script keeps the newest
+`KEEP_CODE_TARBALLS` files (default 3) of `api-code-predeploy-*` and the
+newest 3 of `fe-code-predeploy-*` in `/home/ubuntu/misc`. It deletes older
+regular files with those exact prefixes in that directory only. The
+website tarballs are created by `deploy_fe.sh` on the server, which is not
+in this repo. An API deploy caps both piles. The file just written is the
+newest, which is the one a failed deploy restores.
+`bash scripts/server/test_deploy_api_tarball.sh` covers the excludes, the
+restore, and the rotation.
+
+Copy this file to `/home/ubuntu/misc/deploy_api.sh` for the server to use
+it. A normal deploy does not replace that script. If the disk is already
+under 3 GB free, preflight still stops the deploy before this cleanup
+runs, so the pile already on the machine has to be thinned once by hand:
+leave the newest few `api-code-predeploy-*` and `fe-code-predeploy-*`
+files in `/home/ubuntu/misc`.
+
 ## Scrape log
 
 `logrotate-run-scrape.conf` is the repo copy of

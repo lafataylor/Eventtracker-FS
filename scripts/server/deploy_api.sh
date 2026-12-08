@@ -5,6 +5,131 @@
 # checkout, because the server repo (Steed-Solutions, branch "purification")
 # has a different root layout and 8 untracked production migration files that
 # a checkout would clobber.
+#
+# The helpers below are sourced by scripts/server/test_deploy_api_tarball.sh
+# (DEPLOY_API_NO_MAIN=1). A normal run falls through and deploys.
+
+# How many api-code-predeploy-* and fe-code-predeploy-* files to keep in
+# /home/ubuntu/misc after a code tarball is written. 2026-12-08: nothing
+# deleted these. About 200 of them filled 7.7GB on a 32GB disk, and
+# preflight's 3GB free floor started refusing deploys.
+KEEP_CODE_TARBALLS=${KEEP_CODE_TARBALLS:-3}
+
+# Excludes for the code rollback tarball. GNU tar matches these against the
+# file name. 2026-12-08: --exclude=db.sqlite3 matched only that exact name,
+# so db.sqlite3.bak-* (one file was ~670MB) was copied into every archive
+# and each one grew from ~1MB to 100-200MB. posters/ is scraped images
+# uploaded to Firebase; nothing serves the local copies. Rollback is
+# `tar xzf` over the live API tree, so a file left out of the archive is
+# left alone on disk. That is what we want for the live database (its own
+# copy is the dbBackups file), its backups, sqlite sidecars, and posters.
+CODE_TARBALL_EXCLUDES=(
+  --exclude='db.sqlite3*'
+  --exclude='*.sqlite3*'
+  --exclude='*.bak*'
+  --exclude='*-wal'
+  --exclude='*-shm'
+  --exclude='*-journal'
+  --exclude=logs
+  --exclude=posters
+  --exclude='*.pyc'
+  --exclude=__pycache__
+)
+
+write_api_code_tarball() { # source_dir archive_path
+  tar czf "$2" -C "$1" "${CODE_TARBALL_EXCLUDES[@]}" .
+}
+
+# Delete older code-rollback tarballs in DIR, keeping the newest
+# KEEP_CODE_TARBALLS of each prefix. Only regular files sitting in DIR
+# itself whose names start with api-code-predeploy- or fe-code-predeploy-.
+# The website archives are written by deploy_fe.sh on the server (that
+# script is not in this repo); an API deploy still caps that pile.
+# Newest is mtime. Equal mtimes sort by filename, highest first: these
+# names end in YYYYMMDD-HHMMSS, and ls -t alone lists a tie oldest-name
+# first, which once deleted the database copy a deploy had just made.
+prune_code_tarballs() { # dir
+  local dir=${1:-}
+  local keep=${KEEP_CODE_TARBALLS:-3}
+  local prefix f name listing resolved
+  local -a found newest victims
+
+  # Reject root before stripping a trailing slash. "${dir%/}" turns "/"
+  # into the empty string, and a glob from there would name files in /.
+  if [ -z "$dir" ] || [ "$dir" = "/" ]; then
+    echo "ABORT: refusing to prune code tarballs in '$dir'" >&2
+    return 1
+  fi
+  dir=${dir%/}
+  if [ -z "$dir" ]; then
+    echo "ABORT: refusing to prune code tarballs in '${1:-}'" >&2
+    return 1
+  fi
+  # "//", "/.", and a symlink to / all land on the root. Refuse those too.
+  # CDPATH would make cd print the path and confuse the root check.
+  resolved=$(CDPATH= cd "$dir" 2>/dev/null && pwd -P) || {
+    echo "ABORT: code tarball directory '$dir' does not exist" >&2
+    return 1
+  }
+  if [ "$resolved" = "/" ]; then
+    echo "ABORT: refusing to prune code tarballs in '${1:-}'" >&2
+    return 1
+  fi
+  if ! [ "$keep" -ge 1 ] 2>/dev/null; then
+    echo "ABORT: KEEP_CODE_TARBALLS must be at least 1 (got '$keep')" >&2
+    return 1
+  fi
+
+  victims=()
+  for prefix in api-code-predeploy- fe-code-predeploy-; do
+    found=()
+    for f in "$dir"/${prefix}*; do
+      # Symlinks are left alone. rm would remove the link, not the target,
+      # but a link is not one of these archives and must not count.
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      name=$(basename -- "$f")
+      case "$name" in
+        ${prefix}*) ;;
+        *) continue ;;
+      esac
+      case "$f" in
+        "$dir"/${prefix}*) ;;
+        *) continue ;;
+      esac
+      found+=("$f")
+    done
+    [ ${#found[@]} -eq 0 ] && continue
+    if ! listing=$(stat -c '%Y %n' -- "${found[@]}" | sort -k1,1nr -k2,2r); then
+      echo "ABORT: could not list $prefix tarballs in $dir" >&2
+      return 1
+    fi
+    newest=()
+    mapfile -t newest < <(printf '%s\n' "$listing" | cut -d' ' -f2-)
+    if [ "${#newest[@]}" -gt "$keep" ]; then
+      victims+=("${newest[@]:$keep}")
+    fi
+  done
+
+  [ ${#victims[@]} -eq 0 ] && return 0
+  for f in "${victims[@]}"; do
+    name=$(basename -- "$f")
+    case "$name" in
+      api-code-predeploy-*|fe-code-predeploy-*) ;;
+      *) continue ;;
+    esac
+    case "$f" in
+      "$dir"/api-code-predeploy-*|"$dir"/fe-code-predeploy-*) ;;
+      *) continue ;;
+    esac
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    rm -f -- "$f"
+  done
+}
+
+if [ -n "${DEPLOY_API_NO_MAIN:-}" ]; then
+  return 0 2>/dev/null || exit 0
+fi
+
 set -euo pipefail
 
 DRY=""
@@ -43,9 +168,14 @@ if [ -z "$DRY" ]; then
     # DLM daily EBS snapshots are the real backup; these are deploy insurance.
     ls -1t /home/ubuntu/dbBackups/db.sqlite3.predeploy-* 2>/dev/null | tail -n +3 | xargs -r rm -f
     echo "backing up code..."
-    tar czf "/home/ubuntu/misc/api-code-predeploy-$TS.tar.gz" \
-        -C "$DST" --exclude=db.sqlite3 --exclude=logs --exclude=posters \
-        --exclude='*.pyc' --exclude=__pycache__ . 2>/dev/null
+    # See CODE_TARBALL_EXCLUDES. touch so this archive is strictly newest
+    # before the rotation; the file just written is the one autodeploy
+    # restores if the deploy fails, and the ls below aborts the deploy
+    # (before any code sync) if that path has disappeared.
+    code_archive="/home/ubuntu/misc/api-code-predeploy-$TS.tar.gz"
+    write_api_code_tarball "$DST" "$code_archive" 2>/dev/null
+    touch "$code_archive"
+    prune_code_tarballs /home/ubuntu/misc
     echo "backups written:"
     ls -la "/home/ubuntu/dbBackups/db.sqlite3.predeploy-$TS" "/home/ubuntu/misc/api-code-predeploy-$TS.tar.gz" | awk '{print "  " $9 " (" $5 " bytes)"}'
 fi
