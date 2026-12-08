@@ -473,13 +473,16 @@ test('EventDetails flyer has no permanent midnight card under the image', () => 
 
 test('public EventDetails overlay stacks above city sticky header (LAF-179)', async () => {
   // City pages pin Search/filter/menu at z-50; public sheet must cover it.
-  // Dense admin keeps z-20 + top offset (tested in adminEventsDense.test).
+  // Manage Events dense chrome uses the same z-[60] cover (LAF-219).
   assert.match(eventDetailsSrc, /adminEventsDenseEditOverlayClass/);
   const { adminEventsDenseEditOverlayClass } = await import(
     './adminEventsDense.ts'
   );
   const plain = adminEventsDenseEditOverlayClass(false);
   assert.match(plain, /z-\[60\]/);
+  const dense = adminEventsDenseEditOverlayClass(true);
+  assert.match(dense, /z-\[60\]/);
+  assert.doesNotMatch(dense, /(?:^|\s)z-20(?:\s|$)/);
 
   // Nested / page-level dialogs must sit above the details sheet.
   const mapSrc = readFileSync(
