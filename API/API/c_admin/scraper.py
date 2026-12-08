@@ -340,8 +340,8 @@ def normalize_apify_story_item_to_post_shape(item, ig_username):
             base["images"] = images
         elif kind == "Video":
             video_url = item.get("videoUrl") or _first_video_version_url(item)
+            du = _first_display_url_from_item(item)
             if not video_url:
-                du = _first_display_url_from_item(item)
                 if not du:
                     logger.debug(
                         "%s normalize skip | ig_username=%r reason=video_no_urls media_id=%r",
@@ -355,6 +355,10 @@ def normalize_apify_story_item_to_post_shape(item, ig_username):
             else:
                 base["type"] = "Video"
                 base["videoUrl"] = video_url
+                # Keep the poster URL so process_post can prefer it over
+                # decoding a streaky Reel frame 0 (2026-12-07).
+                if du:
+                    base["displayUrl"] = du
         else:
             du = _first_display_url_from_item(item)
             if not du:
@@ -749,30 +753,154 @@ def download_and_save_image(url, save_path):
         logger.error(f"Failed to download image from {url}. Error: {e}")
         raise
 
-@retry(stop=stop_after_attempt(5), wait=wait_fixed(15))
-def download_and_save_first_frame(video_url, save_path):
+def looks_like_vertical_smear(img, agree_ratio=0.90, pixel_tol=8):
+    """True when most rows are near-copies of one scanline (Reel decoder streak).
+
+    2026-12-07: Instagram Reels often decode frame 0 as a single horizontal
+    scanline stretched vertically. Real posters have vertical variation;
+    blank/near-blank frames are a different failure and return False here.
+    """
+    if img is None:
+        return False
+    gray = img.convert('L')
+    width, height = gray.size
+    if height < 16 or width < 16:
+        return False
+
+    # Downsample so the check stays cheap on full-res Reel frames.
+    sample = gray.resize((min(width, 64), min(height, 128)))
+    sw, sh = sample.size
+    data = list(sample.getdata())
+    rows = [data[y * sw:(y + 1) * sw] for y in range(sh)]
+    mid = rows[sh // 2]
+    mid_spread = max(mid) - min(mid)
+    if mid_spread < 12:
+        return False
+
+    matching_rows = 0
+    for row in rows:
+        close = sum(1 for a, b in zip(row, mid) if abs(a - b) <= pixel_tol)
+        if (close / sw) >= agree_ratio:
+            matching_rows += 1
+    return (matching_rows / sh) >= agree_ratio
+
+
+def _video_poster_display_url(item):
+    """Apify's JPEG poster / thumbnail for a Video or Reel item, if present."""
+    if not isinstance(item, dict):
+        return None
+    return (
+        item.get("displayUrl")
+        or item.get("display_url")
+        or item.get("thumbnailUrl")
+        or item.get("thumbnail_src")
+        or None
+    )
+
+
+def _frame_indices_to_try(reader):
+    """Prefer frame 0, then ~0.5s / ~1s, then mid-clip — skip smear artifacts."""
+    indices = [0]
+    meta = {}
     try:
-        # Download the video
+        meta = reader.get_meta_data() or {}
+    except Exception:
+        meta = {}
+    fps = meta.get("fps") or 30
+    try:
+        fps = float(fps) or 30.0
+    except (TypeError, ValueError):
+        fps = 30.0
+
+    n_frames = None
+    try:
+        n_frames = int(reader.count_frames())
+    except Exception:
+        duration = meta.get("duration")
+        try:
+            if duration is not None:
+                n_frames = max(1, int(float(duration) * fps))
+        except (TypeError, ValueError):
+            n_frames = None
+
+    for seconds in (0.5, 1.0):
+        idx = int(seconds * fps)
+        if n_frames is not None:
+            idx = min(idx, max(0, n_frames - 1))
+        if idx not in indices:
+            indices.append(idx)
+    if n_frames and n_frames > 1:
+        mid = n_frames // 2
+        if mid not in indices:
+            indices.append(mid)
+    return indices
+
+
+@retry(stop=stop_after_attempt(5), wait=wait_fixed(15))
+def download_and_save_first_frame(video_url, save_path, display_url=None):
+    """Grab a usable still from a Reel/video URL.
+
+    Tries several frame indices and rejects vertical-smear decoder artifacts.
+    If every candidate is a smear and display_url is set, fall back to that
+    poster JPEG instead of shipping the streaky frame.
+    """
+    video_path = "/tmp/temp_video.mp4"
+    reader = None
+    try:
         response = requests.get(video_url, stream=True, timeout=30)
         response.raise_for_status()
 
-        # Save the video to a temporary file
-        video_path = "/tmp/temp_video.mp4"
         with open(video_path, 'wb') as f:
             for chunk in response.iter_content(chunk_size=8192):
                 f.write(chunk)
 
-        # Extract the first frame
         reader = imageio.get_reader(video_path, format='ffmpeg')
-        first_frame = reader.get_data(0)
+        os.makedirs(os.path.dirname(save_path) or ".", exist_ok=True)
 
-        # Save the first frame as an image
-        img = Image.fromarray(first_frame)
-        os.makedirs(os.path.dirname(save_path), exist_ok=True)
-        img.save(save_path)
+        last_img = None
+        for idx in _frame_indices_to_try(reader):
+            try:
+                frame = reader.get_data(idx)
+            except Exception as frame_err:
+                logger.debug(
+                    "Reel frame %s unreadable for %s: %s", idx, video_url, frame_err
+                )
+                continue
+            img = Image.fromarray(frame)
+            last_img = img
+            if looks_like_vertical_smear(img):
+                logger.info(
+                    "Skipping vertical-smear Reel frame idx=%s url=%s",
+                    idx, video_url,
+                )
+                continue
+            img.save(save_path)
+            print(f"Video frame {idx} downloaded and saved at: {save_path}")
+            log_step_completed(
+                f"A video frame (idx={idx}) downloaded!: " + str(video_url)
+            )
+            return
 
-        print(f"First frame downloaded and saved at: {save_path}")
-        log_step_completed("A video's first frame downloaded!: "+str(video_url))
+        if display_url:
+            logger.info(
+                "All candidate Reel frames looked like smears; falling back to displayUrl=%s",
+                display_url,
+            )
+            download_and_save_image(display_url, save_path)
+            log_step_completed(
+                "Fell back to displayUrl after smear frames!: " + str(display_url)
+            )
+            return
+
+        # No poster fallback — keep the last decoded frame so ingest can continue.
+        if last_img is not None:
+            last_img.save(save_path)
+            log_step_completed(
+                "Saved last Reel frame despite smear (no displayUrl): " + str(video_url)
+            )
+            return
+
+        raise RuntimeError(f"No decodable frames for video {video_url}")
 
     except Exception as e:
         print(f"Failed to download first frame from {video_url}. Error: {e}")
@@ -780,7 +908,11 @@ def download_and_save_first_frame(video_url, save_path):
         raise
 
     finally:
-        # Delete the temporary video file
+        if reader is not None:
+            try:
+                reader.close()
+            except Exception:
+                pass
         if os.path.exists(video_path):
             os.remove(video_path)
             log_step_completed("A video deleted from temporary storage!: "+str(video_url))
@@ -872,23 +1004,45 @@ def process_post(item, account, biography, externalUrl, last_fetched, *, link_ov
             download_and_save_image(imageUrl, save_path)
             imageObjects.append(obj)
         elif item["type"] == "Video":
-            videoUrl = item["videoUrl"]
+            # Prefer Apify's poster JPEG (displayUrl) over decoding frame 0 of
+            # the Reel — frame 0 is often a vertical-smear artifact
+            # (2026-12-07, Duplicates review).
+            videoUrl = item.get("videoUrl")
+            displayUrl = _video_poster_display_url(item)
+            source_url = displayUrl or videoUrl
+            if not source_url:
+                log_step_failed(f"Video post missing displayUrl and videoUrl: {shortcode}")
+                return []
+
             save_path = f'posters/{account}/{shortcode}.jpeg'
-            
-            # Check if video URL is blacklisted
-            if is_link_blacklisted(videoUrl):
-                log_step_completed(f"Skipping blacklisted video: {videoUrl}")
+
+            if is_link_blacklisted(source_url):
+                log_step_completed(f"Skipping blacklisted video: {source_url}")
                 return []
 
-            if is_image_url_existing(videoUrl):
-                log_step_completed(f"Skipping an existing video: {videoUrl}")
+            if is_image_url_existing(source_url):
+                log_step_completed(f"Skipping an existing video: {source_url}")
                 return []
 
-            log_step_progressed(f"Initiating download for : {videoUrl}")
-            obj = create_image_object(videoUrl, caption, biography, externalUrl, shortcode,
+            log_step_progressed(f"Initiating download for : {source_url}")
+            obj = create_image_object(source_url, caption, biography, externalUrl, shortcode,
                                       published_at=image_timestamp)
             obj["link"] = post_link
-            download_and_save_first_frame(videoUrl, save_path)
+            if displayUrl:
+                try:
+                    download_and_save_image(displayUrl, save_path)
+                except Exception as poster_err:
+                    logger.warning(
+                        "Reel displayUrl failed (%s); trying video frames for %s",
+                        poster_err, shortcode,
+                    )
+                    if not videoUrl:
+                        raise
+                    download_and_save_first_frame(
+                        videoUrl, save_path, display_url=displayUrl
+                    )
+            else:
+                download_and_save_first_frame(videoUrl, save_path)
             imageObjects.append(obj)
             
     except Exception as e:
@@ -1307,12 +1461,17 @@ def _scrape_using_apify_process_feed_item(
             imageObjects.append(obj)
 
         elif item["type"] == "Video":
+            # Legacy scrape_using_apify path — same poster preference as process_post.
             obj = {}
             save_path = f'posters/{account}/{shortcode}.jpeg'
-            video_url = item["videoUrl"]
+            video_url = item.get("videoUrl")
+            display_url = _video_poster_display_url(item)
+            source_url = display_url or video_url
+            if not source_url:
+                return
 
-            obj["baseImageUrl"] = video_url
-            obj["display_url"] = video_url
+            obj["baseImageUrl"] = source_url
+            obj["display_url"] = source_url
             obj["caption"] = caption
             obj["biography"] = biography
             obj["externalUrl"] = externalUrl
@@ -1320,7 +1479,18 @@ def _scrape_using_apify_process_feed_item(
             obj["link"] = post_link
             obj["taken_at_timestamp"] = float(time.time())
 
-            download_and_save_first_frame(video_url, save_path)
+            if display_url:
+                try:
+                    download_and_save_image(display_url, save_path, last_fetched)
+                except Exception:
+                    if video_url:
+                        download_and_save_first_frame(
+                            video_url, save_path, display_url=display_url
+                        )
+                    else:
+                        raise
+            else:
+                download_and_save_first_frame(video_url, save_path)
 
             imageObjects.append(obj)
 
