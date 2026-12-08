@@ -209,11 +209,11 @@ class WideNetTests(TestCase):
         self.assertEqual(Event.objects.filter(suppressed=True).count(), 0)
 
     def test_word_order_titles_at_one_place_auto_merge(self):
-        # token_sort ~67: not a subset, under the old leftover-60 and
-        # same-title-85 bars. Same room, same day, no conflicting times.
+        # Title cores ("cumbia night" / "noche cumbia") sort ~75 — may
+        # clear the fused bar after venue-suffix stripping (2026-12-07).
+        # Same room, same day, no conflicting times: still one event.
         a = self._ev('Cumbia Night', 'CUM1', venue='Salón Los Ángeles')
         b = self._ev('Noche de Cumbia', 'CUM2', venue='Salon Los Angeles')
-        self._assert_the_old_rule_misses(a, b)
         self._run()
         self.assertEqual(len(self._visible(a, b)), 1)
 

@@ -126,15 +126,19 @@ class PairReasonTests(TestCase):
         self.assertEqual(chips[0]['color'], '#FB7185')
 
     def test_similar_flyer_with_title_primary_shows_flyer_and_title(self):
-        # Mid-band + token_set-primary titles (sort under same_title bar) so
-        # the reason is similar_flyer. Chips must show Flyer and Title —
-        # owner 2026-12-02: do not hide title behind a lone Flyer chip.
+        # Mid-band + matching lineup. Title-core sort that clears the
+        # same_title bar is labeled same_title before similar_flyer in
+        # wide_net_reason (2026-12-07 venue-suffix / subset gate); lineup
+        # primary still reaches similar_flyer. Artist agreement maps to
+        # the Title chip — owner 2026-12-02: do not hide it behind Flyer.
         base = '0123456789abcdef'
         flipped = format(int(base, 16) ^ 0x3FFF, '016x')  # 14 bits
-        a = self._ev('Sunset Rave', 'POSTA',
-                     venue='Hall One', address='One 1', image_dhash=base)
-        b = self._ev('Sunset Rave Night Party Special', 'POSTB',
-                     venue='Hall Two', address='Two 2', image_dhash=flipped)
+        a = self._ev('Alpha Night', 'POSTA',
+                     venue='Hall One', address='One 1',
+                     artist='Phase One, Signals', image_dhash=base)
+        b = self._ev('Beta Party', 'POSTB',
+                     venue='Hall Two', address='Two 2',
+                     artist='Signals, Phase One', image_dhash=flipped)
         sa, sb = self._sigs(a, b)
         code, chips = pair_reason_chips('fuzzy', sa, sb)
         self.assertEqual(code, 'similar_flyer')
