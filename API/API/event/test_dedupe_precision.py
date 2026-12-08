@@ -135,6 +135,58 @@ class PrimaryEvidenceUnitTests(TestCase):
         self.assertEqual(wide_net_reason(a, b), 'same_title')
         self.assertIsNotNone(candidate_pair_score(a, b))
 
+    def test_shared_venue_suffix_does_not_inflate_title_primary(self):
+        # Owner 2026-12-07 admin Duplicates: Ozomatli Live (Sun Dec 6 9pm)
+        # vs Open Mic Mondays (Mon Dec 7 7pm) at Pappy & Harriet's showed
+        # 82% Title+Place. Raw token_set on the full titles is ~74 because
+        # both end in "at Pappy & Harriet's"; the distinctive cores
+        # ("ozomatli live" / "open mic mondays") are ~28. Venue may support
+        # but must not invent title primary; ±1 day is only a candidate
+        # filter. This class must stay out of the review queue.
+        from event.ingest import normalize_text
+        a = self._sig(
+            id=1,
+            name=normalize_text("Ozomatli Live at Pappy & Harriet's"),
+            venue_name=normalize_text("Pappy & Harriet's"),
+            venue=normalize_text("Pappy & Harriet's"),
+            date=date(2025, 12, 6), local_date=date(2025, 12, 6),
+            start_time=normalize_text('9:00 pm'),
+        )
+        b = self._sig(
+            id=2,
+            name=normalize_text("Open Mic Mondays at Pappy & Harriet's"),
+            venue_name=normalize_text("Pappy & Harriet's"),
+            venue=normalize_text("Pappy & Harriet's"),
+            date=date(2025, 12, 7), local_date=date(2025, 12, 7),
+            start_time=normalize_text('7:00 pm'),
+        )
+        self.assertNotIn('title', primary_signals(a, b))
+        self.assertEqual(score_pair(a, b), 0.0)
+        self.assertIsNone(wide_net_reason(a, b))
+        self.assertIsNone(candidate_pair_score(a, b))
+
+    def test_true_title_twins_with_venue_suffix_still_match(self):
+        # Same act, one title carries the room — stripping the venue must
+        # not kill a real duplicate.
+        from event.ingest import normalize_text
+        a = self._sig(
+            id=1,
+            name=normalize_text("Ozomatli Live at Pappy & Harriet's"),
+            venue_name=normalize_text("Pappy & Harriet's"),
+            venue=normalize_text("Pappy & Harriet's"),
+            date=date(2025, 12, 6), local_date=date(2025, 12, 6),
+        )
+        b = self._sig(
+            id=2,
+            name=normalize_text('Ozomatli Live'),
+            venue_name=normalize_text("Pappy & Harriet's"),
+            venue=normalize_text("Pappy & Harriet's"),
+            date=date(2025, 12, 6), local_date=date(2025, 12, 6),
+        )
+        self.assertIn('title', primary_signals(a, b))
+        self.assertGreaterEqual(score_pair(a, b), FUZZY_THRESHOLD)
+        self.assertIsNotNone(candidate_pair_score(a, b))
+
 
 class PrecisionWideNetIntegrationTests(TestCase):
     def setUp(self):
@@ -260,3 +312,44 @@ class PrecisionWideNetIntegrationTests(TestCase):
         self._run()
         self.assertEqual(
             EventMatch.objects.get(event_a=lo, event_b=hi).status, 'rejected')
+
+    def test_pappy_ozomatli_vs_open_mic_adjacent_days_not_queued(self):
+        # Owner 2026-12-07: different nights, different shows, shared
+        # "at Pappy & Harriet's" suffix must not create a pending pair.
+        when_a = timezone.make_aware(datetime.combine(
+            self.day, time(21, 0)))
+        when_b = timezone.make_aware(datetime.combine(
+            self.day + timedelta(days=1), time(19, 0)))
+        venue = Venue.objects.create(
+            name="Pappy & Harriet's", address='17829 Pioneertown Rd',
+            city='Los Angeles')
+        a = Event.objects.create(
+            name="Ozomatli Live at Pappy & Harriet's", shortcode='OZOM1',
+            start_date=when_a, start_time='9:00 PM',
+            orig_link='https://www.instagram.com/p/OZOM1/',
+            poster=self.acct, is_event=True, is_duplicate=False,
+            suppressed=False, forLocation='Los Angeles', venue=venue)
+        b = Event.objects.create(
+            name="Open Mic Mondays at Pappy & Harriet's", shortcode='OPEN1',
+            start_date=when_b, start_time='7:00 PM',
+            orig_link='https://www.instagram.com/p/OPEN1/',
+            poster=self.acct, is_event=True, is_duplicate=False,
+            suppressed=False, forLocation='Los Angeles', venue=venue)
+        self._run()
+        self.assertEqual(EventMatch.objects.count(), 0)
+        self.assertEqual(
+            EventMatch.objects.filter(
+                event_a__in=[a, b], event_b__in=[a, b]).count(), 0)
+
+    def test_pappy_ozomatli_vs_open_mic_same_day_not_queued(self):
+        # Same shared-suffix trap on one local day must not take the
+        # wide-net same_title shortcut either.
+        a = self._ev("Ozomatli Live at Pappy & Harriet's", 'OZOM2',
+                     venue="Pappy & Harriet's", start_time='9:00 PM')
+        b = self._ev("Open Mic Mondays at Pappy & Harriet's", 'OPEN2',
+                     venue="Pappy & Harriet's", start_time='7:00 PM')
+        self._run()
+        self.assertEqual(EventMatch.objects.count(), 0)
+        self.assertFalse(
+            EventMatch.objects.filter(
+                event_a__in=[a, b], event_b__in=[a, b]).exists())

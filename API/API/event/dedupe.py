@@ -328,12 +328,20 @@ def score_pair(a, b):
         if artists_ok or flyer_ok:
             return VENUE_ANCHOR_SCORE
         return 0.0
-    title_sim = fuzz.token_set_ratio(a['name'], b['name'])
-    if title_sim < MIN_TITLE_SIM:
+    # Title primary uses cores (venue words stripped). Gate on sort, not
+    # set: raw token_set on "… at Pappy & Harriet's" twins cleared
+    # MIN_TITLE_SIM on venue glue (owner false 82% Title+Place,
+    # 2026-12-07), and leftover token_set treats subsets like "brunch" /
+    # "bloody mary brunch" as 100.
+    title_sort = title_core_sort_ratio(a, b)
+    if title_sort < MIN_TITLE_SIM:
         return 0.0
+    title_sim = max(title_core_set_ratio(a, b), title_sort)
 
     weighted, total = 0.0, 0.0
-    for key in ('name', 'artist', 'venue'):
+    weighted += title_sim * WEIGHTS['name']
+    total += WEIGHTS['name']
+    for key in ('artist', 'venue'):
         if a[key] and b[key]:
             weighted += fuzz.token_set_ratio(a[key], b[key]) * WEIGHTS[key]
             total += WEIGHTS[key]
@@ -362,7 +370,7 @@ def same_post_is_redundant(a, b):
     while a false "redundant" hides a real event.
     """
     if a['name'] and b['name']:
-        if fuzz.token_set_ratio(a['name'], b['name']) < MIN_TITLE_SIM:
+        if title_core_sort_ratio(a, b) < MIN_TITLE_SIM:
             return False        # two different named events in one post
     elif (a['name'] or b['name']) and a['date'] and b['date'] \
             and a['date'] != b['date']:
@@ -535,13 +543,16 @@ def matching_artists(a, b):
 
 
 def distinctive_titles(a, b):
-    """True when both sides have titles alike enough to be primary evidence."""
+    """True when both sides have titles alike enough to be primary evidence.
+
+    Compares title cores (venue / filler words stripped) with token_sort
+    so a shared "at <venue>" suffix or a leftover subset token ("brunch"
+    inside "bloody mary brunch") is not primary on its own.
+    """
     na, nb = a.get('name') or '', b.get('name') or ''
     if not (na and nb):
         return False
-    if fuzz.token_set_ratio(na, nb) >= MIN_TITLE_SIM:
-        return True
-    return fuzz.token_sort_ratio(na, nb) >= WIDE_TITLE_SIM
+    return title_core_sort_ratio(a, b) >= WIDE_TITLE_SIM
 
 
 def primary_signals(a, b):
@@ -617,7 +628,9 @@ def wide_net_reason(a, b):
     if not a.get('local_date') or a.get('local_date') != b.get('local_date'):
         return None
     titled = bool(a['name'] and b['name'])
-    title_sim = fuzz.token_sort_ratio(a['name'], b['name']) if titled else 0.0
+    # Core sort ratio: do not let a shared venue suffix clear same_title
+    # (Ozomatli Live vs Open Mic Mondays raw sort ~70 at one room).
+    title_sim = title_core_sort_ratio(a, b) if titled else 0.0
     place = same_place(a, b)
     if matching_artists(a, b) and (place or venue_anchor_applies(a, b)):
         return 'same_artists_same_place'
@@ -633,8 +646,7 @@ def wide_net_reason(a, b):
         # at Bohnengold" and "Booze Night at Bohnengold" matched only on
         # "at Bohnengold" (rehearsal on production data, 2026-09-18). What
         # is left of the titles has to agree — that leftover IS primary.
-        leftover_a = _without_venue_words(a['name'], a, b)
-        leftover_b = _without_venue_words(b['name'], a, b)
+        leftover_a, leftover_b = title_cores(a, b)
         if leftover_a and leftover_b:
             leftover_ratio = fuzz.ratio(leftover_a, leftover_b)
             leftover_sort = fuzz.token_sort_ratio(leftover_a, leftover_b)
@@ -676,7 +688,7 @@ def wide_net_flag_score(reason, a, b):
     """Review-queue score when wide_net_merge_score does not apply."""
     if reason == 'similar_flyer':
         if (a.get('name') and b.get('name')
-                and fuzz.token_set_ratio(a['name'], b['name']) >= MIN_TITLE_SIM):
+                and title_core_sort_ratio(a, b) >= MIN_TITLE_SIM):
             return WIDE_NET_SCORE
         return SIMILAR_FLYER_REVIEW_SCORE
     if reason == 'same_artists_same_place':
@@ -815,9 +827,46 @@ _TITLE_FILLER = {'at', 'en', 'im', 'in', 'the', 'el', 'la', 'de', 'del', 'x', 'w
 
 
 def _without_venue_words(title, a, b):
-    venue_words = set((a['venue_name'] or '').split()) | set((b['venue_name'] or '').split())
+    # .get: same_post_is_redundant fixtures sometimes omit venue_name.
+    venue_words = set((a.get('venue_name') or '').split()) | set(
+        (b.get('venue_name') or '').split())
     kept = [w for w in (title or '').split() if w not in venue_words and w not in _TITLE_FILLER]
     return ' '.join(kept)
+
+
+def title_cores(a, b):
+    """Distinctive title strings with shared venue / filler words removed.
+
+    Returns (core_a, core_b). An empty core means that side's title was only
+    the venue name (or filler) — not primary title evidence.
+    """
+    return (
+        _without_venue_words(a.get('name') or '', a, b),
+        _without_venue_words(b.get('name') or '', a, b),
+    )
+
+
+def title_core_set_ratio(a, b):
+    """token_set_ratio on title cores, or 0 when either core is empty.
+
+    Measured 2026-12-07 on the owner's Pappy & Harriet's false pair:
+    "Ozomatli Live at Pappy & Harriet's" vs "Open Mic Mondays at Pappy &
+    Harriet's" raw token_set ~74 (clears MIN_TITLE_SIM) while cores
+    "ozomatli live" / "open mic mondays" score ~28. Venue suffixes support
+    place, they must not invent title primary (owner: precision over recall).
+    """
+    la, lb = title_cores(a, b)
+    if not (la and lb):
+        return 0.0
+    return float(fuzz.token_set_ratio(la, lb))
+
+
+def title_core_sort_ratio(a, b):
+    """token_sort_ratio on title cores, or 0 when either core is empty."""
+    la, lb = title_cores(a, b)
+    if not (la and lb):
+        return 0.0
+    return float(fuzz.token_sort_ratio(la, lb))
 
 
 def candidate_pair_score(a, b):
