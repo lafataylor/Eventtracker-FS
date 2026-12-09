@@ -1,7 +1,9 @@
 #!/bin/bash
-# Nightly scrape, run by cron at 21:01 UTC (replaces run_cron.sh, 2026-11-28).
-# Runs `manage.py run_scrape` in its own process, so restarting gunicorn no
-# longer kills the scrape. Keys come from the gunicorn unit (see run_scrape.py).
+# Nightly scrape, run by cron at 12:00 UTC / 4:00 AM America/Los_Angeles in
+# winter (replaces run_cron.sh; process isolation 2026-11-28; morning slot
+# live since 2026-11-29 — was 21:01 UTC). Runs `manage.py run_scrape` in its
+# own process, so restarting gunicorn no longer kills the scrape. Keys come
+# from the gunicorn unit (see run_scrape.py).
 API=/home/ubuntu/EventTracker-API/API
 LOG=$API/logs/run_scrape.log
 cd "$API" || exit 1

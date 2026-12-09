@@ -19,8 +19,8 @@ on the four city pages. Nobody types anything in by hand.
 
 Say a Berlin club posts a flyer at 6pm.
 
-1. **21:01 UTC every night**, a scheduled job wakes up and goes through all
-   **576 accounts** on the list.
+1. **4:00 AM Pacific every morning** (12:00 UTC in winter), a scheduled job
+   wakes up and goes through all **576 accounts** on the list.
 2. For each account it asks Apify (a scraping service) for that account's
    recent posts. It only takes posts newer than the last time it looked, so it
    is not re-reading the whole history every night.
@@ -32,10 +32,12 @@ Say a Berlin club posts a flyer at 6pm.
 5. Those come back and get saved as events. **A carousel post with 5 slides
    becomes up to 5 separate events**, which is one of the three things he
    hired us for.
-6. **03:37 UTC**, a second job looks for duplicates and merges the obvious ones.
-7. **04:10 UTC**, a third job deletes events more than 30 days past, and clears
-   out old image files.
-8. In the morning the city pages show what came in.
+6. **12:00 noon Pacific** (20:00 UTC in winter), a second job looks for
+   duplicates and merges the obvious ones — after the morning scrape has
+   finished (typically by ~9–10:30 AM Pacific).
+7. **12:40 PM Pacific** (20:40 UTC in winter), a third job deletes events more
+   than 30 days past, and clears out old image files.
+8. Later that day the city pages show what came in, with duplicates cleaned.
 
 Last night that produced **411 new events**.
 
@@ -111,11 +113,11 @@ tolerance shipped this week.
 
 ## 6. What runs by itself, every day
 
-| Time (UTC) | What |
+| Time (Pacific / UTC winter) | What |
 |---|---|
-| 21:01 | Read all accounts, extract events with AI |
-| 03:37 | Find and merge duplicates |
-| 04:10 | Delete events 30+ days past, clean old images, back up first |
+| 4:00 AM PT / 12:00 UTC | Read all accounts, extract events with AI |
+| 12:00 noon PT / 20:00 UTC | Find and merge duplicates |
+| 12:40 PM PT / 20:40 UTC | Delete events 30+ days past, clean old images, back up first |
 | Hourly | Load the real site in a browser and check it renders |
 
 ---
