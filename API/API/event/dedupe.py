@@ -219,12 +219,34 @@ def cities_compatible(a, b):
     return same_place(a, b)
 
 
+def comparison_name(event):
+    """Title string used for dedupe comparison.
+
+    Prefer the extracted event name. When that is blank, fall back to
+    promoter then host — the brand fields the public cards already show
+    (FE: name → artist → promoter → poster). Measured 2026-12-07 on the
+    owner's Antro Juan triple (98570 / 98582 / 98594): every row had
+    ``name`` null, different Instagram posts and different flyers, but
+    promoter/host carried "Antro Juan" / "ANTRO JUAN". Without this
+    fallback the Dec-2 primary gate sees zero title signal and never
+    queues an EventMatch. Do NOT fall back to ``poster.user``: that is an
+    account handle (``antro_juan``), not an event title.
+    """
+    if event.name and str(event.name).strip():
+        return normalize_text(event.name)
+    for field in ('promoter', 'host'):
+        val = getattr(event, field, None)
+        if val and str(val).strip():
+            return normalize_text(val)
+    return ''
+
+
 def event_signature(event):
     """Normalised comparison fields for one event (venue must be preloaded)."""
     d = event.start_date.date() if event.start_date else None
     return {
         'id': event.id,
-        'name': normalize_text(event.name),
+        'name': comparison_name(event),
         'artist': normalize_text(event.artist),
         'venue': normalize_text(venue_text(event.venue)),
         'date': d,
@@ -837,13 +859,30 @@ def _without_venue_words(title, a, b):
 def title_cores(a, b):
     """Distinctive title strings with shared venue / filler words removed.
 
-    Returns (core_a, core_b). An empty core means that side's title was only
-    the venue name (or filler) — not primary title evidence.
+    Returns (core_a, core_b). An empty core usually means that side's title
+    was only the venue name (or filler) — not primary title evidence.
+
+    Brand-night exception (Antro Juan 98570/98582/98594, 2026-12-07): when
+    BOTH titles strip to empty AND the full titles still agree with each
+    other AND with their venue names, the "title" IS the club brand. Keep
+    the full titles as cores so same-night promo reposts still match.
+    Does not reopen the Pappy suffix trap: Ozomatli vs Open Mic leave
+    non-empty disagreeing cores after the strip.
     """
-    return (
-        _without_venue_words(a.get('name') or '', a, b),
-        _without_venue_words(b.get('name') or '', a, b),
-    )
+    na, nb = a.get('name') or '', b.get('name') or ''
+    ca = _without_venue_words(na, a, b)
+    cb = _without_venue_words(nb, a, b)
+    if ca or cb or not (na and nb):
+        return ca, cb
+    if fuzz.token_set_ratio(na, nb) < MIN_TITLE_SIM:
+        return ca, cb
+    va, vb = a.get('venue_name') or '', b.get('venue_name') or ''
+    if not (va and vb):
+        return ca, cb
+    if (fuzz.token_set_ratio(na, va) >= WIDE_PLACE_NAME_SIM
+            and fuzz.token_set_ratio(nb, vb) >= WIDE_PLACE_NAME_SIM):
+        return na, nb
+    return ca, cb
 
 
 def title_core_set_ratio(a, b):

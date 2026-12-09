@@ -16,6 +16,7 @@ from c_admin.models import Account
 from event.dedupe import (
     FUZZY_THRESHOLD,
     candidate_pair_score,
+    comparison_name,
     event_signature,
     matching_artists,
     pair_reason,
@@ -23,6 +24,7 @@ from event.dedupe import (
     primary_signals,
     score_pair,
     similar_flyer,
+    title_cores,
     usable_dhash,
     wide_net_reason,
 )
@@ -186,6 +188,49 @@ class PrimaryEvidenceUnitTests(TestCase):
         self.assertIn('title', primary_signals(a, b))
         self.assertGreaterEqual(score_pair(a, b), FUZZY_THRESHOLD)
         self.assertIsNotNone(candidate_pair_score(a, b))
+
+    def test_brand_night_title_equal_to_venue_still_primary(self):
+        # Antro Juan shape: the only "title" is the club name itself.
+        # Venue-word strip leaves empty cores; brand-night exception must
+        # keep the full titles so same-night promo twins still match.
+        from event.ingest import normalize_text
+        a = self._sig(
+            id=1,
+            name=normalize_text('Antro Juan'),
+            venue_name=normalize_text('Antro Juan'),
+            venue=normalize_text('Antro Juan'),
+            start_time=normalize_text('10:00 PM'),
+            city_metros=frozenset({'Mexico City'}),
+        )
+        b = self._sig(
+            id=2,
+            name=normalize_text('ANTRO JUAN'),
+            venue_name=normalize_text('ANTRO JUAN'),
+            venue=normalize_text('ANTRO JUAN'),
+            start_time=normalize_text('10:00 PM'),
+            city_metros=frozenset({'Mexico City'}),
+        )
+        self.assertEqual(title_cores(a, b), ('antro juan', 'antro juan'))
+        self.assertIn('title', primary_signals(a, b))
+        self.assertEqual(wide_net_reason(a, b), 'same_title_same_place')
+        self.assertIsNotNone(candidate_pair_score(a, b))
+
+    def test_blank_name_without_promoter_or_host_is_still_not_primary(self):
+        # Dec-2 precision: place + clock + same account alone never
+        # qualify. comparison_name must not invent a title from thin air.
+        a = self._sig(
+            id=1, name='', venue_name='koi flagship',
+            venue='koi flagship 1201 s broadway', start_time='10:00 pm',
+            poster=7, city_metros=frozenset({'Mexico City'}),
+        )
+        b = self._sig(
+            id=2, name='', venue_name='koi flagship',
+            venue='koi flagship 1201 s broadway', start_time='10:00 pm',
+            poster=7, city_metros=frozenset({'Mexico City'}),
+        )
+        self.assertEqual(primary_signals(a, b), frozenset())
+        self.assertIsNone(wide_net_reason(a, b))
+        self.assertIsNone(candidate_pair_score(a, b))
 
 
 class PrecisionWideNetIntegrationTests(TestCase):
@@ -353,3 +398,41 @@ class PrecisionWideNetIntegrationTests(TestCase):
         self.assertFalse(
             EventMatch.objects.filter(
                 event_a__in=[a, b], event_b__in=[a, b]).exists())
+
+    def test_antro_juan_blank_name_promoter_host_same_night_merges(self):
+        # Owner 2026-12-07: three CDMX listings (98570/98582/98594), same
+        # Thu 10pm night, name/artist/dhash all null, different photos and
+        # shortcodes. Visible "titles" were promoter/host/poster fallbacks.
+        # Must collapse (or at least pair) once promoter/host feed the
+        # comparison title and brand-night cores stay.
+        acct = Account.objects.create(user='antro_juan', forLocation='Mexico City')
+        when = timezone.make_aware(datetime.combine(self.day, time(22, 0)))
+        v1 = Venue.objects.create(name='Antro Juan', city='Mexico City')
+        v2 = Venue.objects.create(name='ANTRO JUAN', city='Mexico City')
+        a = Event.objects.create(
+            name=None, promoter='Antro Juan', host=None, shortcode='DgNf5HwoAoH',
+            start_date=when, start_time='10:00 PM', image_dhash=None,
+            orig_link='https://www.instagram.com/p/DgNf5HwoAoH/',
+            poster=acct, is_event=True, is_duplicate=False, suppressed=False,
+            forLocation='Mexico City', venue=v1)
+        b = Event.objects.create(
+            name=None, promoter='ANTRO JUAN', host=None, shortcode='DgJzudYlouI',
+            start_date=when, start_time='10:00 PM', image_dhash=None,
+            orig_link='https://www.instagram.com/p/DgJzudYlouI/',
+            poster=acct, is_event=True, is_duplicate=False, suppressed=False,
+            forLocation='Mexico City', venue=v2)
+        c = Event.objects.create(
+            name=None, promoter=None, host='Antro Juan', shortcode='DgNfwFmoHro',
+            start_date=when, start_time='10:00 PM', image_dhash=None,
+            orig_link='https://www.instagram.com/p/DgNfwFmoHro/',
+            poster=acct, is_event=True, is_duplicate=False, suppressed=False,
+            forLocation='Mexico City', venue=v1)
+        self.assertEqual(comparison_name(a), 'antro juan')
+        self.assertEqual(comparison_name(b), 'antro juan')
+        self.assertEqual(comparison_name(c), 'antro juan')
+        self._run()
+        visible = Event.objects.filter(
+            id__in=[a.id, b.id, c.id], suppressed=False, is_duplicate=False)
+        self.assertEqual(visible.count(), 1)
+        self.assertEqual(Event.objects.filter(
+            id__in=[a.id, b.id, c.id], suppressed=True).count(), 2)
