@@ -290,6 +290,42 @@ class GroupingTests(GroupFixtureMixin, TestCase):
         self.assertEqual({e['id'] for e in g['events']}, {a1.id, b1.id})
         self.assertEqual(g['later_dates'], 1)
 
+    def test_later_weeks_collapse_when_one_side_only_has_orig_link(self):
+        # Same Instagram post identified two ways: shortcode on this week's
+        # rows, blank shortcode + full URL on next week. Without normalizing,
+        # _group_posts treats 'PA' and 'https://.../p/PA/' as different posts
+        # and the owner sees the same pair again (LAF-218 / De9o1Lwoqip shape).
+        from event.dedupe import SIMILAR_FLYER_REVIEW_SCORE
+        a1 = self._ev('Dark Monday', post='De9o1Lwoqip')
+        b1 = self._ev('Other Monday', post='POTHER')
+        a2 = self._ev('Dark Monday', day=self.next_week, post='De9o1Lwoqip',
+                      shortcode=None,
+                      orig_link='https://www.instagram.com/reel/De9o1Lwoqip/')
+        b2 = self._ev('Other Monday', day=self.next_week, post='POTHER')
+        self._pair(a1, b1, score=SIMILAR_FLYER_REVIEW_SCORE)
+        self._pair(a2, b2, score=SIMILAR_FLYER_REVIEW_SCORE)
+        data = self._groups()
+        self.assertEqual(data['total_groups'], 1, data)
+        self.assertEqual(data['groups'][0]['later_dates'], 1)
+
+    def test_hub_shortcode_weak_star_stays_three_pairwise_cards(self):
+        # LAF-218 / prefs 2026-12-02: one flyer as the hub of three weak
+        # edges is three review cards on purpose — not one glued star.
+        from event.dedupe import SIMILAR_FLYER_REVIEW_SCORE
+        hub = self._ev('The Dark Monday', post='De9o1Lwoqip')
+        partners = [
+            self._ev('Crop A', post='PA'),
+            self._ev('Crop B', post='PB'),
+            self._ev('Crop C', post='PC'),
+        ]
+        for p in partners:
+            self._pair(hub, p, score=SIMILAR_FLYER_REVIEW_SCORE)
+        data = self._groups()
+        self.assertEqual(data['total_groups'], 3)
+        for g in data['groups']:
+            self.assertFalse(g['strong'])
+            self.assertEqual(len(g['events']), 2)
+
     def test_a_weekend_cluster_does_not_repeat_next_week(self):
         # Toledo Rooftop screenshots 2026-11-14: Sat tiki + Sun golden hour,
         # then the same two posts next weekend. Fuzzy joins adjacent days

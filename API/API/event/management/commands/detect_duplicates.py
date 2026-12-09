@@ -23,10 +23,10 @@ from collections import defaultdict
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
-from django.db.models import Count
 from django.utils import timezone
 
 from event.models import Event, EventMatch
+from event.series import instagram_post_id
 from event.verdicts import decided_sibling_verdict, keep_over
 from rapidfuzz import fuzz
 
@@ -179,24 +179,37 @@ class Command(BaseCommand):
         # to source_key IS NULL left a hole: the legacy per-slide nightly path
         # also writes source_keys now, so a 5-slide single-event carousel it
         # ingests as 5 keyed rows would have been permanently uncollapsible.
-        candidates = Event.objects.filter(shortcode__isnull=False,
-                                          suppressed=False)
-        groups = (candidates.values('shortcode').annotate(n=Count('id'))
-                  .filter(n__gt=1).order_by('-n'))
+        #
+        # Also include blank-shortcode rows whose orig_link parses to the same
+        # Instagram id (reel vs /p/, or a twin that never got shortcode set):
+        # otherwise exact skips them and fuzzy can queue the same post as a
+        # weak review card (LAF-218).
+        candidates = list(Event.objects.filter(suppressed=False)
+                          .select_related('venue').order_by('id'))
+        by_post = defaultdict(list)
+        for row in candidates:
+            post = instagram_post_id(row)
+            if isinstance(post, tuple):
+                continue          # no Instagram identity at all
+            by_post[post].append(row)
+        groups = sorted(
+            ((post, rows) for post, rows in by_post.items() if len(rows) > 1),
+            key=lambda item: -len(item[1]))
         if limit:
             groups = groups[:limit]
-        groups = list(groups)
         self.stdout.write(f'[exact] {len(groups)} shortcode groups with duplicates')
 
         suppressed = queued = pairs = closed = 0
-        for g in groups:
-            # order_by('id') makes completeness() ties deterministic: the
-            # oldest row wins, so a re-run picks the same keeper.
-            rows = list(Event.objects.filter(
-                shortcode=g['shortcode'],
-                suppressed=False).select_related('venue').order_by('id'))
+        for post, rows in groups:
             if len(rows) < 2:
                 continue
+            # Repair blank shortcodes so later carry / series_key / fuzzy
+            # filters see the same field the URL already implied.
+            if not dry:
+                for row in rows:
+                    if not row.shortcode and isinstance(post, str):
+                        row.shortcode = post
+                        row.save(update_fields=['shortcode'])
             # Sharing a shortcode is NOT sufficient to auto-hide. Legacy
             # carousel rows all carry the parent post URL as orig_link, so
             # migration 0010 backfills every slide of a roundup to the same
@@ -384,7 +397,10 @@ class Command(BaseCommand):
             sig = event_signature(event)
             signatures.append(sig)
             sig_by_id[event.id] = sig
-            sc[event.id] = event.shortcode
+            # Resolve blank shortcodes from orig_link so a reel twin of the
+            # same post is not fuzzy-queued (LAF-218).
+            post = instagram_post_id(event)
+            sc[event.id] = post if isinstance(post, str) else None
             dates[event.id] = sig['date']
         self.stdout.write(f'[fuzzy] scanning {len(signatures)} dated events')
 

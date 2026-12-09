@@ -204,6 +204,22 @@ class RoundupClusterTests(TestCase):
         self.assertEqual(hidden.get().canonical_id, keeper.id)
         self.assertEqual(self._pending(), 0)
 
+    def test_re_scrape_with_blank_shortcode_still_collapses_via_orig_link(self):
+        # Exact used to require shortcode IS NOT NULL, so a twin that only
+        # carried the Instagram URL never joined the post cluster and could
+        # later fuzzy-match as a weak review card (LAF-218).
+        keeper = self._row('De9o1__0__0', 'The Dark Monday', 0,
+                           shortcode='De9o1Lwoqip', artist='DJ Luidor')
+        twin = self._row('De9o1__0__1', 'The Dark Monday', 0,
+                         shortcode=None,
+                         orig_link='https://www.instagram.com/reel/De9o1Lwoqip/')
+        call_command('detect_duplicates', '--exact')
+        twin.refresh_from_db(); keeper.refresh_from_db()
+        self.assertTrue(twin.suppressed)
+        self.assertEqual(twin.canonical_id, keeper.id)
+        self.assertEqual(twin.shortcode, 'De9o1Lwoqip')
+        self.assertEqual(self._pending(), 0)
+
     def test_pair_of_non_events_is_collapsed_not_queued(self):
         # Owner feedback 2026-08-30: "most of the events in the duplicate
         # pairs section are not actually events". Measured: 85 of 165 pending
@@ -532,6 +548,19 @@ class FuzzyAutoMergeTests(TestCase):
         m = EventMatch.objects.get(event_a__in=[keeper, loser],
                                    event_b__in=[keeper, loser])
         self.assertEqual(m.status, 'confirmed')
+
+    def test_same_instagram_url_is_not_a_fuzzy_pair_when_shortcode_missing(self):
+        # Fuzzy only skipped pairs when BOTH sides already had the same
+        # shortcode field. A blank-shortcode re-scrape of the same URL must
+        # not become a pending review card (LAF-218).
+        a = self._ev('The Dark Monday', 3, 'De9o1Lwoqip', artist='DJ Luidor')
+        b = self._ev('The Dark Monday', 3, None, artist='DJ Luidor',
+                     orig_link='https://www.instagram.com/reel/De9o1Lwoqip/')
+        # Avoid the exact pass so this isolates the fuzzy same-post filter.
+        call_command('detect_duplicates', '--fuzzy')
+        self.assertEqual(EventMatch.objects.count(), 0)
+        a.refresh_from_db(); b.refresh_from_db()
+        self.assertFalse(a.suppressed or b.suppressed)
 
     def test_mid_band_pair_is_queued_not_merged(self):
         # Conflicting lineups cut fused below 82 (owner 2026-12-02); the

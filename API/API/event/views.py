@@ -1648,11 +1648,15 @@ def _group_posts(g, events):
     """Instagram posts in a review group. Later weeks of the same posts are
     the same cluster (Toledo Rooftop Sat/Sun, Ololo's eight cards, owner
     screenshots 2026-11-14); one decision already carries, so the page
-    should not list them again."""
+    should not list them again.
+
+    Use instagram_post_id so a blank shortcode + reel/p URL still matches
+    the shortcode-bearing twin of the same post (LAF-218).
+    """
+    from event.series import instagram_post_id
     posts = set()
     for i in g['ids']:
-        e = events[i]
-        posts.add(e.shortcode or e.orig_link or ('id', e.id))
+        posts.add(instagram_post_id(events[i]))
     return frozenset(posts)
 
 
