@@ -402,6 +402,16 @@ Day-of-week atmosphere phrases ("our Saturdays", "how our Fridays are", \
 post_type "recurring" / weekly from them alone. A real weekly Saturday \
 series still needs explicit every-weekday language PLUS a named act and/or \
 a concrete flyer date for the next occurrence.
+   Cancel / rainout / "see you next Wednesday" posts are NOT recurring \
+(2026-12-09, walkgoodla / share 93047): a flyer stamped CANCELLED / "it's \
+raining" / rainout / Mother Nature / postponed, with a caption that only \
+points to the next weekday ("catch y'all next Wednesday", "see you next \
+Friday"), is post_type "single" — ONE occurrence for that next date (or \
+is_event=false when there is nothing left to attend). "next Wednesday" is \
+NOT recurrence cadence. Do not set recurring/weekly from a cancel notice \
+alone, even when you know the promoter usually runs weekly. Keep \
+recurring only when the SAME post still states explicit every/weekly \
+language (e.g. "cancelled this week — every Wednesday otherwise").
    Brand / venue feature / editorial posts are NOT events (2026-12-01, \
 velour.la / JIJI's Jazz Club share 82441): an "about this club/space/venue", \
 artist profile, or "highlighting" feature with no specific night to attend \

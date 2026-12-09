@@ -736,3 +736,69 @@ class VenueVibeNonEventTests(SimpleTestCase):
             post_type="recurring")
         self.assertFalse(p[0]["isEvent"])
         self.assertTrue(p[0].get("shortcode"))
+
+
+class CancellationFalseSeriesTests(SimpleTestCase):
+    """Owner case walkgoodla / event 93047 (2026-12-09): rain-cancel flyer
+    printed WED OCT 21ST + CANCELLED, caption "catch y'all next Wednesday".
+    Model still set recurring/weekly seeded at next Wednesday (Oct 28) and
+    expand_recurring minted ~12 cards — share /93047/ was ordinal 6 = Dec 9.
+    "next Wednesday" is not weekly cadence. Collapse to ONE seed card unless
+    the same post also states every/weekly language."""
+
+    WALKGOOD_CAPTION = (
+        "We know y'all were ready to run, but Mother Nature had other plans. "
+        "It's okay to take a day off. Rest is part of the journey too. "
+        "Stay dry, recover, and we'll catch y'all next Wednesday. WalkGood!"
+    )
+
+    def _payloads(self, events, *, caption="", post_type="single"):
+        return build_payloads(
+            PostExtraction(post_type=post_type, events=events),
+            shortcode="DexX522yuxA", post_link="L", slide_urls=["s0"],
+            caption=caption)
+
+    def test_walkgood_rain_cancel_next_wednesday_is_not_expanded(self):
+        p = self._payloads([mk_event(
+            event_name="The People's Pace Run by WalkGood",
+            artists=[], start_date="10-28-2026", start_time="6:30 PM",
+            venue="The WalkGood Yard", recurrence="weekly",
+            source_slide_index=0)],
+            caption=self.WALKGOOD_CAPTION,
+            post_type="recurring")
+        self.assertEqual(len(p), 1)
+        self.assertTrue(p[0]["isEvent"])
+        self.assertEqual(p[0]["startDate"], "10-28-2026")
+
+    def test_cancelled_in_title_without_cadence_stays_one_card(self):
+        p = self._payloads([mk_event(
+            event_name="RUNGOOD CANCELLED it's raining",
+            artists=[], start_date="10-28-2026", start_time="6:30 PM",
+            recurrence="weekly", source_slide_index=0)],
+            caption="See you next Wednesday.",
+            post_type="recurring")
+        self.assertEqual(len(p), 1)
+
+    def test_real_weekly_series_that_mentions_a_cancel_still_expands(self):
+        # Cancel one week but the post still states every-Wednesday cadence.
+        p = self._payloads([mk_event(
+            event_name="The People's Pace Run by WalkGood",
+            artists=[], start_date="10-28-2026", start_time="6:30 PM",
+            recurrence="weekly", source_slide_index=0)],
+            caption=(
+                "This Wednesday is cancelled — rain. "
+                "Every Wednesday 6:30 PM at The WalkGood Yard."
+            ),
+            post_type="recurring")
+        self.assertGreater(len(p), 1)
+        self.assertTrue(all(row["isEvent"] for row in p))
+
+    def test_quiet_next_wednesday_without_cancel_language_still_expands(self):
+        # Do not over-collapse ordinary weekly seeds that merely say next
+        # Wednesday when there is no cancel/rainout language in the post.
+        p = self._payloads([mk_event(
+            event_name="Wednesday Run", artists=[], start_date="10-28-2026",
+            start_time="6:30 PM", recurrence="weekly", source_slide_index=0)],
+            caption="Next Wednesday we run. Every Wednesday at the yard.",
+            post_type="recurring")
+        self.assertGreater(len(p), 1)

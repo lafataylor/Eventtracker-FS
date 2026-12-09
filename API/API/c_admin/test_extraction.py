@@ -465,6 +465,31 @@ class VenueVibePromptTests(TestCase):
         )
 
 
+class CancellationPromptTests(TestCase):
+    """2026-12-09 / walkgoodla event 93047: CANCELLED rain flyer + caption
+    "next Wednesday" was labeled recurring/weekly and expanded to Dec 9.
+    Soft guard: cancel/rainout + next-weekday is single, not a series."""
+
+    def test_prompt_rejects_cancel_next_weekday_as_recurring(self):
+        from c_admin.extraction import PROMPT
+        self.assertRegex(
+            PROMPT,
+            r"(?i)cancell?ed|rain\s*out|next Wednesday|Mother Nature",
+            msg="prompt should name cancel / rainout / next-weekday posts",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"(?i)NOT recurrence cadence|not recurrence cadence|"
+            r"not (a )?weekly|is NOT recurrence",
+            msg="prompt must say next-weekday cancel language is not cadence",
+        )
+        self.assertRegex(
+            PROMPT,
+            r'post_type "single"|ONE occurrence|one occurrence',
+            msg="prompt must steer cancel+next-weekday posts to a single listing",
+        )
+
+
 class ArtistStyleTagTests(TestCase):
     """LAF-77: fold extrapolated (≤3) + literal tags into genres/offerings.
 
