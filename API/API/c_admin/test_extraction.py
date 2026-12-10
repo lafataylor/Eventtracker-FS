@@ -432,6 +432,24 @@ class VenueRecapPromptTests(TestCase):
             msg="prompt should contrast atmosphere/past night vs a listing",
         )
 
+    def test_prompt_marks_rich_past_gratitude_lookbacks_as_non_events(self):
+        # 2026-12-10 / share 103791: Blue Note "made history… Deep gratitude…
+        # An honor to witness history" with a named guest list is still a
+        # lookback, not a night to attend. Assert against PROMPT (not the
+        # user caption blob) so the instruction itself carries the rule.
+        from c_admin.extraction import PROMPT
+        self.assertRegex(
+            PROMPT,
+            r"made history|deep gratitude|honor to witness",
+            msg="prompt should name rich past-gratitude lookback markers",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"Naming the guests\s*/\s*lineup does NOT make it a listing|"
+            r"named lineup alone|lineup alone does not",
+            msg="prompt must say a named lineup alone does not make a listing",
+        )
+
 
 class VenueVibePromptTests(TestCase):
     """2026-12-02 / jupiter.cdmx: drummer atmosphere photo captioned

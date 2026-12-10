@@ -660,6 +660,100 @@ class VenueRecapLookbackTests(SimpleTestCase):
         self.assertTrue(p[0].get("shortcode"))
 
 
+class RichPastLookbackRecapTests(SimpleTestCase):
+    """Owner case https://lafaslist.com/event/share/103791/ (DgvSREso-3V):
+    Blue Note LA posted a textless group photo thanking guests who already
+    played ("made history with three extraordinary nights… Deep gratitude…
+    An honor to witness history"). The model still set is_event=true with a
+    full lineup and invented Dec 9 (publish day) with no clock/tickets.
+    Hollow-shell filter (#111) skipped because artists were filled and the
+    caption matched none of leftovers/recap/last night. Rich past-lookback
+    captions must hide even with a named lineup when there is no clock,
+    ticket CTA, or recurrence — without killing real upcoming nights that
+    name artists + a start time or ticket link."""
+
+    BLUE_NOTE_103791_CAPTION = (
+        "Legends and Legendary. The genius that is Yasiin Bey made history "
+        "with three extraordinary nights, bringing together some of the most "
+        "brilliant, creative and visionary forces in music and culture.\n\n"
+        "A magnificent gathering of icons, innovators and cultural architects. "
+        "Deep gratitude to The Alchemist, Kid ’n Play, Ty Dolla $ign, "
+        "Roc Marciano, Jimmy Jam, Babyface, Robert Glasper, Chris Dave, "
+        "Jesse Williams, Craig Robinson, Keyon Harrold, James Poyser and so "
+        "many legends and visionaries who graced Blue Note LA with their "
+        "presence…..to witness, celebrate and honor the great and mighty "
+        "Yasiin Bey.\n\n"
+        "So much beauty. So much brilliance. So much gratitude. An honor to "
+        "witness history. Yasiin Bey.\n\n"
+        "📸 @rickyhornejr"
+    )
+
+    LINEUP_103791 = [
+        "Yasiin Bey", "The Alchemist", "Kid ’n Play", "Ty Dolla $ign",
+        "Roc Marciano", "Jimmy Jam", "Babyface", "Robert Glasper",
+        "Chris Dave", "Jesse Williams", "Craig Robinson", "Keyon Harrold",
+        "James Poyser",
+    ]
+
+    def _payloads(self, events, *, caption="", post_type="single"):
+        return build_payloads(
+            PostExtraction(post_type=post_type, events=events),
+            shortcode="DgvSREso-3V", post_link="L", slide_urls=["s0"],
+            caption=caption)
+
+    def test_103791_rich_gratitude_lookback_with_lineup_is_hidden(self):
+        p = self._payloads([mk_event(
+            event_name="Yasiin Bey Historical Music Nights at Blue Note LA",
+            artists=self.LINEUP_103791,
+            start_date="12-09-2026", start_time=None, ticket_link=None,
+            venue="Blue Note Jazz Club")],
+            caption=self.BLUE_NOTE_103791_CAPTION)
+        self.assertEqual(len(p), 1)
+        self.assertFalse(p[0]["isEvent"])
+
+    def test_made_history_gratitude_caption_without_clock_is_hidden(self):
+        p = self._payloads([mk_event(
+            event_name="Weekend at the club", artists=["DJ X", "DJ Y"],
+            start_date="12-09-2026", start_time=None)],
+            caption="We made history. Deep gratitude to everyone who came.")
+        self.assertFalse(p[0]["isEvent"])
+
+    def test_rich_lookback_with_lineup_and_clock_still_lists(self):
+        # Looking back AND announcing a timed night — keep the attendable row.
+        p = self._payloads([mk_event(
+            event_name="Friday at Blue Note", artists=["Yasiin Bey"],
+            start_date="12-12-2026", start_time="8:00 PM")],
+            caption="An honor to witness history — and this Friday 8pm "
+                    "Yasiin Bey returns")
+        self.assertTrue(p[0]["isEvent"])
+
+    def test_rich_lookback_with_ticket_link_still_lists(self):
+        p = self._payloads([mk_event(
+            event_name="Yasiin Bey at Blue Note", artists=["Yasiin Bey"],
+            start_date="12-12-2026", start_time=None,
+            ticket_link="https://tickets.example/yasiin")],
+            caption="Deep gratitude for last week's run — tickets for "
+                    "the next night")
+        self.assertTrue(p[0]["isEvent"])
+
+    def test_weak_photo_dump_caption_with_lineup_still_lists(self):
+        # Weak keyword + named lineup + date, no clock: keep (could be a
+        # real "Photo Dump" party or mixed announce). Rich-gratitude path
+        # must stay narrower than leftovers/photo-dump hollow shells.
+        p = self._payloads([mk_event(
+            event_name="Photo Dump Night", artists=["DJ X"],
+            start_date="12-12-2026", start_time=None)],
+            caption="Photo dump — DJ X this Saturday")
+        self.assertTrue(p[0]["isEvent"])
+
+    def test_quiet_upcoming_lineup_without_lookback_language_still_lists(self):
+        p = self._payloads([mk_event(
+            event_name="Yasiin Bey at Blue Note", artists=["Yasiin Bey"],
+            start_date="12-12-2026", start_time=None)],
+            caption="Yasiin Bey live at Blue Note Jazz Club Los Angeles")
+        self.assertTrue(p[0]["isEvent"])
+
+
 class VenueVibeNonEventTests(SimpleTestCase):
     """Owner case jupiter.cdmx (2026-12-02): atmosphere drummer photo with
     caption "There are days that call for live music, this is how our

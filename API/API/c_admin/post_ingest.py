@@ -387,6 +387,23 @@ _RECAP_LOOKBACK_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Rich past-gratitude lookbacks (2026-12-10 / event 103791). These document
+# nights that already happened and often name every guest — the hollow-shell
+# artists escape must NOT keep them. Kept separate + tighter than
+# leftovers/photo-dump so a real "Photo Dump Night" lineup still lists.
+_RICH_PAST_LOOKBACK_RE = re.compile(
+    r"("
+    r"\bmade\s+history\b|"
+    r"\b(?:deep|so\s+much|endless)\s+gratitude\b|"
+    r"\b(?:an?\s+)?honor\s+to\s+witness\b|"
+    r"\bwitness(?:ed|ing)?\s+history\b|"
+    r"\bgraced\b.{0,60}\bpresence\b|"
+    r"\bwho\s+graced\b|"
+    r"\bthree\s+extraordinary\s+nights\b"
+    r")",
+    re.IGNORECASE,
+)
+
 # Venue vibe / atmosphere promo markers (2026-12-02 / jupiter.cdmx). Day-of-
 # week atmosphere language is NOT weekly cadence. Kept tight so a real
 # "every Saturday — DJ X" flyer still expands.
@@ -411,6 +428,10 @@ _VENUE_VIBE_RE = re.compile(
 
 def _text_looks_like_recap(value):
     return bool(value and _RECAP_LOOKBACK_RE.search(str(value)))
+
+
+def _text_looks_like_rich_past_lookback(value):
+    return bool(value and _RICH_PAST_LOOKBACK_RE.search(str(value)))
 
 
 def _text_looks_like_venue_vibe(value):
@@ -631,7 +652,7 @@ def _demote_venue_vibe_shells(events, shortcode, caption=None):
 
 
 def _hide_recap_lookbacks(payloads, events, shortcode, caption=None):
-    """Hide hollow venue-recap / lookback shells so they never list publicly.
+    """Hide venue-recap / lookback rows so they never list publicly.
 
     Owner case (2026-12-01 / https://lafaslist.com/event/share/101143/):
     Sound Nightclub posted an atmosphere photo captioned "Thanksgiving
@@ -639,26 +660,50 @@ def _hide_recap_lookbacks(payloads, events, shortcode, caption=None):
     null name/artists/time. The undated rule did not fire because Dec 1 is
     a real calendar day.
 
-    Safety net (prompt is the primary fix): when the caption or title looks
-    like a recap/lookback AND the row has no lineup (artists/openers/hosts)
-    AND no start_time AND no recurrence, store as not-an-event. Real nights
-    that name a lineup or a clock still list; recurring "Throwback Thursdays"
-    series keep listing via the recurrence escape. Hidden, not dropped, so
-    the post still counts as processed.
+    Hollow path (101143): caption/title matches weak recap/lookback markers
+    AND no lineup AND no start_time AND no recurrence → not-an-event.
+
+    Rich past-gratitude path (2026-12-10 /
+    https://lafaslist.com/event/share/103791/): caption matches strong
+    past-lookback markers ("made history", "deep gratitude", "honor to
+    witness", "graced … presence") AND no start_time AND no ticket CTA
+    (ticket_link / link_in_bio / rsvp_required) AND no recurrence →
+    not-an-event EVEN when artists are filled. Real upcoming nights that
+    keep a clock or ticket link still list; weak "photo dump" + lineup
+    without rich-gratitude language still lists (precision).
+
+    Hidden, not dropped, so the post still counts as processed.
     """
     caption_is_recap = _text_looks_like_recap(caption)
+    caption_is_rich = _text_looks_like_rich_past_lookback(caption)
     for payload, event in zip(payloads, events):
         if not payload.get("isEvent"):
             continue
         if getattr(event, "recurrence", None):
             continue
-        if (getattr(event, "artists", None)
-                or getattr(event, "openers", None)
-                or getattr(event, "hosts", None)):
-            continue
         if getattr(event, "start_time", None):
             continue
         name = getattr(event, "event_name", None)
+        has_lineup = bool(
+            getattr(event, "artists", None)
+            or getattr(event, "openers", None)
+            or getattr(event, "hosts", None))
+        # Rich past-gratitude: hide even with a named lineup, but keep rows
+        # that still look sellable (tickets / link-in-bio / RSVP).
+        if caption_is_rich or _text_looks_like_rich_past_lookback(name):
+            if (getattr(event, "ticket_link", None)
+                    or getattr(event, "link_in_bio", False)
+                    or getattr(event, "rsvp_required", False)):
+                continue
+            logger.info(
+                "[RECAP] %s: %r looks like a rich past-gratitude lookback "
+                "(caption_rich=%s); stored as not an event",
+                shortcode, name, caption_is_rich)
+            payload["isEvent"] = False
+            continue
+        # Hollow shell: weak recap markers only hide when there is no lineup.
+        if has_lineup:
+            continue
         if not (caption_is_recap or _text_looks_like_recap(name)):
             continue
         logger.info(
