@@ -802,3 +802,77 @@ class CancellationFalseSeriesTests(SimpleTestCase):
             caption="Next Wednesday we run. Every Wednesday at the yard.",
             post_type="recurring")
         self.assertGreater(len(p), 1)
+
+
+class OneshotDatedFalseSeriesTests(SimpleTestCase):
+    """Owner case bouge.la / event 89352 (2026-12-09): flyer printed
+    Friday Oct 9th, caption "This Friday 10/9… we're back … another night".
+    One dated night. Model still set recurring/monthly seeded at Oct 9 and
+    expand_recurring minted Nov/Dec/Jan clones — share /89352/ was ordinal
+    2 = Dec 9. "we're back" / "another night" is not monthly cadence.
+    Collapse to ONE seed card unless the same post also states every/monthly
+    language."""
+
+    BOUGE_CAPTION = (
+        "This Friday 10/9… we're back at @nosmokingbar with another night "
+        "of infectious vibrations, delicious cocktails, and music that keeps "
+        "your feet on the dance floor. We hear y'all complaining about LA "
+        "nightlife… so here's a place where you can let your guard down, "
+        "come as you are, and actually enjoy yourself. No pressure. No "
+        "pretension. See you Friday."
+    )
+
+    def _payloads(self, events, *, caption="", post_type="single"):
+        return build_payloads(
+            PostExtraction(post_type=post_type, events=events),
+            shortcode="DeMo6IqTYZq", post_link="L", slide_urls=["s0"],
+            caption=caption)
+
+    def test_bouge_this_friday_10_9_is_not_expanded_monthly(self):
+        p = self._payloads([mk_event(
+            event_name="SOULSTICE",
+            artists=["Yaya", "Las", "Jay Burn", "Esq8c"],
+            start_date="10-09-2026", start_time="9:00 PM",
+            venue="No Smoking Bar", recurrence="monthly",
+            source_slide_index=0)],
+            caption=self.BOUGE_CAPTION,
+            post_type="recurring")
+        self.assertEqual(len(p), 1)
+        self.assertTrue(p[0]["isEvent"])
+        self.assertEqual(p[0]["startDate"], "10-09-2026")
+
+    def test_friday_oct_9th_in_caption_without_cadence_stays_one_card(self):
+        p = self._payloads([mk_event(
+            event_name="SOULSTICE", artists=[], start_date="10-09-2026",
+            start_time="9:00 PM", recurrence="monthly",
+            source_slide_index=0)],
+            caption="Friday Oct 9th at No Smoking Bar. See you there.",
+            post_type="recurring")
+        self.assertEqual(len(p), 1)
+        self.assertEqual(p[0]["startDate"], "10-09-2026")
+
+    def test_real_monthly_series_that_names_this_friday_still_expands(self):
+        # One-shot date language plus explicit monthly cadence must still
+        # expand (first Friday of the month / every month).
+        p = self._payloads([mk_event(
+            event_name="SOULSTICE", artists=[], start_date="10-09-2026",
+            start_time="9:00 PM", recurrence="monthly",
+            source_slide_index=0)],
+            caption=(
+                "This Friday 10/9 kicks off SOULSTICE — every month on the "
+                "9th at No Smoking Bar."
+            ),
+            post_type="recurring")
+        self.assertGreater(len(p), 1)
+        self.assertTrue(all(row["isEvent"] for row in p))
+
+    def test_quiet_monthly_without_oneshot_date_language_still_expands(self):
+        # Do not over-collapse ordinary monthly seeds that lack a one-shot
+        # "This Friday 10/9" / "Friday Oct 9th" phrase.
+        p = self._payloads([mk_event(
+            event_name="Studio Class", artists=[], start_date="10-09-2026",
+            start_time="7:00 PM", recurrence="monthly",
+            source_slide_index=0)],
+            caption="Monthly studio class on the 9th. See you then.",
+            post_type="recurring")
+        self.assertGreater(len(p), 1)

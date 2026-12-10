@@ -412,6 +412,15 @@ NOT recurrence cadence. Do not set recurring/weekly from a cancel notice \
 alone, even when you know the promoter usually runs weekly. Keep \
 recurring only when the SAME post still states explicit every/weekly \
 language (e.g. "cancelled this week — every Wednesday otherwise").
+   One-shot dated nights are NOT recurring (2026-12-09, bouge.la / share \
+89352): a flyer that prints one calendar night ("Friday Oct 9th") with a \
+caption like "This Friday 10/9… we're back … another night" is post_type \
+"single" — ONE listing for that date. "we're back", "another night", and \
+"see you Friday" are NOT monthly or weekly cadence. Do not set \
+recurring/monthly from a return/comeback vibe alone when the post names \
+one concrete date and never says every/monthly. Keep recurring only when \
+the SAME post still states explicit every/monthly language (e.g. "This \
+Friday 10/9 kicks off — every month on the 9th").
    Brand / venue feature / editorial posts are NOT events (2026-12-01, \
 velour.la / JIJI's Jazz Club share 82441): an "about this club/space/venue", \
 artist profile, or "highlighting" feature with no specific night to attend \
