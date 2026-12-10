@@ -13,6 +13,7 @@ from django.test import SimpleTestCase
 from PIL import Image
 
 from c_admin.scraper import (
+    _frame_indices_to_try,
     download_and_save_first_frame,
     looks_like_vertical_smear,
     normalize_apify_story_item_to_post_shape,
@@ -149,8 +150,41 @@ class StoryNormalizePreservesDisplayUrlTests(SimpleTestCase):
         self.assertEqual(shaped['displayUrl'], 'https://cdn.example/story-poster.jpg')
 
 
+class FrameIndicesToTryTests(SimpleTestCase):
+    """After rejecting frame 0, retry a few frames in (~0.1–0.3s), not mid-clip."""
+
+    def test_early_offsets_not_mid_clip(self):
+        class FakeReader:
+            def get_meta_data(self):
+                return {'fps': 30, 'duration': 4.0}
+
+            def count_frames(self):
+                return 120  # 4s @ 30fps — mid would be 60
+
+        indices = _frame_indices_to_try(FakeReader())
+        self.assertEqual(indices[0], 0)
+        # ~0.1s / ~0.2s / ~0.3s at 30fps → frames 3, 6, 9
+        self.assertEqual(indices[1:], [3, 6, 9])
+        self.assertNotIn(60, indices)
+        self.assertLess(max(indices), 30)  # stay in the first second
+
+    def test_short_clip_clamps_without_inventing_mid(self):
+        class FakeReader:
+            def get_meta_data(self):
+                return {'fps': 30, 'duration': 0.15}
+
+            def count_frames(self):
+                return 5  # last usable index is 4
+
+        indices = _frame_indices_to_try(FakeReader())
+        self.assertEqual(indices[0], 0)
+        # 0.1s→3, 0.2s/0.3s clamp to last frame 4. Mid of 5 would be 2 — not added.
+        self.assertEqual(indices, [0, 3, 4])
+        self.assertNotIn(2, indices)
+
+
 class FirstFrameSmearRetryTests(SimpleTestCase):
-    def test_smear_frame0_retries_later_frame(self):
+    def test_smear_frame0_retries_early_frame(self):
         smear = _vertical_smear_image()
         good = _solid_image()
 
@@ -166,10 +200,10 @@ class FirstFrameSmearRetryTests(SimpleTestCase):
                 return np.asarray(arr)
 
             def get_meta_data(self):
-                return {'fps': 30, 'duration': 2.0}
+                return {'fps': 30, 'duration': 4.0}
 
             def count_frames(self):
-                return 60
+                return 120
 
             def close(self):
                 pass
@@ -198,8 +232,11 @@ class FirstFrameSmearRetryTests(SimpleTestCase):
             self.assertTrue(os.path.exists(save_path))
             saved = Image.open(save_path)
             self.assertFalse(looks_like_vertical_smear(saved))
-            self.assertIn(0, reader.calls)
+            self.assertEqual(reader.calls[0], 0)
             self.assertGreater(len(reader.calls), 1)
+            # First retry should be ~0.1s (frame 3 @ 30fps), never mid-clip (60).
+            self.assertEqual(reader.calls[1], 3)
+            self.assertNotIn(60, reader.calls)
         finally:
             if os.path.exists(save_path):
                 os.remove(save_path)

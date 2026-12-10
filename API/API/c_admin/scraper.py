@@ -799,7 +799,12 @@ def _video_poster_display_url(item):
 
 
 def _frame_indices_to_try(reader):
-    """Prefer frame 0, then ~0.5s / ~1s, then mid-clip — skip smear artifacts."""
+    """Prefer frame 0, then a few frames in (~0.1–0.3s) — skip smear artifacts.
+
+    2026-12-10: Owner feedback on LIVE #190 — mid-clip stills are the wrong
+    look for a flyer poster; if frame 0 is a streak, step only a little later
+    (a few frames / tenths of a second), not halfway through the Reel.
+    """
     indices = [0]
     meta = {}
     try:
@@ -823,16 +828,12 @@ def _frame_indices_to_try(reader):
         except (TypeError, ValueError):
             n_frames = None
 
-    for seconds in (0.5, 1.0):
+    for seconds in (0.1, 0.2, 0.3):
         idx = int(seconds * fps)
         if n_frames is not None:
             idx = min(idx, max(0, n_frames - 1))
         if idx not in indices:
             indices.append(idx)
-    if n_frames and n_frames > 1:
-        mid = n_frames // 2
-        if mid not in indices:
-            indices.append(mid)
     return indices
 
 
