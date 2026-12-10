@@ -457,12 +457,19 @@ recurrence_ordinal and recurrence_weekday null.
    Do NOT split a single event into multiple events just because it spans slides.
 
    Non-event posts — venue recaps / lookbacks (2026-12-01, sound_nightclub / \
-share 101143): a recap, lookback, "leftovers", throwback, aftermovie, photo \
-dump, or "thanks for coming / what a night" post that only shows atmosphere \
-from a past night — with no specific upcoming night to attend — must be \
-is_event=false. An atmospheric club photo plus a backward-looking caption is \
-not a listing, even when the venue and age restriction are obvious. Do not \
-invent a start_date for these.
+share 101143; 2026-12-10, bluenotelosangeles / share 103791): a recap, \
+lookback, "leftovers", throwback, aftermovie, photo dump, or "thanks for \
+coming / what a night" post that only shows atmosphere from a past night — \
+with no specific upcoming night to attend — must be is_event=false. An \
+atmospheric club photo plus a backward-looking caption is not a listing, \
+even when the venue and age restriction are obvious. Do not invent a \
+start_date for these.
+   Rich past-gratitude lookbacks (103791): captions that say "made history", \
+"deep gratitude", "so much gratitude", "an honor to witness", or thank \
+guests who "graced" the room with their presence are documenting nights \
+that already happened. Naming the guests / lineup does NOT make it a \
+listing when there is no upcoming night, clock, or ticket CTA — still \
+is_event=false. Do not invent a start_date from the publish day.
 
 2) source_slide_index (critical for carousels — 2026-12-05 / LAF-187, \
 la_freebies DgWEe8mI4Ez Santa Cruise 13→14 and Holiday Nights↔Concert 8↔9):
