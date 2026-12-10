@@ -252,6 +252,12 @@ def build_payloads(extraction, *, shortcode, post_link, slide_urls,
     # weekly cadence unless the same post also says every/weekly.
     seed_events = _collapse_cancellation_false_series(
         seed_events, shortcode, caption=caption)
+    # Collapse one-shot "This Friday 10/9" / "Friday Oct 9th" false series
+    # before expand (2026-12-09 / bouge.la event 89352) — a single dated
+    # night is not monthly/weekly cadence unless the same post also says
+    # every/monthly.
+    seed_events = _collapse_oneshot_dated_false_series(
+        seed_events, shortcode, caption=caption)
     expanded = list(expand_recurring(seed_events))
     # Identity for MULTI-event posts is content-derived (normalised title +
     # date), not positional. The extractor does not return a roundup's events
@@ -449,6 +455,80 @@ def _text_looks_like_cancellation(value):
 
 def _text_has_explicit_cadence(value):
     return bool(value and _EXPLICIT_CADENCE_RE.search(str(value)))
+
+
+# One-shot dated night markers (2026-12-09 / bouge.la event 89352). A caption
+# that names ONE calendar night ("This Friday 10/9", "Friday Oct 9th") is a
+# single listing — "we're back" / "another night" is NOT monthly cadence.
+_MONTH_NAME = (
+    r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
+    r"jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|"
+    r"nov(?:ember)?|dec(?:ember)?"
+)
+_ONESHOT_DATED_NIGHT_RE = re.compile(
+    r"("
+    r"\bthis\s+(?:" + _WEEKDAY + r")\s+\d{1,2}[/-]\d{1,2}\b|"
+    r"\b(?:" + _WEEKDAY + r")\s+\d{1,2}[/-]\d{1,2}\b|"
+    r"\b(?:" + _WEEKDAY + r")\s+(?:" + _MONTH_NAME + r")\.?\s+"
+    r"\d{1,2}(?:st|nd|rd|th)?\b|"
+    r"\b\d{1,2}[/-]\d{1,2}\s*[,:]?\s*this\s+(?:" + _WEEKDAY + r")\b"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _text_looks_like_oneshot_dated_night(value):
+    return bool(value and _ONESHOT_DATED_NIGHT_RE.search(str(value)))
+
+
+def _collapse_oneshot_dated_false_series(events, shortcode, caption=None):
+    """Clear false monthly/weekly recurrence on one-shot dated-night posts.
+
+    Owner case (2026-12-09 / https://lafaslist.com/event/share/89352/):
+    bouge.la SOULSTICE flyer printed Friday Oct 9th; caption said
+    "This Friday 10/9… we're back … another night" with no every/monthly
+    language. The model still set post_type=recurring monthly seeded at
+    Oct 9, and expand_recurring minted Nov/Dec/Jan clones — share 89352
+    was ordinal 2 = Dec 9.
+
+    Safety net (prompt is the primary fix): when the caption looks like a
+    one-shot dated night AND the post text lacks explicit every/monthly
+    cadence, clear recurrence fields so expand_recurring keeps ONE seed
+    card. Real series that name this Friday's date AND still say every
+    month / every Friday keep expanding.
+    """
+    caption_oneshot = _text_looks_like_oneshot_dated_night(caption)
+    caption_cadence = _text_has_explicit_cadence(caption)
+    collapsed = []
+    for event in events:
+        name = getattr(event, "event_name", None)
+        offering = getattr(event, "offerings", None)
+        if isinstance(offering, list):
+            offering = " ".join(str(x) for x in offering if x)
+        blob = " ".join(
+            str(part) for part in (caption, name, offering) if part)
+        if caption_cadence or _text_has_explicit_cadence(blob):
+            collapsed.append(event)
+            continue
+        if not (caption_oneshot
+                or _text_looks_like_oneshot_dated_night(name)
+                or _text_looks_like_oneshot_dated_night(offering)):
+            collapsed.append(event)
+            continue
+        if not getattr(event, "recurrence", None):
+            collapsed.append(event)
+            continue
+        logger.info(
+            "[ONESHOT] %s: %r looks like a one-shot dated night without "
+            "explicit cadence; clearing recurrence so expand keeps one card",
+            shortcode, name)
+        collapsed.append(event.model_copy(update={
+            "recurrence": None,
+            "recurrence_until": None,
+            "recurrence_ordinal": None,
+            "recurrence_weekday": None,
+        }))
+    return collapsed
 
 
 def _collapse_cancellation_false_series(events, shortcode, caption=None):

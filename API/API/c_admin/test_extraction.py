@@ -490,6 +490,33 @@ class CancellationPromptTests(TestCase):
         )
 
 
+class OneshotDatedPromptTests(TestCase):
+    """2026-12-09 / bouge.la event 89352: flyer Friday Oct 9th + caption
+    "This Friday 10/9… we're back … another night" was labeled recurring/
+    monthly and expanded so share /89352/ showed Dec 9 (clone ordinal 2).
+    Soft guard: one dated night is single; we're back / another night is
+    not monthly cadence."""
+
+    def test_prompt_rejects_oneshot_dated_night_as_monthly(self):
+        from c_admin.extraction import PROMPT
+        self.assertRegex(
+            PROMPT,
+            r"(?i)This Friday 10/9|Friday Oct 9|we.?re back|another night",
+            msg="prompt should name one-shot dated nights / we're back phrasing",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"(?i)NOT (recurrence )?cadence|not monthly|is NOT recurrence|"
+            r"not .{0,20}monthly",
+            msg="prompt must say we're back / another night is not monthly cadence",
+        )
+        self.assertRegex(
+            PROMPT,
+            r'post_type "single"|ONE (occurrence|listing|event)|one (occurrence|listing|night)',
+            msg="prompt must steer one-shot dated nights to a single listing",
+        )
+
+
 class ArtistStyleTagTests(TestCase):
     """LAF-77: fold extrapolated (≤3) + literal tags into genres/offerings.
 
