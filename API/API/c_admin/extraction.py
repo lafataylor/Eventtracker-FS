@@ -140,15 +140,15 @@ class ExtractedEvent(BaseModel):
                     "a slide.")
     recurrence: Optional[str] = Field(
         description="For a repeating series, how often it repeats: 'weekly', "
-                    "'biweekly', or 'monthly'. 'daily' only for explicit "
-                    "every-day / tous-les-jours language (rare); the server "
-                    "keeps that as ONE spanning listing and does not expand "
-                    "day-by-day. Null for a one-off or month-lineup flyer.")
-    # 2026-12-01 (vibew.losangeles / event 87173): bio "Last Sundays" must not
-    # expand via calendar-month day hops (Aug 30 → Nov 30 Monday). When the
-    # post states an nth-weekday monthly cadence, set these so expand_recurring
-    # keeps the weekday. Null for plain monthly (same calendar day each month)
-    # and for weekly/biweekly.
+                    "'biweekly', or 'monthly' (cadence mark only — the server "
+                    "keeps ONE seed listing and does not mint clone nights). "
+                    "'daily' only for explicit every-day / tous-les-jours "
+                    "language (rare); the server keeps that as ONE spanning "
+                    "listing. Null for a one-off or month-lineup flyer.")
+    # 2026-12-01 (vibew.losangeles / event 87173): nth-weekday monthly cadence.
+    # 2026-12-10: expand no longer clones later months; these fields still
+    # mark cadence on the ExtractedEvent. Null for plain monthly and for
+    # weekly/biweekly.
     recurrence_ordinal: Optional[Literal[
         "first", "second", "third", "fourth", "last"]] = Field(
         default=None,
@@ -381,9 +381,11 @@ photos are all the SAME event). Return exactly ONE event.
    - "roundup": SEVERAL DIFFERENT events in one post (e.g. a "this weekend" list, \
 or one event per slide). Return one entry PER distinct event.
    - "recurring": one event that repeats on a stated schedule. Return ONE entry \
-describing the series, with start_date set to the FIRST occurrence and \
-recurrence set to weekly/biweekly/monthly (the server expands it into one event \
-per date). Set recurrence_until only if the post states an end date.
+describing the series, with start_date set to the NEXT/FIRST occurrence and \
+recurrence set to weekly/biweekly/monthly for cadence. The server keeps ONE \
+listing for that seed night and does not mint weekly/monthly clone rows \
+(promoters re-post each week; 2026-12-10). Do not enumerate future dates. \
+Set recurrence_until only if the post states an end date.
    Recurring requires EXPLICIT cadence language in the flyer, caption, or bio \
 (e.g. "every Thursday", "every Sunday", "weekly", "biweekly", "monthly", \
 "Last Sundays", "first Friday of the month", "Thursdays", "cada jueves", \
@@ -450,8 +452,8 @@ recurrence="monthly", recurrence_ordinal to first/second/third/fourth/last, \
 and recurrence_weekday to the weekday name (sunday, monday, …). Set \
 start_date to the next real occurrence of that pattern on or after the \
 publish/anchor date (a true last Sunday, first Friday, etc.). Do NOT invent \
-a mid-month date or a wrong weekday; the server expands later months from \
-the ordinal+weekday, not by hopping the same calendar day.
+a mid-month date or a wrong weekday. The server keeps that ONE seed listing \
+and does not mint later-month clones from ordinal+weekday.
    Plain monthly (same date each month, no weekday rule) leaves \
 recurrence_ordinal and recurrence_weekday null.
    Do NOT split a single event into multiple events just because it spans slides.
@@ -1066,28 +1068,25 @@ def _one_listing_with_until(event, until):
 
 
 def expand_recurring(events, max_occurrences=MAX_OCCURRENCES):
-    """Expand a recurring series into one event per date.
+    """Keep one seed row per extracted event; do not mint clone nights.
 
-    The product owner wants a recurring post to produce a separate entry per
-    date, not one entry for the series. Expansion is done here rather than
-    asking the model to enumerate dates, because date arithmetic is exactly the
-    thing an LLM gets wrong (the existing corpus has a 3,319-row 01-01 sentinel
-    cluster from bad date inference).
+    2026-12-10 owner decision (LAF-230): promoters re-post each week, so
+    expanding weekly/biweekly/monthly into N dated rows created ghost nights
+    (~70% of upcoming public rows in the Dec 2026 audit). Cadence may still
+    be marked on ExtractedEvent (post_type recurring / recurrence fields) for
+    ingest identity and any future display, but this function never clones.
 
-    Open-ended series are capped at max_occurrences so "every Thursday" cannot
-    generate rows forever.
+    Daily cadence and venue month-lineup shapes still fold recurrence_until
+    into end_date when useful (one spanning card). Jan-1 sentinel seeds stay
+    single (post_ingest hides them as not-an-event).
 
-    A Jan-1 seed is never expanded (2026-12-01 / event 82441): that date is the
-    prompt's historical "no date" sentinel, not a real first occurrence. Cloning
-    it produced a year of public cards from a brand feature with no night.
-
-    Daily cadence and venue month-lineup shapes stay ONE listing (2026-12-01 /
-    event 87923 Lodge Room Selects October): do not mint day-per-row or
-    month-cloned cards from a month flyer / tous-les-jours window.
+    max_occurrences is unused (kept for call-site compatibility). The old
+    count/horizon helpers below remain for history / possible revive, but
+    are not called from this path.
     """
-    from datetime import datetime, timedelta
+    from datetime import datetime
 
-    from dateutil.relativedelta import relativedelta
+    _ = max_occurrences  # call-site compat; clones are no longer minted
 
     expanded = []
     for event in events:
@@ -1097,11 +1096,6 @@ def expand_recurring(events, max_occurrences=MAX_OCCURRENCES):
             continue
         # Sentinel seed: keep the single row; post_ingest hides it as not-an-event.
         if _is_sentinel_mmddyyyy(event.start_date):
-            expanded.append(event)
-            continue
-        try:
-            start = datetime.strptime(event.start_date, '%m-%d-%Y')
-        except ValueError:
             expanded.append(event)
             continue
 
@@ -1129,62 +1123,8 @@ def expand_recurring(events, max_occurrences=MAX_OCCURRENCES):
             expanded.append(_one_listing_with_until(event, until))
             continue
 
-        if recurrence not in RECURRENCE_STEPS:
-            expanded.append(event)
-            continue
-
-        # A cross-midnight event carries a real end_date; each occurrence keeps
-        # the same start->end span rather than discarding it.
-        end_delta = None
-        if event.end_date:
-            try:
-                end_delta = datetime.strptime(event.end_date, '%m-%d-%Y') - start
-            except ValueError:
-                end_delta = None
-
-        # A bad recurrence_until (before start_date) must not silently delete
-        # the event: every other failure branch above falls through to keeping
-        # it, and this one used to break at n=0 having appended nothing.
-        if until and until < start:
-            expanded.append(event)
-            continue
-
-        horizon = start + relativedelta(months=MAX_HORIZON_MONTHS)
-
-        occurrences = None
-        if recurrence == 'monthly':
-            occurrences = _monthly_weekday_occurrences(
-                start,
-                getattr(event, 'recurrence_ordinal', None),
-                getattr(event, 'recurrence_weekday', None),
-                horizon, until, max_occurrences,
-            )
-
-        if occurrences is not None:
-            for occurrence in occurrences:
-                expanded.append(event.model_copy(update={
-                    'start_date': occurrence.strftime('%m-%d-%Y'),
-                    'end_date': ((occurrence + end_delta).strftime('%m-%d-%Y')
-                                 if end_delta is not None else None),
-                }))
-            continue
-
-        for n in range(max_occurrences):
-            if recurrence == 'monthly':
-                # Calendar months, not 30-day hops: a Jan 31 series must not
-                # drift to Mar 2 / Apr 1. relativedelta clamps to month end.
-                occurrence = start + relativedelta(months=n)
-            else:
-                occurrence = start + timedelta(days=RECURRENCE_STEPS[recurrence] * n)
-            if until and occurrence > until:
-                break
-            if occurrence > horizon:
-                break
-            expanded.append(event.model_copy(update={
-                'start_date': occurrence.strftime('%m-%d-%Y'),
-                'end_date': ((occurrence + end_delta).strftime('%m-%d-%Y')
-                             if end_delta is not None else None),
-            }))
+        # weekly / biweekly / monthly / one-offs: seed only (2026-12-10).
+        expanded.append(event)
     return expanded
 
 
