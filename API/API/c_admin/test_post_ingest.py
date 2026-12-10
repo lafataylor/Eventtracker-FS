@@ -310,30 +310,31 @@ class ContentIdentityTests(SimpleTestCase):
         self.assertNotIn("source_key", p[1])          # server derives __0__1
         self.assertEqual(p[1]["sourceOrdinal"], 1)
 
-    def test_single_recurring_series_stays_positional(self):
-        # One seed event expanded to several dates in code: the expansion is
-        # deterministic, so positional keys are stable and preferable to
-        # hashing a model-inferred anchor date that may drift a day.
+    def test_single_recurring_series_stays_positional_seed_only(self):
+        # 2026-12-10: expand keeps the seed only (no clone chain). Positional
+        # key for a single recurring seed stays stable (ordinal 0).
         p = build_payloads(PostExtraction(post_type="recurring", events=[
             mk_event(event_name="Klubnacht", start_date="08-27-2026",
                      recurrence="weekly", recurrence_until="09-10-2026")]),
             shortcode="abc", post_link="L", slide_urls=["s0"])
-        self.assertGreater(len(p), 1)
-        self.assertTrue(all("source_key" not in x for x in p))
-        self.assertEqual([x["sourceOrdinal"] for x in p], list(range(len(p))))
+        self.assertEqual(len(p), 1)
+        self.assertNotIn("source_key", p[0])
+        self.assertEqual(p[0]["sourceOrdinal"], 0)
+        self.assertEqual(p[0]["startDate"], "08-27-2026")
 
-    def test_recurring_series_inside_a_roundup_stays_positional(self):
+    def test_recurring_series_inside_a_roundup_keeps_seed_positional(self):
         # A roundup holding one recurring series plus one distinct event: the
-        # series' expanded rows keep positional keys (stable, code-generated),
-        # the distinct event gets a content key.
+        # series seed keeps a positional key; the distinct event gets a
+        # content key. No clone nights.
         p = self._payloads([
             mk_event(event_name="Weekly Jam", start_date="08-27-2026",
                      recurrence="weekly", recurrence_until="09-10-2026"),
             mk_event(event_name="One Off Gala", start_date="08-30-2026")])
         series = [x for x in p if x["name"] == "Weekly Jam"]
         gala = [x for x in p if x["name"] == "One Off Gala"]
-        self.assertGreater(len(series), 1)
-        self.assertTrue(all("source_key" not in x for x in series))
+        self.assertEqual(len(series), 1)
+        self.assertNotIn("source_key", series[0])
+        self.assertEqual(series[0]["sourceOrdinal"], 0)
         self.assertEqual(len(gala), 1)
         self.assertTrue(gala[0]["source_key"].startswith("RENATE__e"))
 
@@ -793,15 +794,18 @@ class VenueVibeNonEventTests(SimpleTestCase):
         self.assertEqual(len(p), 1)
         self.assertFalse(p[0]["isEvent"])
 
-    def test_real_saturday_series_with_named_act_still_expands(self):
+    def test_real_saturday_series_with_named_act_keeps_one_seed(self):
+        # Explicit every-Saturday cadence still lists — but as ONE seed card,
+        # not a minted weekly clone chain (2026-12-10).
         p = self._payloads([mk_event(
             event_name="Saturday Live", artists=["House Band"],
             start_date="10-04-2026", start_time="09:00 PM",
             recurrence="weekly", source_slide_index=0)],
             caption="Every Saturday — House Band live at Jupiter",
             post_type="recurring")
-        self.assertGreater(len(p), 1)
-        self.assertTrue(all(row["isEvent"] for row in p))
+        self.assertEqual(len(p), 1)
+        self.assertTrue(p[0]["isEvent"])
+        self.assertEqual(p[0]["startDate"], "10-04-2026")
 
     def test_vibe_caption_with_lineup_and_clock_still_lists(self):
         # Mixed caption: vibe language AND a real night. Keep the
@@ -887,9 +891,9 @@ class NextWeekFalseSeriesTests(SimpleTestCase):
             post_type="recurring")
         self.assertEqual(len(p), 1)
 
-    def test_real_weekly_series_with_next_week_and_every_still_expands(self):
-        # Next-week pointer plus explicit every-Wednesday cadence keeps
-        # expanding (cancel mention optional).
+    def test_real_weekly_series_with_next_week_and_every_keeps_seed(self):
+        # Next-week pointer plus explicit every-Wednesday cadence still
+        # lists as ONE seed (no clone chain; 2026-12-10).
         p = self._payloads([mk_event(
             event_name="The People's Pace Run by WalkGood",
             artists=[], start_date="10-28-2026", start_time="6:30 PM",
@@ -899,16 +903,17 @@ class NextWeekFalseSeriesTests(SimpleTestCase):
                 "Every Wednesday 6:30 PM at The WalkGood Yard."
             ),
             post_type="recurring")
-        self.assertGreater(len(p), 1)
-        self.assertTrue(all(row["isEvent"] for row in p))
+        self.assertEqual(len(p), 1)
+        self.assertTrue(p[0]["isEvent"])
+        self.assertEqual(p[0]["startDate"], "10-28-2026")
 
-    def test_next_wednesday_plus_every_wednesday_still_expands(self):
+    def test_next_wednesday_plus_every_wednesday_keeps_seed(self):
         p = self._payloads([mk_event(
             event_name="Wednesday Run", artists=[], start_date="10-28-2026",
             start_time="6:30 PM", recurrence="weekly", source_slide_index=0)],
             caption="Next Wednesday we run. Every Wednesday at the yard.",
             post_type="recurring")
-        self.assertGreater(len(p), 1)
+        self.assertEqual(len(p), 1)
 
 
 class OneshotDatedFalseSeriesTests(SimpleTestCase):
@@ -958,9 +963,9 @@ class OneshotDatedFalseSeriesTests(SimpleTestCase):
         self.assertEqual(len(p), 1)
         self.assertEqual(p[0]["startDate"], "10-09-2026")
 
-    def test_real_monthly_series_that_names_this_friday_still_expands(self):
-        # One-shot date language plus explicit monthly cadence must still
-        # expand (first Friday of the month / every month).
+    def test_real_monthly_series_that_names_this_friday_keeps_seed(self):
+        # One-shot date language plus explicit monthly cadence still lists
+        # as ONE seed (no Nov/Dec/Jan clones; 2026-12-10).
         p = self._payloads([mk_event(
             event_name="SOULSTICE", artists=[], start_date="10-09-2026",
             start_time="9:00 PM", recurrence="monthly",
@@ -970,16 +975,17 @@ class OneshotDatedFalseSeriesTests(SimpleTestCase):
                 "9th at No Smoking Bar."
             ),
             post_type="recurring")
-        self.assertGreater(len(p), 1)
-        self.assertTrue(all(row["isEvent"] for row in p))
+        self.assertEqual(len(p), 1)
+        self.assertTrue(p[0]["isEvent"])
+        self.assertEqual(p[0]["startDate"], "10-09-2026")
 
-    def test_quiet_monthly_without_oneshot_date_language_still_expands(self):
-        # Do not over-collapse ordinary monthly seeds that lack a one-shot
-        # "This Friday 10/9" / "Friday Oct 9th" phrase.
+    def test_quiet_monthly_without_oneshot_date_language_keeps_seed(self):
+        # Ordinary monthly seeds still list once — expand no longer clones.
         p = self._payloads([mk_event(
             event_name="Studio Class", artists=[], start_date="10-09-2026",
             start_time="7:00 PM", recurrence="monthly",
             source_slide_index=0)],
             caption="Monthly studio class on the 9th. See you then.",
             post_type="recurring")
-        self.assertGreater(len(p), 1)
+        self.assertEqual(len(p), 1)
+        self.assertEqual(p[0]["startDate"], "10-09-2026")

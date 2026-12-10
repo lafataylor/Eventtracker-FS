@@ -1,17 +1,15 @@
 """One card per recurring series, in every list.
 
-Ingestion expands a recurring post ("every Tuesday") into one row per date
-(c_admin.extraction.expand_recurring): the owner wants a date filter to find
-the party on each of its nights. But every LIST then showed the same flyer
-once per date. Measured on production 2026-09-14: 1,470 of the 2,274 visible
-upcoming cards (65%) were later dates of a series already on the page, and
-each night's scrape put its expansions in the admin list twelve rows in a
-row. Owner: "I'm seeing tons of the same Instagram posts again and again,
-from the same web address"; earlier, "a max of one event with the same title".
+Until 2026-12-10, ingestion expanded a recurring post ("every Tuesday") into
+one row per date (c_admin.extraction.expand_recurring). Lists then showed the
+same flyer once per date — measured 2026-09-14: 1,470 of 2,274 visible
+upcoming cards (65%) were later nights of a series already on the page.
+Owner: "I'm seeing tons of the same Instagram posts again and again."
 
-The rows stay in the database. A list keeps the EARLIEST occurrence of each
-series and drops the rest; a single-day view still shows whichever occurrence
-falls on that day, because only that one is in the result to begin with. The
+New ingest keeps ONE seed night (expand is a no-op for weekly/monthly). This
+module still collapses any remaining multi-night rows from older scrapes: a
+list keeps the EARLIEST occurrence of each series and drops the rest; a
+single-day view still shows whichever occurrence falls on that day. The
 keeper carries series_ids (every occurrence that was in the result, soonest
 first) so the admin page can act on the whole series at once.
 

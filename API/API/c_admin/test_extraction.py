@@ -814,21 +814,23 @@ class CarouselIngestTests(TestCase):
         self.assertEqual(len(set(ids)), 2)
         self.assertEqual(Event.objects.filter(shortcode="nameless").count(), 2)
 
-    def test_recurring_expands_to_one_event_per_date(self):
-        # Product owner: a recurring post should create a separate entry per
-        # date, not one entry for the series.
+    def test_weekly_recurring_keeps_seed_only(self):
+        # 2026-12-10 owner decision: stop minting weekly/monthly clone chains.
+        # Keep the next/first dated night (seed); people re-post each week.
         from c_admin.extraction import expand_recurring
         series = mk_event(event_name="Every Thursday", source_slide_index=0,
                           start_date="09-03-2026", recurrence="weekly",
                           recurrence_until="09-24-2026")
-        dates = [e.start_date for e in expand_recurring([series])]
-        self.assertEqual(dates, ["09-03-2026", "09-10-2026", "09-17-2026", "09-24-2026"])
+        out = expand_recurring([series])
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0].start_date, "09-03-2026")
+        self.assertEqual(out[0].recurrence, "weekly")
 
-    def test_open_ended_series_is_capped(self):
-        from c_admin.extraction import expand_recurring, MAX_OCCURRENCES
+    def test_open_ended_weekly_series_is_not_cloned(self):
+        from c_admin.extraction import expand_recurring
         series = mk_event(event_name="Every Thursday", start_date="09-03-2026",
                           recurrence="weekly")
-        self.assertEqual(len(expand_recurring([series])), MAX_OCCURRENCES)
+        self.assertEqual(len(expand_recurring([series])), 1)
 
     def test_non_recurring_event_untouched(self):
         from c_admin.extraction import expand_recurring
@@ -968,18 +970,19 @@ class CarouselIngestTests(TestCase):
         self.assertEqual(len(out), 1)
         self.assertEqual(out[0].start_date, "10-01-2026")
 
-    def test_real_monthly_without_month_lineup_name_still_expands(self):
-        # Plain monthly studio classes must keep expanding — do not let the
-        # month-lineup guard swallow every monthly series.
+    def test_real_monthly_without_month_lineup_name_keeps_seed(self):
+        # Plain monthly studio classes used to clone months ahead; now keep
+        # the seed only. Cadence may still be marked on the ExtractedEvent.
         from c_admin.extraction import expand_recurring
         series = mk_event(
             event_name="Sound Bath",
             start_date="09-04-2026",
             recurrence="monthly",
         )
-        dates = [e.start_date for e in expand_recurring([series])]
-        self.assertEqual(
-            dates, ["09-04-2026", "10-04-2026", "11-04-2026", "12-04-2026"])
+        out = expand_recurring([series])
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0].start_date, "09-04-2026")
+        self.assertEqual(out[0].recurrence, "monthly")
 
     def test_recurrence_until_before_start_keeps_the_event(self):
         # A backwards recurrence_until used to break at n=0 having appended
@@ -1010,47 +1013,42 @@ class CarouselIngestTests(TestCase):
 
 
 class RecurrenceHorizonTests(TestCase):
-    """The occurrence cap is a COUNT, sized for a weekly series (12 = ~3
-    months). Applied to a monthly series it reached a year ahead: on
-    2026-09-14 one wellness studio's schedule post ("Alquimia de Sales") had
-    become 86 upcoming rows, twelve months of Sound Bath, Breathwork and
-    Silencio Total each. Cap by TIME instead, so every cadence stops ~3
-    months out and the weekly case is unchanged."""
+    """2026-12-10: expand is a no-op for weekly/biweekly/monthly. The old
+    count/time horizons (12 weeks / 3 months) no longer mint clone rows —
+    promoters re-post each week. Keep these cases as seed-only regressions."""
 
-    def test_monthly_series_stops_three_months_out(self):
+    def test_monthly_series_keeps_seed_only(self):
         from c_admin.extraction import expand_recurring
         series = mk_event(event_name="Sound Bath", start_date="09-04-2026",
                           recurrence="monthly")
-        dates = [e.start_date for e in expand_recurring([series])]
-        self.assertEqual(dates, ["09-04-2026", "10-04-2026", "11-04-2026", "12-04-2026"])
+        out = expand_recurring([series])
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0].start_date, "09-04-2026")
 
-    def test_biweekly_series_stops_at_the_same_horizon(self):
+    def test_biweekly_series_keeps_seed_only(self):
         from c_admin.extraction import expand_recurring
         series = mk_event(event_name="Fortnightly", start_date="09-01-2026",
                           recurrence="biweekly")
-        dates = [e.start_date for e in expand_recurring([series])]
-        self.assertEqual(len(dates), 7)                # 0..84 days
-        self.assertEqual(dates[-1], "11-24-2026")      # 12-08 would be past 3 months
+        out = expand_recurring([series])
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0].start_date, "09-01-2026")
 
-    def test_weekly_series_still_gets_twelve_weeks(self):
-        from c_admin.extraction import expand_recurring, MAX_OCCURRENCES
+    def test_weekly_series_keeps_seed_only(self):
+        from c_admin.extraction import expand_recurring
         series = mk_event(event_name="Every Thursday", start_date="09-03-2026",
                           recurrence="weekly")
-        self.assertEqual(len(expand_recurring([series])), MAX_OCCURRENCES)
+        self.assertEqual(len(expand_recurring([series])), 1)
 
 
 class MonthlyWeekdayCadenceTests(TestCase):
-    """2026-12-01: vibew.losangeles bio says 'Last Sundays @generalleesla'.
-    Plain monthly + relativedelta(months=n) from an Aug 30/31 seed minted
-    Monday Nov 30 (event 87173) instead of last Sundays. When the model
-    returns monthly + last + sunday, expand must keep the last-Sunday
-    weekday — and snap a weekday-wrong seed forward to the next real one.
+    """2026-12-01 taught the model last-Sunday monthly fields. 2026-12-10
+    stopped clone minting, so expand keeps the seed date only — still mark
+    ordinal/weekday on the ExtractedEvent for cadence, but do not project
+    later months.
     """
 
-    def test_last_sunday_monthly_keeps_sundays(self):
+    def test_last_sunday_monthly_keeps_seed_only(self):
         from c_admin.extraction import expand_recurring
-        # Aug 30 2026 is the last Sunday of August — the seed that matched
-        # the live 87173 ordinal math before weekday-preserving expand.
         series = mk_event(
             event_name="Monthly Open Soul/HipHop/Jazz Jam Session",
             start_date="08-30-2026",
@@ -1058,16 +1056,17 @@ class MonthlyWeekdayCadenceTests(TestCase):
             recurrence_ordinal="last",
             recurrence_weekday="sunday",
         )
-        dates = [e.start_date for e in expand_recurring([series])]
-        self.assertEqual(
-            dates,
-            ["08-30-2026", "09-27-2026", "10-25-2026", "11-29-2026"],
-        )
+        out = expand_recurring([series])
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0].start_date, "08-30-2026")
+        self.assertEqual(out[0].recurrence_ordinal, "last")
+        self.assertEqual(out[0].recurrence_weekday, "sunday")
 
-    def test_last_sunday_snaps_weekday_wrong_seed(self):
+    def test_weekday_wrong_seed_is_not_cloned(self):
+        # Aug 31 2026 is a Monday after the last Sunday. Old expand snapped
+        # forward and cloned later last-Sundays; now keep the seed as-is
+        # without minting a chain.
         from c_admin.extraction import expand_recurring
-        # Aug 31 2026 is a Monday after the last Sunday — do not clone
-        # Sep 30 / Oct 31 / Nov 30; jump to the next last Sundays.
         series = mk_event(
             event_name="Monthly Jam",
             start_date="08-31-2026",
@@ -1075,16 +1074,17 @@ class MonthlyWeekdayCadenceTests(TestCase):
             recurrence_ordinal="last",
             recurrence_weekday="sunday",
         )
-        dates = [e.start_date for e in expand_recurring([series])]
-        self.assertEqual(dates, ["09-27-2026", "10-25-2026", "11-29-2026"])
+        out = expand_recurring([series])
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0].start_date, "08-31-2026")
 
-    def test_plain_monthly_still_uses_calendar_day(self):
-        # Without ordinal/weekday, keep day-of-month hops (Sound Bath case).
+    def test_plain_monthly_keeps_seed_only(self):
         from c_admin.extraction import expand_recurring
         series = mk_event(event_name="Sound Bath", start_date="09-04-2026",
                           recurrence="monthly")
-        dates = [e.start_date for e in expand_recurring([series])]
-        self.assertEqual(dates, ["09-04-2026", "10-04-2026", "11-04-2026", "12-04-2026"])
+        out = expand_recurring([series])
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0].start_date, "09-04-2026")
 
     def test_prompt_teaches_last_sunday_monthly_fields(self):
         from c_admin.extraction import build_messages
@@ -1102,6 +1102,22 @@ class MonthlyWeekdayCadenceTests(TestCase):
             text,
             r"last Sunday|Last Sundays",
             msg="prompt must teach last-Sunday monthly bio cadence",
+        )
+
+    def test_prompt_says_server_keeps_one_listing_not_clones(self):
+        # Soft guard (2026-12-10): recurring may still mark cadence, but the
+        # prompt must not tell the model the server mints one row per date.
+        from c_admin.extraction import PROMPT
+        self.assertRegex(
+            PROMPT,
+            r"ONE (listing|entry|card|seed)|keeps? (ONE|one) (listing|entry|card)|"
+            r"does not (expand|mint|clone)|without expanding|not mint",
+            msg="prompt must say the server keeps one listing for recurring",
+        )
+        self.assertNotRegex(
+            PROMPT,
+            r"server expands it into one event per date",
+            msg="old expand-into-clones instruction must be gone",
         )
 
 

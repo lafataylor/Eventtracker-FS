@@ -76,7 +76,8 @@ setup and its gotchas: `LOCAL_SETUP.md`.
 3. Images go to Firebase Storage; the model (OpenAI vision, structured output
    in `c_admin/extraction.py`) returns a list of events per post, with the
    carousel slide each came from, and whether the post is one event, a roundup,
-   or a recurring series (expanded to one row per date, three months out).
+   or a recurring series (cadence may be marked; ingest keeps ONE seed night —
+   no weekly/monthly clone chains as of 2026-12-10).
 4. Events outside the four cities are dropped (`c_admin/post_ingest.py`).
 5. Rows are upserted on `source_key` (post + slide + ordinal), so a re-scrape
    updates instead of duplicating.

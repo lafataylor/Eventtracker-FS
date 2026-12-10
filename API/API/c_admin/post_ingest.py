@@ -231,7 +231,9 @@ def build_payloads(extraction, *, shortcode, post_link, slide_urls,
     """
     from .extraction import expand_recurring, to_api_payload
 
-    # Recurring series become one event per date (product owner's requirement).
+    # Recurring series keep ONE seed night (2026-12-10): expand_recurring is
+    # a no-op for weekly/biweekly/monthly. Cadence may still be marked on the
+    # ExtractedEvent; we do not mint clone ordinals.
     #
     # The ordinal is assigned HERE, per slide, before any caller filters the
     # list. It is part of source_key ({shortcode}__{slide}__{ordinal}), so it
@@ -266,11 +268,9 @@ def build_payloads(extraction, *, shortcode, post_link, slide_urls,
     # different event and the manual refresh overwrote one event with another
     # (2026-08-27). Single-event posts and nameless events keep the positional
     # key, which is stable for them and the only identity they have. So does a
-    # single RECURRING series: its per-date rows are expanded deterministically
-    # in code from one seed event, so their ordinals never vary — and keying
-    # them on the model-inferred anchor date would turn a one-day drift into
-    # N duplicate rows. Hence the decision is made on the EXTRACTED events,
-    # not the expanded list.
+    # single RECURRING series seed: expand keeps one night (2026-12-10), and
+    # keying on a model-inferred anchor date would still risk drift duplicates.
+    # Decision is made on the EXTRACTED events, not the post-expand list.
     multi_event = len(extraction.events) > 1
     # Keep payloads aligned with the events that survived slide-index checks —
     # metro / nodate filters zip the two lists and a length mismatch would
