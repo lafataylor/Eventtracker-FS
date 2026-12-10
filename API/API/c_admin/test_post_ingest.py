@@ -738,13 +738,13 @@ class VenueVibeNonEventTests(SimpleTestCase):
         self.assertTrue(p[0].get("shortcode"))
 
 
-class CancellationFalseSeriesTests(SimpleTestCase):
-    """Owner case walkgoodla / event 93047 (2026-12-09): rain-cancel flyer
-    printed WED OCT 21ST + CANCELLED, caption "catch y'all next Wednesday".
-    Model still set recurring/weekly seeded at next Wednesday (Oct 28) and
-    expand_recurring minted ~12 cards — share /93047/ was ordinal 6 = Dec 9.
-    "next Wednesday" is not weekly cadence. Collapse to ONE seed card unless
-    the same post also states every/weekly language."""
+class NextWeekFalseSeriesTests(SimpleTestCase):
+    """Owner case walkgoodla / event 93047 (2026-12-09) + correction
+    (2026-12-10): "catch y'all next Wednesday" / "see you next week" is
+    NOT weekly cadence — cancel or not. Model still set recurring/weekly
+    and expand_recurring minted ~12 cards; share /93047/ was ordinal 6 =
+    Dec 9. Collapse to ONE seed card unless the same post also states
+    every/weekly language."""
 
     WALKGOOD_CAPTION = (
         "We know y'all were ready to run, but Mother Nature had other plans. "
@@ -770,17 +770,32 @@ class CancellationFalseSeriesTests(SimpleTestCase):
         self.assertTrue(p[0]["isEvent"])
         self.assertEqual(p[0]["startDate"], "10-28-2026")
 
-    def test_cancelled_in_title_without_cadence_stays_one_card(self):
+    def test_see_you_next_week_without_cancel_is_not_expanded(self):
+        # Owner 2026-12-10: next-week language alone is enough; no cancel
+        # required. This is the non-cancel fixture that #193's cancel gate
+        # would have missed.
         p = self._payloads([mk_event(
-            event_name="RUNGOOD CANCELLED it's raining",
+            event_name="Wednesday Run Club",
+            artists=[], start_date="10-28-2026", start_time="6:30 PM",
+            venue="The Yard", recurrence="weekly", source_slide_index=0)],
+            caption="Great session tonight — see you next week!",
+            post_type="recurring")
+        self.assertEqual(len(p), 1)
+        self.assertTrue(p[0]["isEvent"])
+        self.assertEqual(p[0]["startDate"], "10-28-2026")
+
+    def test_see_you_next_wednesday_without_cancel_stays_one_card(self):
+        p = self._payloads([mk_event(
+            event_name="Wednesday Run",
             artists=[], start_date="10-28-2026", start_time="6:30 PM",
             recurrence="weekly", source_slide_index=0)],
             caption="See you next Wednesday.",
             post_type="recurring")
         self.assertEqual(len(p), 1)
 
-    def test_real_weekly_series_that_mentions_a_cancel_still_expands(self):
-        # Cancel one week but the post still states every-Wednesday cadence.
+    def test_real_weekly_series_with_next_week_and_every_still_expands(self):
+        # Next-week pointer plus explicit every-Wednesday cadence keeps
+        # expanding (cancel mention optional).
         p = self._payloads([mk_event(
             event_name="The People's Pace Run by WalkGood",
             artists=[], start_date="10-28-2026", start_time="6:30 PM",
@@ -793,9 +808,7 @@ class CancellationFalseSeriesTests(SimpleTestCase):
         self.assertGreater(len(p), 1)
         self.assertTrue(all(row["isEvent"] for row in p))
 
-    def test_quiet_next_wednesday_without_cancel_language_still_expands(self):
-        # Do not over-collapse ordinary weekly seeds that merely say next
-        # Wednesday when there is no cancel/rainout language in the post.
+    def test_next_wednesday_plus_every_wednesday_still_expands(self):
         p = self._payloads([mk_event(
             event_name="Wednesday Run", artists=[], start_date="10-28-2026",
             start_time="6:30 PM", recurrence="weekly", source_slide_index=0)],

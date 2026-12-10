@@ -465,28 +465,33 @@ class VenueVibePromptTests(TestCase):
         )
 
 
-class CancellationPromptTests(TestCase):
-    """2026-12-09 / walkgoodla event 93047: CANCELLED rain flyer + caption
-    "next Wednesday" was labeled recurring/weekly and expanded to Dec 9.
-    Soft guard: cancel/rainout + next-weekday is single, not a series."""
+class NextWeekPromptTests(TestCase):
+    """2026-12-09 / walkgoodla event 93047 + owner 2026-12-10: "next
+    Wednesday" / "see you next week" is not weekly cadence (cancel or not).
+    Soft guard: next-week makeup language → single, not a series."""
 
-    def test_prompt_rejects_cancel_next_weekday_as_recurring(self):
+    def test_prompt_rejects_next_week_as_recurring(self):
         from c_admin.extraction import PROMPT
         self.assertRegex(
             PROMPT,
-            r"(?i)cancell?ed|rain\s*out|next Wednesday|Mother Nature",
-            msg="prompt should name cancel / rainout / next-weekday posts",
+            r"(?i)next Wednesday|see you next week|next week",
+            msg="prompt should name next-week / next-weekday makeup language",
         )
         self.assertRegex(
             PROMPT,
             r"(?i)NOT recurrence cadence|not recurrence cadence|"
             r"not (a )?weekly|is NOT recurrence",
-            msg="prompt must say next-weekday cancel language is not cadence",
+            msg="prompt must say next-week language is not cadence",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"(?i)whether or not|cancel or not|cancel\s*/\s*rainout",
+            msg="prompt must say the rule is not cancel-only",
         )
         self.assertRegex(
             PROMPT,
             r'post_type "single"|ONE occurrence|one occurrence',
-            msg="prompt must steer cancel+next-weekday posts to a single listing",
+            msg="prompt must steer next-week posts to a single listing",
         )
 
 

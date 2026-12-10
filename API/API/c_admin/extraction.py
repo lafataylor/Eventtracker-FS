@@ -402,16 +402,17 @@ Day-of-week atmosphere phrases ("our Saturdays", "how our Fridays are", \
 post_type "recurring" / weekly from them alone. A real weekly Saturday \
 series still needs explicit every-weekday language PLUS a named act and/or \
 a concrete flyer date for the next occurrence.
-   Cancel / rainout / "see you next Wednesday" posts are NOT recurring \
-(2026-12-09, walkgoodla / share 93047): a flyer stamped CANCELLED / "it's \
-raining" / rainout / Mother Nature / postponed, with a caption that only \
-points to the next weekday ("catch y'all next Wednesday", "see you next \
-Friday"), is post_type "single" — ONE occurrence for that next date (or \
-is_event=false when there is nothing left to attend). "next Wednesday" is \
-NOT recurrence cadence. Do not set recurring/weekly from a cancel notice \
-alone, even when you know the promoter usually runs weekly. Keep \
-recurring only when the SAME post still states explicit every/weekly \
-language (e.g. "cancelled this week — every Wednesday otherwise").
+   "See you next week" / "next Wednesday" posts are NOT recurring \
+(2026-12-09 walkgoodla / share 93047; owner 2026-12-10): a caption that \
+only points to the next week or next weekday — "catch y'all next \
+Wednesday", "see you next week", "see you next Friday", "la próxima \
+semana" — is post_type "single" — ONE occurrence for that next date. \
+"next Wednesday" / "next week" is NOT recurrence cadence, whether or not \
+the post is also a cancel / rainout / Mother Nature / postponed notice. \
+Do not set recurring/weekly from next-week makeup language alone, even \
+when you know the promoter usually runs weekly. Keep recurring only when \
+the SAME post still states explicit every/weekly language (e.g. "see you \
+next Wednesday — every Wednesday at 6:30").
    One-shot dated nights are NOT recurring (2026-12-09, bouge.la / share \
 89352): a flyer that prints one calendar night ("Friday Oct 9th") with a \
 caption like "This Friday 10/9… we're back … another night" is post_type \
