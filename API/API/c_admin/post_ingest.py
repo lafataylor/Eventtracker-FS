@@ -247,10 +247,10 @@ def build_payloads(extraction, *, shortcode, post_link, slide_urls,
     # weekly seed cannot mint ~12 public cards from an atmosphere promo.
     seed_events = _demote_venue_vibe_shells(
         extraction.events, shortcode, caption=caption)
-    # Collapse cancel/rainout "see you next Wednesday" false series before
-    # expand (2026-12-09 / walkgoodla event 93047) — next-weekday is not
-    # weekly cadence unless the same post also says every/weekly.
-    seed_events = _collapse_cancellation_false_series(
+    # Collapse "see you next week" / "next Wednesday" false series before
+    # expand (2026-12-09 / walkgoodla event 93047; owner 2026-12-10:
+    # next-week language is not weekly cadence — cancel or not).
+    seed_events = _collapse_next_week_false_series(
         seed_events, shortcode, caption=caption)
     # Collapse one-shot "This Friday 10/9" / "Friday Oct 9th" false series
     # before expand (2026-12-09 / bouge.la event 89352) — a single dated
@@ -417,25 +417,9 @@ def _text_looks_like_venue_vibe(value):
     return bool(value and _VENUE_VIBE_RE.search(str(value)))
 
 
-# Cancel / rainout announcements (2026-12-09 / walkgoodla event 93047). A
-# flyer stamped CANCELLED + caption "catch y'all next Wednesday" is ONE
-# next occurrence, not a weekly series — unless the same post also states
-# every/weekly cadence.
-_CANCEL_RAINOUT_RE = re.compile(
-    r"("
-    r"\bcancell?ed\b|"
-    r"\bcancell?ation\b|"
-    r"\brain\s*outs?\b|"
-    r"\brained\s+out\b|"
-    r"\bit'?s\s+raining\b|"
-    r"\bwashed\s+out\b|"
-    r"\bmother\s+nature\b|"
-    r"\btake\s+a\s+day\s+off\b|"
-    r"\bpostponed\b|"
-    r"\bcalled\s+off\b"
-    r")",
-    re.IGNORECASE,
-)
+# Explicit every/weekly/monthly cadence (shared by next-week + one-shot
+# collapses). Plural weekdays ("Wednesdays") and "every …" count; a lone
+# "next Wednesday" does not.
 _EXPLICIT_CADENCE_RE = re.compile(
     r"("
     r"\bevery\s+(?:other\s+)?(?:" + _WEEKDAY + r"|week|month|noche|soir)\b|"
@@ -448,13 +432,30 @@ _EXPLICIT_CADENCE_RE = re.compile(
     re.IGNORECASE,
 )
 
-
-def _text_looks_like_cancellation(value):
-    return bool(value and _CANCEL_RAINOUT_RE.search(str(value)))
+# Next-week / next-weekday makeup language (2026-12-09 walkgoodla 93047;
+# owner 2026-12-10: not cancel-specific). "see you next week", "catch y'all
+# next Wednesday", "next Friday" pointer = ONE upcoming occurrence, not a
+# weekly series — unless the same post also states every/weekly cadence.
+_NEXT_WEEK_OCCURRENCE_RE = re.compile(
+    r"("
+    r"\b(?:see\s+(?:you|ya|y'?all)|catch\s+(?:you|ya|y'?all|us)|"
+    r"join\s+us|we'?ll\s+(?:see|catch)|see\s+y'?all)\s+"
+    r"next\s+(?:week|(?:" + _WEEKDAY + r"))\b|"
+    r"\bnext\s+(?:week|(?:" + _WEEKDAY + r"))\b|"
+    r"\bla\s+pr[oó]xima\s+semana\b|"
+    r"\bel\s+pr[oó]ximo\s+(?:" + _WEEKDAY + r")\b|"
+    r"\bpr[oó]xim[oa]\s+(?:" + _WEEKDAY + r"|semana)\b"
+    r")",
+    re.IGNORECASE,
+)
 
 
 def _text_has_explicit_cadence(value):
     return bool(value and _EXPLICIT_CADENCE_RE.search(str(value)))
+
+
+def _text_looks_like_next_week_occurrence(value):
+    return bool(value and _NEXT_WEEK_OCCURRENCE_RE.search(str(value)))
 
 
 # One-shot dated night markers (2026-12-09 / bouge.la event 89352). A caption
@@ -531,8 +532,8 @@ def _collapse_oneshot_dated_false_series(events, shortcode, caption=None):
     return collapsed
 
 
-def _collapse_cancellation_false_series(events, shortcode, caption=None):
-    """Clear false weekly recurrence on cancel/rainout + next-weekday posts.
+def _collapse_next_week_false_series(events, shortcode, caption=None):
+    """Clear false weekly recurrence on next-week / next-weekday posts.
 
     Owner case (2026-12-09 / https://lafaslist.com/event/share/93047/):
     WalkGood rain-cancel flyer printed WED OCT 21ST + CANCELLED; caption
@@ -540,13 +541,17 @@ def _collapse_cancellation_false_series(events, shortcode, caption=None):
     The model still set post_type=recurring weekly seeded at Oct 28, and
     expand_recurring minted ~12 cards — share 93047 was ordinal 6 = Dec 9.
 
-    Safety net (prompt is the primary fix): when the caption or title looks
-    like a cancel/rainout AND the post text lacks explicit every/weekly
-    cadence, clear recurrence fields so expand_recurring keeps ONE seed
-    card. Real series that cancel one week but still say "every Wednesday"
-    keep expanding.
+    Owner correction (2026-12-10): this is NOT cancel-specific. "see you
+    next week" / "catch y'all next Wednesday" is ONE upcoming occurrence,
+    cancel or not. Cancel/rainout language alone is not the trigger.
+
+    Safety net (prompt is the primary fix): when the caption or title has
+    next-week / next-weekday makeup language AND the post text lacks
+    explicit every/weekly cadence, clear recurrence fields so
+    expand_recurring keeps ONE seed card. Real series that also say
+    "every Wednesday" keep expanding.
     """
-    caption_cancel = _text_looks_like_cancellation(caption)
+    caption_next = _text_looks_like_next_week_occurrence(caption)
     caption_cadence = _text_has_explicit_cadence(caption)
     collapsed = []
     for event in events:
@@ -559,16 +564,18 @@ def _collapse_cancellation_false_series(events, shortcode, caption=None):
         if caption_cadence or _text_has_explicit_cadence(blob):
             collapsed.append(event)
             continue
-        if not (caption_cancel or _text_looks_like_cancellation(name)
-                or _text_looks_like_cancellation(offering)):
+        if not (caption_next
+                or _text_looks_like_next_week_occurrence(name)
+                or _text_looks_like_next_week_occurrence(offering)):
             collapsed.append(event)
             continue
         if not getattr(event, "recurrence", None):
             collapsed.append(event)
             continue
         logger.info(
-            "[CANCEL] %s: %r looks like a cancel/rainout without explicit "
-            "cadence; clearing recurrence so expand keeps one card",
+            "[NEXT-WEEK] %s: %r looks like next-week / next-weekday "
+            "without explicit cadence; clearing recurrence so expand "
+            "keeps one card",
             shortcode, name)
         collapsed.append(event.model_copy(update={
             "recurrence": None,
