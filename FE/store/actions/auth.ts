@@ -31,6 +31,11 @@ import {
   rememberUserDefaultCity,
   clearUserDefaultCity,
 } from '../../utils/defaultCity';
+import {
+  CITY_LOGIN_ADMIN_SESSION_KEY,
+  cityPageLogoutClearsAdminSession,
+  usertypeStartsAdminSessionOnCityLogin,
+} from '../../utils/cityLoginAdminSession';
 // Constants for token expiry time
 const TOKEN_EXPIRY_MINUTES = 58;
 
@@ -70,6 +75,19 @@ export const login = (data: AuthRequest, isAdmin: boolean, language?: string) =>
         localStorage.setItem('userLastName', tokenRes.user.lastName);
         localStorage.setItem('userEmail', tokenRes.user.email);
         rememberUserDefaultCity(tokenRes.user.defaultCity);
+
+        // 2026-12-11: an admin signing in on /login used to get only the
+        // visitor cookies. Radar stays hidden without adminToken. Start the
+        // same admin session /admin/login already writes, and mark it so
+        // city-page logout can clear it. Do not redirect into Admin.
+        if (usertypeStartsAdminSessionOnCityLogin(tokenRes.user?.usertype)) {
+          setTokenCookies(tokenRes, true);
+          localStorage.setItem('adminEmail', data.email);
+          localStorage.setItem(CITY_LOGIN_ADMIN_SESSION_KEY, '1');
+          dispatch({ type: LOGIN_SUCCESS });
+        } else {
+          localStorage.removeItem(CITY_LOGIN_ADMIN_SESSION_KEY);
+        }
       } else {
         localStorage.setItem('adminEmail', data.email);
       }
@@ -168,6 +186,21 @@ export const logout = (isAdmin: boolean) => (dispatch: Dispatch<any>) => {
   Cookies.remove(tokenName);
   Cookies.remove(refreshTokenName);
   Cookies.remove(expiryName);
+
+  // 2026-12-11: city-page logout used to leave adminToken in place, so
+  // Radar stayed visible after the visitor session ended. Clear the admin
+  // session only when this city-page login created it.
+  if (!isAdmin && typeof localStorage !== 'undefined') {
+    const createdByCityLogin = localStorage.getItem(CITY_LOGIN_ADMIN_SESSION_KEY);
+    if (cityPageLogoutClearsAdminSession(createdByCityLogin)) {
+      Cookies.remove('adminToken');
+      Cookies.remove('adminRefreshToken');
+      Cookies.remove('adminTokenExpiry');
+      localStorage.removeItem('adminEmail');
+      localStorage.removeItem(CITY_LOGIN_ADMIN_SESSION_KEY);
+      dispatch({ type: LOGOUT });
+    }
+  }
 
   dispatch({ type: SHOW_INFO_OVERLAY, payload: { message, isError: true } });
   dispatch({ type: isAdmin ? LOGOUT : USER_LOGOUT });
