@@ -434,6 +434,42 @@ def _text_looks_like_rich_past_lookback(value):
     return bool(value and _RICH_PAST_LOOKBACK_RE.search(str(value)))
 
 
+# Photographer past-night recaps (2026-12-11 / event 104253). Blue Note LA
+# posted a live-band photo captioned "Katalyst gave Blue Note LA a holiday
+# party… 📸". None of leftovers/recap/made-history matched, and the named
+# artist escaped the hollow path. Require BOTH a photo-credit marker AND
+# past-tense performance language so a promo shot of a night still to
+# attend ("this Saturday… 📸") still lists.
+_PHOTO_CREDIT_RE = re.compile(
+    r"("
+    r"📸|📷|"
+    r"\bimages?\s*&\s*words\b|"
+    r"\bphotos?\s*(?:by|:)\b|"
+    r"\bshot\s+by\b|"
+    r"\bphotography\s+by\b"
+    r")",
+    re.IGNORECASE,
+)
+_PAST_NIGHT_PERFORMANCE_RE = re.compile(
+    r"("
+    r"\bgave\b.{0,100}\b(?:a\s+|the\s+)?(?:holiday\s+)?"
+    r"(?:party|show|night|set|performance)\b|"
+    r"\bclosed\s+out\b|"
+    r"\btook\s+(?:us|the\s+audience)\s+on\b"
+    r")",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _text_looks_like_photographer_past_night_recap(value):
+    if not value:
+        return False
+    text = str(value)
+    return bool(
+        _PHOTO_CREDIT_RE.search(text)
+        and _PAST_NIGHT_PERFORMANCE_RE.search(text))
+
+
 def _text_looks_like_venue_vibe(value):
     return bool(value and _VENUE_VIBE_RE.search(str(value)))
 
@@ -672,10 +708,19 @@ def _hide_recap_lookbacks(payloads, events, shortcode, caption=None):
     keep a clock or ticket link still list; weak "photo dump" + lineup
     without rich-gratitude language still lists (precision).
 
+    Photographer past-night path (2026-12-11 /
+    https://lafaslist.com/event/share/104253/): caption has a photo credit
+    AND past-tense performance language ("gave … a holiday party",
+    "closed out") AND no start_time AND no ticket CTA AND no recurrence →
+    not-an-event EVEN when artists are filled. Same scrape-day date
+    invention as 103791; the live-band photo is not a flyer.
+
     Hidden, not dropped, so the post still counts as processed.
     """
     caption_is_recap = _text_looks_like_recap(caption)
     caption_is_rich = _text_looks_like_rich_past_lookback(caption)
+    caption_is_photo_recap = _text_looks_like_photographer_past_night_recap(
+        caption)
     for payload, event in zip(payloads, events):
         if not payload.get("isEvent"):
             continue
@@ -699,6 +744,18 @@ def _hide_recap_lookbacks(payloads, events, shortcode, caption=None):
                 "[RECAP] %s: %r looks like a rich past-gratitude lookback "
                 "(caption_rich=%s); stored as not an event",
                 shortcode, name, caption_is_rich)
+            payload["isEvent"] = False
+            continue
+        if (caption_is_photo_recap
+                or _text_looks_like_photographer_past_night_recap(name)):
+            if (getattr(event, "ticket_link", None)
+                    or getattr(event, "link_in_bio", False)
+                    or getattr(event, "rsvp_required", False)):
+                continue
+            logger.info(
+                "[RECAP] %s: %r looks like a photographer past-night recap "
+                "(caption_photo_recap=%s); stored as not an event",
+                shortcode, name, caption_is_photo_recap)
             payload["isEvent"] = False
             continue
         # Hollow shell: weak recap markers only hide when there is no lineup.

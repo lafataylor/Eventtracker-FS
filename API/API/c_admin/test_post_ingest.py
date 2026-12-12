@@ -755,6 +755,89 @@ class RichPastLookbackRecapTests(SimpleTestCase):
         self.assertTrue(p[0]["isEvent"])
 
 
+class PhotographerPastNightRecapTests(SimpleTestCase):
+    """Owner case https://lafaslist.com/event/share/104253/ (Dgy1UyhFNMR):
+    Blue Note LA posted a live-band photo with a past-tense caption
+    ("Katalyst gave Blue Note LA a holiday party… 📸 @hirshowitzmusic").
+    The model still set is_event=true, titled a holiday party, filled the
+    artist, and invented Dec 11 (scrape day) with no clock or tickets.
+    Hollow + rich-gratitude nets skipped: caption has none of leftovers /
+    recap / made history / deep gratitude, and the named artist escaped
+    the hollow path. Photographer past-night recaps must hide even with a
+    named lineup when there is no clock, ticket CTA, or recurrence —
+    without killing real upcoming nights that still have a clock or
+    ticket link, or a quiet promo photo of a night still to attend."""
+
+    BLUE_NOTE_104253_CAPTION = (
+        "Katalyst gave Blue Note LA a holiday party with a pulse. "
+        "Big sound, bigger energy. 🥂\n\n"
+        "📸: @hirshowitzmusic \n\n"
+        "#BlueNoteLA #Katalyst"
+    )
+
+    def _payloads(self, events, *, caption="", post_type="single"):
+        return build_payloads(
+            PostExtraction(post_type=post_type, events=events),
+            shortcode="Dgy1UyhFNMR", post_link="L", slide_urls=["s0"],
+            caption=caption)
+
+    def test_104253_photographer_recap_with_lineup_is_hidden(self):
+        p = self._payloads([mk_event(
+            event_name="Katalyst Holiday Party", artists=["Katalyst"],
+            start_date="12-11-2026", start_time=None, ticket_link=None,
+            venue="Blue Note Jazz Club")],
+            caption=self.BLUE_NOTE_104253_CAPTION)
+        self.assertEqual(len(p), 1)
+        self.assertFalse(p[0]["isEvent"])
+
+    def test_closed_out_photographer_recap_with_lineup_is_hidden(self):
+        # Same night's photographer write-up of a finished residency.
+        p = self._payloads([mk_event(
+            event_name="Yasiin Bey Three-Night Residency",
+            artists=["Yasiin Bey"], start_date="12-11-2026",
+            start_time=None, ticket_link=None, venue="Blue Note Jazz Club")],
+            caption="Yasiin Bey closed out his three-night residency at "
+                    "Blue Note LA.\n\n📸 Images & Words by: Major Caldwell IV")
+        self.assertFalse(p[0]["isEvent"])
+
+    def test_photographer_recap_with_lineup_and_clock_still_lists(self):
+        p = self._payloads([mk_event(
+            event_name="Friday at Blue Note", artists=["Katalyst"],
+            start_date="12-12-2026", start_time="8:00 PM")],
+            caption="Katalyst gave Blue Note LA a holiday party — and "
+                    "this Friday 8pm they return. 📸 @hirshowitzmusic")
+        self.assertTrue(p[0]["isEvent"])
+
+    def test_photographer_recap_with_ticket_link_still_lists(self):
+        p = self._payloads([mk_event(
+            event_name="Katalyst at Blue Note", artists=["Katalyst"],
+            start_date="12-12-2026", start_time=None,
+            ticket_link="https://tickets.example/katalyst")],
+            caption="Katalyst gave Blue Note LA a holiday party. Tickets "
+                    "for the next night. 📸 @hirshowitzmusic")
+        self.assertTrue(p[0]["isEvent"])
+
+    def test_upcoming_holiday_party_with_tickets_still_lists(self):
+        # Real Christmas Eve listing from the same account, same ingest.
+        p = self._payloads([mk_event(
+            event_name="Mobetta Holiday Party with Maurice Mobetta Brown",
+            artists=["Maurice Mobetta Brown"], start_date="12-24-2026",
+            start_time="7:00 PM",
+            ticket_link="https://linktr.ee/BlueNoteLosAngeles")],
+            caption="Dinner, drinks, and a holiday party that swings. "
+                    "Celebrate Christmas Eve at Blue Note LA with Mobetta "
+                    "and friends. Tickets available at the link in bio.")
+        self.assertTrue(p[0]["isEvent"])
+
+    def test_promo_photo_credit_without_past_tense_still_lists(self):
+        p = self._payloads([mk_event(
+            event_name="Katalyst at Blue Note", artists=["Katalyst"],
+            start_date="12-12-2026", start_time=None)],
+            caption="Katalyst this Saturday at Blue Note LA. "
+                    "📸 @hirshowitzmusic")
+        self.assertTrue(p[0]["isEvent"])
+
+
 class VenueVibeNonEventTests(SimpleTestCase):
     """Owner case jupiter.cdmx (2026-12-02): atmosphere drummer photo with
     caption "There are days that call for live music, this is how our
