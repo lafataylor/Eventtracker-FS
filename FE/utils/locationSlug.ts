@@ -5,6 +5,7 @@
 
 const RESERVED_CITY_PATHS = new Set([
   'about',
+  'account',
   'admin',
   'api',
   'event',

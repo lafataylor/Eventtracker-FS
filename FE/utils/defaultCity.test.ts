@@ -80,18 +80,14 @@ test('login pages keep the wordmark going to Mexico City for signed-out visitors
   assert.match(loginEsSrc, /cityPath\(DEFAULT_CITY_NAME, 'es'\)/);
 });
 
-test('UserDropdown lets a signed-in user set the default city; Home uses it', () => {
-  assert.match(userDropdownSrc, /Default city/);
-  assert.match(userDropdownSrc, /setUserDefaultCity/);
+test('UserDropdown Home uses the saved default city; cities are not listed in the menu', () => {
+  // 2026-12-11: owner moved Default city off the hamburger onto Account
+  // and Settings so the signed-in menu matches the account-menu screenshot.
   assert.match(userDropdownSrc, /signedInLandingPath/);
-  // None must sit outside the city scroller so it is not clipped
-  // (browser pass 2026-12-11: max-h-[140px] hid the clear control).
-  const scroller = userDropdownSrc.match(
-    /max-h-\[140px\][\s\S]*?<\/div>/
-  );
-  assert.ok(scroller, 'city list scroller missing');
-  assert.doesNotMatch(scroller[0], /None/);
-  assert.match(userDropdownSrc, /None stays outside the city scroller/);
+  assert.doesNotMatch(userDropdownSrc, /Default city/);
+  assert.doesNotMatch(userDropdownSrc, /Ciudad predeterminada/);
+  assert.doesNotMatch(userDropdownSrc, /setUserDefaultCity/);
+  assert.doesNotMatch(userDropdownSrc, /servedCities/);
 });
 
 test('login stores defaultCity from the API; logout does not need a reducer change', () => {

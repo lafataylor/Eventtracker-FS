@@ -1,5 +1,6 @@
 import { extractLocationsFromEvents } from './utils';
 import { fetchServedCities } from './servedCities';
+import { locationsFromApiPayload } from './headerLocationsApi';
 
 export { resolveHeaderLocations } from './headerLocations';
 
@@ -30,7 +31,10 @@ export async function fetchAllLocations(
     const res = await fetch(`${apiBase}/event/locations/`);
     if (res.ok) {
       const json = await res.json();
-      const data = json.data ?? [];
+      // Live /event/locations/ is a bare array (measured 2026-12-11).
+      // json.data was always empty, so the city switcher chevron only
+      // appeared when today's events already spanned several cities.
+      const data = locationsFromApiPayload(json);
       if (data.length > 0) return data;
     }
   } catch {

@@ -92,7 +92,7 @@ const LocationDropdown: React.FC<LocationDropdownProps> = ({
         type="button"
         onClick={toggleDropdown}
         disabled={!hasOtherLocations}
-        className={`flex items-center gap-1.5 text-beaming-orange text-lg font-medium lowercase -ml-1 transition-opacity duration-200 ${
+        className={`flex items-center gap-1.5 text-beaming-orange text-lg font-medium -ml-1 transition-opacity duration-200 ${
           hasOtherLocations
             ? 'hover:opacity-80 cursor-pointer'
             : 'cursor-default'
@@ -100,10 +100,13 @@ const LocationDropdown: React.FC<LocationDropdownProps> = ({
         aria-expanded={isOpen}
         aria-haspopup="listbox"
       >
+        {/* Title Case + chevron match the owner city-page screenshot
+            (2026-12-11). CSS lowercase used to turn "Mexico City" into
+            "mexico city" and hide the switcher affordance in screenshots. */}
         <span>{formattedLocationName}</span>
         {hasOtherLocations && (
           <FaChevronDown
-            className={`w-3 h-3 -mb-1 transition-transform duration-200 ${
+            className={`w-3.5 h-3.5 transition-transform duration-200 ${
               isOpen ? 'rotate-180' : ''
             }`}
           />

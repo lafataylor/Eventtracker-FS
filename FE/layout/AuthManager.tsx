@@ -41,6 +41,15 @@ const AuthManager = ({ children }: AuthManagerProps) => {
       return;
     }
 
+    // Account and Settings is signed-in only, same gate as Favorites
+    // without a share link (2026-12-11).
+    if (path === '/account' || path === '/account/es') {
+      if (!isUserLoggedIn) {
+        router.push(path === '/account/es' ? '/login/es' : '/login');
+        return;
+      }
+    }
+
     // *** Favorites routes check ***
     // We allow access if the URL contains query parameters (email and name)
     if (path.startsWith('/favorites')) {
