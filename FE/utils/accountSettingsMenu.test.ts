@@ -44,8 +44,7 @@ test('signed-in hamburger matches the account menu screenshot labels', () => {
 
 test('signed-in hamburger shows avatar initials and the display name', () => {
   assert.match(signedInMenu, /initials/);
-  assert.match(signedInMenu, /userFirstName/);
-  assert.match(signedInMenu, /userLastName/);
+  assert.match(signedInMenu, /accountMenuName/);
 });
 
 test('signed-in hamburger opens Account and Settings and lists no cities', () => {
@@ -115,9 +114,37 @@ test('Account and Settings matches the grouped city list screenshot', () => {
     'utf8'
   );
   assert.match(settingsSrc, /Choose the city that opens after you log in/);
-  assert.match(settingsSrc, /Preferences saved automatically/);
   assert.match(settingsSrc, /Username/);
   assert.match(settingsSrc, /setUserUsername/);
   assert.match(settingsSrc, /rounded-\[24px\]/);
   assert.match(settingsSrc, /None/);
+});
+
+test('Account and Settings saves only from the Save button', () => {
+  // 2026-12-11: tapping a city or leaving the username field used to write
+  // immediately. The owner asked for one Save at the bottom, then leave.
+  const settingsSrc = readFileSync(
+    join(here, '../components/Dashboard/AccountSettings.tsx'),
+    'utf8'
+  );
+  assert.match(settingsSrc, /language === 'es' \? 'Guardar' : 'Save'/);
+  assert.doesNotMatch(settingsSrc, /onBlur/);
+  assert.doesNotMatch(settingsSrc, /onClick=\{\(\) => \{\s*if \(!slug\) return;\s*void saveDefaultCity/);
+  assert.match(settingsSrc, /setUserUsername/);
+  assert.match(settingsSrc, /setUserDefaultCity/);
+  assert.match(settingsSrc, /router\.push\(exitPath\)/);
+});
+
+test('username field does not invite phone autofill of an old account name', () => {
+  const settingsSrc = readFileSync(
+    join(here, '../components/Dashboard/AccountSettings.tsx'),
+    'utf8'
+  );
+  assert.match(settingsSrc, /autoComplete="off"/);
+  assert.doesNotMatch(settingsSrc, /autoComplete="username"/);
+});
+
+test('signed-in menu shows a saved username and never the string null', () => {
+  assert.match(userDropdownSrc, /userUsername/);
+  assert.match(userDropdownSrc, /cleanAccountLabel/);
 });

@@ -71,8 +71,11 @@ export const login = (data: AuthRequest, isAdmin: boolean, language?: string) =>
       dispatch({ type: isAdmin ? LOGIN_SUCCESS : language === 'es' ? USER_LOGIN_SUCCESS_ES : USER_LOGIN_SUCCESS });
       if(!isAdmin){
 
-        localStorage.setItem('userFirstName', tokenRes.user.firstName);
-        localStorage.setItem('userLastName', tokenRes.user.lastName);
+        // Missing names used to land in localStorage as the string "null",
+        // and the menu printed "null null" (live account, 2026-12-11).
+        localStorage.setItem('userFirstName', tokenRes.user.firstName || '');
+        localStorage.setItem('userLastName', tokenRes.user.lastName || '');
+        localStorage.setItem('userUsername', tokenRes.user.username || '');
         localStorage.setItem('userEmail', tokenRes.user.email);
         rememberUserDefaultCity(tokenRes.user.defaultCity);
 
@@ -178,6 +181,7 @@ export const logout = (isAdmin: boolean) => (dispatch: Dispatch<any>) => {
 
   if(!isAdmin){
     localStorage.removeItem('userEmail');
+    localStorage.removeItem('userUsername');
     // Next person on this browser must not inherit the previous account's
     // landing city (LAF-232, 2026-12-11).
     clearUserDefaultCity();
