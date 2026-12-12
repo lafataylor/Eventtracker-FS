@@ -5,7 +5,7 @@ from .models import User
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ['id', 'email', 'password', 'usertype', "firstName", "lastName", "description", "linkedAccounts", "defaultCity"]
+        fields = ['id', 'email', 'password', 'usertype', "firstName", "lastName", "description", "linkedAccounts", "defaultCity", "username"]
         extra_kwargs = {
             'password': {'write_only': True}
         }

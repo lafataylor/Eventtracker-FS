@@ -58,20 +58,24 @@ const UserDropdown: React.FC<UserDropdownProps> = ({ isHomeSelected = false, isF
     }
   }, [resetDropdowns]);
 
+  const rememberCityBeforeLeaving = () => {
+    // Remember the city page we left so Favorites/About/Account back can
+    // restore it instead of always dumping people on Mexico City (2026-12-04).
+    try {
+      const citySlug = citySlugFromPath(router.asPath.split('?')[0]);
+      if (citySlug) {
+        localStorage.setItem('lastCity', citySlug);
+      }
+    } catch (e) {
+      // fail silently if localStorage is unavailable
+    }
+  };
+
   const handleNavigation = (path: string) => { 
     const curPath = router.asPath.split('?')[0]; // Get the current path without query parameters
 
-    // Remember the city page we left so Favorites/About/Account back can
-    // restore it instead of always dumping people on Mexico City (2026-12-04).
     if (path === '/about' || path === '/favorites' || path === '/account') {
-      try {
-        const citySlug = citySlugFromPath(curPath);
-        if (citySlug) {
-          localStorage.setItem('lastCity', citySlug);
-        }
-      } catch (e) {
-        // fail silently if localStorage is unavailable
-      }
+      rememberCityBeforeLeaving();
     }
 
     const newPath = language === 'es' ? `${path}/es/` : path + '/';
@@ -162,14 +166,18 @@ const UserDropdown: React.FC<UserDropdownProps> = ({ isHomeSelected = false, isF
                 <div className="truncate text-[19px] font-bold text-white">
                   {userFirstName} {userLastName}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleNavigation('/account')}
+                <a
+                  href={language === 'es' ? '/account/es/' : '/account/'}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    rememberCityBeforeLeaving();
+                    setIsOpen(false);
+                  }}
                   className="mt-1 flex items-center gap-1 text-[14px] text-stone-gray hover:text-white"
                 >
                   {language === 'es' ? 'Cuenta y ajustes' : 'Account & Settings'}
                   <FaChevronRight className="h-3 w-3 text-white" />
-                </button>
+                </a>
               </div>
             </div>
             <div className="mx-3 border-t border-[#3a3936]" />
@@ -189,20 +197,30 @@ const UserDropdown: React.FC<UserDropdownProps> = ({ isHomeSelected = false, isF
                 <HiOutlineHome className={`h-6 w-6 ${isHomeSelected ? 'text-beaming-orange' : 'text-white'}`} />
                 {language === 'es' ? 'Inicio' : 'Home'}
               </button>
-              <button
-                onClick={() => handleNavigation('/favorites')}
+              <a
+                href={language === 'es' ? '/favorites/es/' : '/favorites/'}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  rememberCityBeforeLeaving();
+                  setIsOpen(false);
+                }}
                 className={menuRowClass(isFavoritesSelected)}
               >
                 <HiOutlineHeart className={`h-6 w-6 ${isFavoritesSelected ? 'text-beaming-orange' : 'text-white'}`} />
                 {language === 'es' ? 'Favoritos' : 'Favorites'}
-              </button>
-              <button
-                onClick={() => handleNavigation('/about')}
+              </a>
+              <a
+                href={language === 'es' ? '/about/es/' : '/about/'}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  rememberCityBeforeLeaving();
+                  setIsOpen(false);
+                }}
                 className={menuRowClass(isAboutSelected)}
               >
                 <HiOutlineInformationCircle className={`h-6 w-6 ${isAboutSelected ? 'text-beaming-orange' : 'text-white'}`} />
                 {language === 'es' ? 'Acerca de' : 'About / FAQ'}
-              </button>
+              </a>
             </div>
             <div className="mx-3 my-1 border-t border-[#3a3936]" />
             <div className="px-1">

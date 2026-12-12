@@ -66,6 +66,14 @@ export function setUserDefaultCity(city: string | null) {
   );
 }
 
+export function setUserUsername(username: string | null) {
+  return axiosClient.put(
+    'auth/username/',
+    { username },
+    { headers: getHeader() }
+  );
+}
+
 export function shareFeedback(text: string, email: string, first_name: string, last_name: string){
   const data = {
     text,

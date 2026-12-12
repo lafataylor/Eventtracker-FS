@@ -99,3 +99,25 @@ test('open hamburger uses an orange outline and a narrower phone panel', () => {
   assert.match(userDropdownSrc, /isOpen[\s\S]{0,180}border-beaming-orange/);
   assert.match(signedInMenu, /w-\[min\(335px,72vw\)\]/);
 });
+
+test('Favorites, About, and Account and Settings are real links', () => {
+  // 2026-12-11: those three rows used a click handler. Home still works
+  // because it can stay on the current city. Real hrefs make the phone
+  // open the destination even if the click handler does not navigate.
+  assert.match(signedInMenu, /href=\{language === 'es' \? '\/favorites\/es\/' : '\/favorites\/'\}/);
+  assert.match(signedInMenu, /href=\{language === 'es' \? '\/about\/es\/' : '\/about\/'\}/);
+  assert.match(signedInMenu, /href=\{language === 'es' \? '\/account\/es\/' : '\/account\/'\}/);
+});
+
+test('Account and Settings matches the grouped city list screenshot', () => {
+  const settingsSrc = readFileSync(
+    join(here, '../components/Dashboard/AccountSettings.tsx'),
+    'utf8'
+  );
+  assert.match(settingsSrc, /Choose the city that opens after you log in/);
+  assert.match(settingsSrc, /Preferences saved automatically/);
+  assert.match(settingsSrc, /Username/);
+  assert.match(settingsSrc, /setUserUsername/);
+  assert.match(settingsSrc, /rounded-\[24px\]/);
+  assert.match(settingsSrc, /None/);
+});
