@@ -1,5 +1,6 @@
-// List-view chip labels for EventCard. Desktop stays offerings-only;
-// mobile prepends genres when present (owner LAF-84, 2026-11-29).
+// List-view chip labels for EventCard. Desktop compact matches mobile:
+// genres → offerings → age, one combined list (owner 2026-12-11).
+// Mobile already prepended genres (LAF-84, 2026-11-29).
 // Delimiter matches Constants.delimiter ('|==|'); inlined so node:test
 // can load this module without resolving the Constants class file.
 
@@ -56,10 +57,13 @@ function appendAge(
   return out;
 }
 
-/** Desktop list: offerings → age. Genres stay out (subtitle only). */
+/**
+ * Desktop compact list: same labels as mobile — genres (when any) →
+ * offerings → age. Offerings that repeat a genre are skipped. Owner
+ * 2026-12-11: compact list should show genre chips too.
+ */
 export function buildDesktopListChips(input: BuildListChipsInput): string[] {
-  // LAF-108: never surface ticket/tickets as an offering chip.
-  return appendAge(filterOfferingTags(splitChipField(input.offering)), input);
+  return buildMobileListChips(input);
 }
 
 /**

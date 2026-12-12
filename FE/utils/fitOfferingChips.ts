@@ -1,6 +1,8 @@
-export const DESKTOP_LIST_CHIP_MAX_ROWS = 3;
+// Desktop compact list: same two-row pack as mobile (owner 2026-12-11).
+// Was three rows while desktop chips stayed offerings-only.
+export const DESKTOP_LIST_CHIP_MAX_ROWS = 2;
 // Mobile list: pack genres+offerings into two wrap rows before +N
-// (owner LAF-107 / 2026-11-30). Desktop stays three rows.
+// (owner LAF-107 / 2026-11-30). Desktop compact now uses the same cap.
 export const MOBILE_LIST_CHIP_MAX_ROWS = 2;
 
 export type FitOfferingChipsInput = {
