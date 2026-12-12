@@ -5,7 +5,10 @@ from django.contrib.auth.models import AbstractUser
 class User(AbstractUser):
     email = models.CharField(max_length=255, unique=True)
     password = models.CharField(max_length=255)
-    username = None
+    # Login stays on email. username is an optional public handle the
+    # signed-in person can edit on Account and Settings (2026-12-11).
+    # Existing accounts stay empty until that person types one.
+    username = models.CharField(max_length=80, null=True, blank=True)
     usertype = models.CharField(max_length=50, default='admin')
     firstName = models.CharField(max_length=255, null=True, blank=True)
     lastName = models.CharField(max_length=255, null=True, blank=True)

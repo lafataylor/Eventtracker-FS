@@ -14,7 +14,11 @@ import {
   rememberUserDefaultCity,
 } from '../../utils/defaultCity';
 import { fetchServedCities } from '../../utils/servedCities';
-import { getCurrentUser, setUserDefaultCity } from '../../services/lib/user';
+import {
+  getCurrentUser,
+  setUserDefaultCity,
+  setUserUsername,
+} from '../../services/lib/user';
 import { useStore } from '../../store/store';
 
 type AccountSettingsProps = {
@@ -38,6 +42,8 @@ const AccountSettings: React.FC<AccountSettingsProps> = ({ language }) => {
   const [servedCities, setServedCities] = useState<{ name: string; slug: string }[]>([]);
   const [defaultCitySlug, setDefaultCitySlug] = useState<string | null>(null);
   const [savingDefaultCity, setSavingDefaultCity] = useState(false);
+  const [username, setUsername] = useState('');
+  const [savingUsername, setSavingUsername] = useState(false);
 
   useEffect(() => {
     setMounted(true);
@@ -65,6 +71,7 @@ const AccountSettings: React.FC<AccountSettingsProps> = ({ language }) => {
         const slug = res.data?.user?.defaultCity || null;
         rememberUserDefaultCity(slug);
         setDefaultCitySlug(slug);
+        setUsername(res.data?.user?.username || '');
       })
       .catch(() => {
         // Keep the last login copy if /auth/me is unreachable.
@@ -86,6 +93,37 @@ const AccountSettings: React.FC<AccountSettingsProps> = ({ language }) => {
       setSavingDefaultCity(false);
     }
   };
+
+  const saveUsername = async () => {
+    setSavingUsername(true);
+    try {
+      const next = username.trim();
+      await setUserUsername(next || null);
+      setUsername(next);
+    } catch {
+      // Leave the typed value if the save fails.
+    } finally {
+      setSavingUsername(false);
+    }
+  };
+
+  const rowClass = (selected: boolean, muted = false) =>
+    `flex w-full items-center justify-between px-5 py-4 text-left ${
+      selected
+        ? 'bg-[#302621] font-semibold text-beaming-orange'
+        : muted
+          ? 'font-normal text-stone-gray'
+          : 'font-normal text-mist-white'
+    }`;
+
+  const Indicator = ({ selected }: { selected: boolean }) =>
+    selected ? (
+      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-beaming-orange text-sm font-bold text-midnight">
+        ✓
+      </span>
+    ) : (
+      <span className="h-7 w-7 rounded-full border border-stone-gray" />
+    );
 
   return (
     <div className="py-5 font-montserrat min-h-screen bg-midnight">
@@ -134,21 +172,39 @@ const AccountSettings: React.FC<AccountSettingsProps> = ({ language }) => {
       </nav>
 
       <main className="px-6 pt-24 pb-12 max-w-[640px] mx-auto text-mist-white">
-        <h1 className="text-3xl font-bold text-beaming-orange mb-2">
+        <h1 className="text-4xl font-bold text-beaming-orange mb-8">
           {language === 'es' ? 'Cuenta y ajustes' : 'Account & Settings'}
         </h1>
-        <p className="text-sm text-stone-gray mb-8">
-          {language === 'es'
-            ? 'Elige la ciudad que se abre después de iniciar sesión.'
-            : 'Choose the city that opens after you log in.'}
-        </p>
+
+        <section className="mb-10">
+          <label className="block text-lg font-semibold text-mist-white mb-2" htmlFor="account-username">
+            {language === 'es' ? 'Nombre de usuario' : 'Username'}
+          </label>
+          <input
+            id="account-username"
+            type="text"
+            value={username}
+            disabled={savingUsername}
+            onChange={(event) => setUsername(event.target.value)}
+            onBlur={() => {
+              void saveUsername();
+            }}
+            className="w-full rounded-2xl border border-[#3a3936] bg-[#22201e] px-4 py-3 text-mist-white outline-none focus:border-beaming-orange"
+            autoComplete="username"
+          />
+        </section>
 
         <section>
-          <h2 className="text-lg font-semibold text-beaming-orange-light mb-3">
+          <h2 className="text-2xl font-bold text-mist-white mb-2">
             {language === 'es' ? 'Ciudad predeterminada' : 'Default city'}
           </h2>
-          <div className="flex flex-col gap-2">
-            {servedCities.map((city) => {
+          <p className="text-base text-stone-gray mb-5">
+            {language === 'es'
+              ? 'Elige la ciudad que se abre después de iniciar sesión.'
+              : 'Choose the city that opens after you log in.'}
+          </p>
+          <div className="overflow-hidden rounded-[24px] border border-[#3a3936] bg-[#22201e]">
+            {servedCities.map((city, index) => {
               const slug = canonicalDefaultCitySlug(
                 city.slug || city.name,
                 servedCities
@@ -163,33 +219,34 @@ const AccountSettings: React.FC<AccountSettingsProps> = ({ language }) => {
                     if (!slug) return;
                     void saveDefaultCity(slug);
                   }}
-                  className={`w-full text-left px-4 py-3 rounded-xl font-semibold ${
-                    selected
-                      ? 'bg-gunmetal-gray text-beaming-orange'
-                      : 'bg-slate-black text-beaming-orange-light hover:bg-gunmetal-gray'
+                  className={`${rowClass(selected)} ${
+                    index > 0 ? 'border-t border-[#353230]' : ''
                   }`}
                 >
-                  {city.name}
+                  <span>{city.name}</span>
+                  <Indicator selected={selected} />
                 </button>
               );
             })}
-            {/* None stays outside any city scroller so clearing a default
-                is always visible (browser pass 2026-12-11). */}
+            {/* None stays last so clearing a default is always visible. */}
             <button
               type="button"
               disabled={savingDefaultCity}
               onClick={() => {
                 void saveDefaultCity(null);
               }}
-              className={`w-full text-left px-4 py-3 rounded-xl font-semibold ${
-                !defaultCitySlug
-                  ? 'bg-gunmetal-gray text-beaming-orange'
-                  : 'bg-slate-black text-stone-gray hover:bg-gunmetal-gray'
-              }`}
+              className={`${rowClass(!defaultCitySlug, true)} border-t border-[#353230]`}
             >
-              {language === 'es' ? 'Ninguna' : 'None'}
+              <span>{language === 'es' ? 'Ninguna' : 'None'}</span>
+              <Indicator selected={!defaultCitySlug} />
             </button>
           </div>
+          <p className="mt-4 text-sm text-stone-gray">
+            ✓{' '}
+            {language === 'es'
+              ? 'Preferencias guardadas automáticamente'
+              : 'Preferences saved automatically'}
+          </p>
         </section>
       </main>
     </div>

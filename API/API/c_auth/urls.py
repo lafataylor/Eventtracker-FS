@@ -11,4 +11,5 @@ urlpatterns = [
     path('auth/editUser/', edit_user),
     path('auth/me/', me),
     path('auth/defaultCity/', set_default_city),
+    path('auth/username/', set_username),
 ]

@@ -198,6 +198,7 @@ def _public_user(user):
         "usertype": user.usertype,
         "description": user.description,
         "defaultCity": user.defaultCity or None,
+        "username": user.username or None,
     }
 
 
@@ -280,6 +281,50 @@ def set_default_city(request):
 
     user.defaultCity = slug
     user.save(update_fields=["defaultCity"])
+    return Response({
+        "status": "success",
+        "user": _public_user(user),
+    })
+
+
+@api_view(["PUT"])
+def set_username(request):
+    """Save or clear the signed-in user's username.
+
+    The token names the user. A user_id in the body is ignored so one
+    account cannot rename another (2026-12-11).
+    """
+    user = _user_from_request(request)
+    if not user:
+        return Response({
+            "status": "error",
+            "message": "Invalid ID Token",
+        }, status=403)
+
+    if "username" not in request.data:
+        return InvalidParameters()
+
+    raw = request.data.get("username")
+    if raw is None or (isinstance(raw, str) and raw.strip() == ""):
+        user.username = None
+        user.save(update_fields=["username"])
+        return Response({
+            "status": "success",
+            "user": _public_user(user),
+        })
+
+    if not isinstance(raw, str):
+        return InvalidParameters()
+
+    name = raw.strip()
+    if len(name) > 80:
+        return Response({
+            "status": "error",
+            "message": "Username is too long",
+        }, status=400)
+
+    user.username = name
+    user.save(update_fields=["username"])
     return Response({
         "status": "success",
         "user": _public_user(user),
