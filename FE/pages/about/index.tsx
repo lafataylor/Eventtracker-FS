@@ -6,6 +6,7 @@ import Image from 'next/image';
 import { FaChevronDown, FaArrowLeft } from 'react-icons/fa';
 import UserDropdown from '../../components/Dashboard/UserDropdown';
 import { cityPath, displayLocationName, toLocationSlug } from '../../utils/utils';
+import { aboutFaqStartsOpen } from '../../utils/aboutFaq';
 
 interface FAQItemProps {
   question: string;
@@ -13,7 +14,13 @@ interface FAQItemProps {
 }
 
 const FAQItem: React.FC<FAQItemProps> = ({ question, answer }) => {
+    // First paint stays open so desktop HTML hydrates the way it does today.
     const [isExpanded, setIsExpanded] = useState(true);
+
+    useEffect(() => {
+      // 2026-12-11: phones start closed; desktop stays open.
+      setIsExpanded(aboutFaqStartsOpen(window.innerWidth));
+    }, []);
 
     return (
     <div className="border border-[#ffffff04] rounded-lg mb-[40px] overflow-hidden">
@@ -298,7 +305,7 @@ const FAQ = () => {
         </div>
 
         <div className="flex flex-col justify-between gap-8 text-mist-white font-montserrat font-medium md:text-lg md:w-1/2 h-full min-h-full flex-grow ">
-          <p>What up! My name is Lafa, I created this list because I got tired of collecting and sending boring lists of instagram links when my friends would ask me for event recommendations. Rather than gatekeep that list, I've decided to share it with you so you can easily see a bunch of interesting things going on in Mexico City at a glance. ⚡️</p>
+          <p>What up! My name is Lafa, I created this list because I got tired of collecting and sending boring lists of instagram links when my friends would ask me for event recommendations. Rather than gatekeep that list, I've decided to share it with you so you can easily see a bunch of interesting things going on in Mexico City (and a couple other of my favorite cities) at a glance. ⚡️</p>
           
           <p>I hope this list provides some value for you, and helps build community. 🫀</p>
           
