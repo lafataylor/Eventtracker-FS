@@ -116,7 +116,7 @@ const AccountSettings: React.FC<AccountSettingsProps> = ({ language }) => {
                 className="cursor-pointer max-w-none"
               />
             </div>
-            <span className="text-beaming-orange text-lg font-medium lowercase">
+            <span className="text-beaming-orange text-lg font-medium">
               {formattedCityName}
             </span>
           </div>

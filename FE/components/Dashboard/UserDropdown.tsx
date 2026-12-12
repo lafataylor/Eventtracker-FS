@@ -139,15 +139,20 @@ const UserDropdown: React.FC<UserDropdownProps> = ({ isHomeSelected = false, isF
           {initials}
         </button>}
         {true && <button
-            className="ml-[-5px] md:ml-[0px] flex items-center justify-center w-10 h-10 text-beaming-orange rounded-full"
+            className={`ml-[-5px] md:ml-[0px] flex items-center justify-center w-10 h-10 text-beaming-orange ${
+              isOpen
+                ? 'rounded-lg border-2 border-beaming-orange'
+                : 'rounded-full'
+            }`}
             onClick={toggleDropdown}
+            aria-expanded={isOpen}
           >
               <FaBars className="w-6 h-6" />
         </button>}
       </div>
 
       {isOpen && !isLoggedOut && (
-        <div className="absolute right-0 z-10 mt-3 w-[min(335px,calc(100vw-28px))] rounded-[20px] border border-[#3a3936] bg-slate-black shadow-lg">
+        <div className="absolute right-0 z-10 mt-3 w-[min(335px,72vw)] rounded-[20px] border border-[#3a3936] bg-slate-black shadow-lg">
           <div className="px-2 pb-2 pt-1" role="menu" aria-orientation="vertical" aria-labelledby="options-menu">
             <div className="flex items-center gap-4 px-3 pb-3 pt-4">
               <div className="flex h-[62px] w-[62px] shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-beaming-orange-light to-beaming-orange text-xl font-bold uppercase text-white">

@@ -17,6 +17,10 @@ const authManagerSrc = readFileSync(
 );
 const accountPagePath = join(here, '../pages/account/index.tsx');
 const accountEsPagePath = join(here, '../pages/account/es/index.tsx');
+const locationDropdownSrc = readFileSync(
+  join(here, '../components/Dashboard/LocationDropdown.tsx'),
+  'utf8'
+);
 
 const signedInMenu = (() => {
   const start = userDropdownSrc.indexOf('{isOpen && !isLoggedOut &&');
@@ -78,4 +82,20 @@ test('Account and Settings is a real destination with the default-city picker', 
 
 test('unsigned visitors cannot stay on Account and Settings', () => {
   assert.match(authManagerSrc, /\/account/);
+});
+
+test('city header uses Title Case and a visible chevron', () => {
+  // 2026-12-11: screenshot city switcher reads "Mexico City ⌄", not
+  // CSS-lowercased "mexico city". The chevron was already in the tree.
+  const trigger = locationDropdownSrc.match(
+    /className=\{`flex items-center[\s\S]*?aria-haspopup="listbox"/
+  );
+  assert.ok(trigger, 'city header trigger missing');
+  assert.doesNotMatch(trigger[0], /\blowercase\b/);
+  assert.match(locationDropdownSrc, /FaChevronDown/);
+});
+
+test('open hamburger uses an orange outline and a narrower phone panel', () => {
+  assert.match(userDropdownSrc, /isOpen[\s\S]{0,180}border-beaming-orange/);
+  assert.match(signedInMenu, /w-\[min\(335px,72vw\)\]/);
 });
