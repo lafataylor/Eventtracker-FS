@@ -33,6 +33,17 @@ class LoginEmailTests(TestCase):
         res = self._post('/v1/auth/userLogin/', 'VISITOR@example.com')
         self.assertEqual(res.status_code, 200, res.content)
 
+    def test_visitor_login_reports_admin_usertype_for_an_admin_account(self):
+        # 2026-12-11: the city-page login starts an admin session only when
+        # this response says usertype is admin. A regular visitor must not
+        # look like an admin here.
+        admin = self._post('/v1/auth/userLogin/', 'owner@example.com')
+        self.assertEqual(admin.status_code, 200, admin.content)
+        self.assertEqual(admin.json()['user']['usertype'], 'admin')
+        visitor = self._post('/v1/auth/userLogin/', 'visitor@example.com')
+        self.assertEqual(visitor.status_code, 200, visitor.content)
+        self.assertEqual(visitor.json()['user']['usertype'], 'regular')
+
     def test_the_password_is_still_exact(self):
         self.assertNotEqual(self._post('/v1/auth/login/', 'owner@example.com', 'RIGHT').status_code, 200)
 
