@@ -1,9 +1,10 @@
 """End-of-scrape re-check of ingest hide rules on rows already saved.
 
 Filters in post_ingest run while a post is read. A row saved before a rule
-existed stays public. The scrape finish path must apply the same rules to
-stored events, using only fields the row already has. Captions are not
-stored, so a caption-only recap cannot be rechecked here.
+existed stays public. The scrape finish path applies the same rules to
+stored events. Captions are not stored, so the pass reads the public
+Instagram page for a row that is still listed. Tests supply those captions
+and never call Instagram, OpenAI, or Apify.
 
 Run: python manage.py test c_admin.test_scrape_end_filters
 """
@@ -22,6 +23,44 @@ def _aware(day):
     return timezone.make_aware(datetime(day.year, day.month, day.day))
 
 
+# Public Instagram captions read on 2026-12-11 from the stored post URLs.
+CAPTION_104253 = (
+    "Katalyst gave Blue Note LA a holiday party with a pulse. "
+    "Big sound, bigger energy. 🥂\n\n"
+    "📸: @hirshowitzmusic\n\n"
+    "#BlueNoteLA #Katalyst"
+)
+CAPTION_104254 = (
+    "(Happy bday to) The legendary Brooklyn MC @yasiinbey closed out his "
+    "three-night residency at @bluenotelosangeles, taking us on a musical "
+    "journey through his extensive catalog while giving us a glimpse into "
+    "his next creative chapter.\n\n"
+    "Alongside the timeless classics that helped cement his place among "
+    "hip-hop’s greatest MCs, Yasiin treated the audience to unreleased "
+    "music from his forthcoming album produced by the incomparable "
+    "@alanthechemist.\n\n"
+    "What I’ve always appreciated about Yasiin is his commitment to the "
+    "art form. His lyrical prowess, rhythmic delivery, and creative "
+    "curiosity have allowed him to remain uniquely himself throughout the "
+    "evolution of hip-hop.\n\n"
+    "There’s something special about witnessing an artist with such a "
+    "historically significant catalog who is still inspired to explore new "
+    "creative territory. And with The Alchemist behind the production, I’m "
+    "looking forward to hearing what these two masters of their respective "
+    "crafts have created together.\n\n"
+    "Three nights celebrating the legacy of one of hip-hop’s greatest "
+    "voices, while reminding us that his story is still being written.\n\n"
+    "📸 Images & Words by: Major Caldwell IV\n"
+    "@way2majorarchive\n\n"
+    "#TheKultureCapsule #DocumentingFutureHistory #leica #sigmalens #🔴📷"
+)
+CAPTION_MOBETTA = (
+    "Dinner, drinks, and a holiday party that swings. "
+    "Celebrate Christmas Eve at Blue Note LA with Mobetta "
+    "and friends. Tickets available at the link in bio."
+)
+
+
 class ScrapeEndFilterTests(TestCase):
     def setUp(self):
         self.poster = Account.objects.create(
@@ -31,6 +70,17 @@ class ScrapeEndFilterTests(TestCase):
             country='USA')
         self.day = timezone.localdate() + timedelta(days=2)
         self.client = APIClient()
+        # Default: Instagram did not return a caption. Individual tests
+        # replace this with the caption that page actually shows.
+        self._use_caption(None)
+
+    def _use_caption(self, caption):
+        patcher = patch(
+            'c_admin.scrape_end_filters.read_public_caption',
+            return_value=caption)
+        reader = patcher.start()
+        self.addCleanup(patcher.stop)
+        return reader
 
     def _event(self, **fields):
         defaults = dict(
@@ -89,19 +139,84 @@ class ScrapeEndFilterTests(TestCase):
         row.refresh_from_db()
         self.assertFalse(row.is_event)
 
-    def test_caption_only_photographer_recap_stays_when_title_is_plain(self):
-        # 104253 / 104254 shape: the hide language lived in the caption,
-        # which is not stored. Do not invent a caption to hide the row.
+    def test_unreadable_caption_leaves_the_row_and_logs(self):
         row = self._event(
             name='Katalyst Holiday Party',
             artist='Katalyst',
             start_time=None,
             ticket_link=None,
-            offering=None)
+            offering=None,
+            orig_link='https://www.instagram.com/p/Dgy1UyhFNMR/',
+            shortcode='Dgy1UyhFNMR')
+        from c_admin.scrape_end_filters import apply_stored_ingest_filters
+        with self.assertLogs('django', level='INFO') as logs:
+            apply_stored_ingest_filters()
+        row.refresh_from_db()
+        self.assertTrue(row.is_event)
+        self.assertTrue(any(
+            'caption' in line and str(row.id) in line for line in logs.output))
+
+    def test_104253_public_caption_hides_the_stored_recap(self):
+        row = self._event(
+            name='Katalyst Holiday Party',
+            artist='Katalyst',
+            start_time=None,
+            ticket_link=None,
+            link_in_bio=False,
+            rsvp_required=False,
+            orig_link='https://www.instagram.com/p/Dgy1UyhFNMR/',
+            shortcode='Dgy1UyhFNMR')
+        reader = self._use_caption(CAPTION_104253)
+        from c_admin.scrape_end_filters import apply_stored_ingest_filters
+        apply_stored_ingest_filters()
+        reader.assert_called()
+        row.refresh_from_db()
+        self.assertFalse(row.is_event)
+        self.assertNotIn(row.id, self._public_ids())
+
+    def test_104254_public_caption_hides_the_stored_recap(self):
+        row = self._event(
+            name='Yasiin Bey Three-Night Residency',
+            artist='Yasiin Bey',
+            start_time=None,
+            ticket_link=None,
+            end_date=_aware(self.day + timedelta(days=2)),
+            orig_link='https://www.instagram.com/p/Dgz7h92mIlL/',
+            shortcode='Dgz7h92mIlL')
+        self._use_caption(CAPTION_104254)
+        from c_admin.scrape_end_filters import apply_stored_ingest_filters
+        apply_stored_ingest_filters()
+        row.refresh_from_db()
+        self.assertFalse(row.is_event)
+
+    def test_upcoming_listing_with_its_caption_stays(self):
+        row = self._event(
+            name='Mobetta Holiday Party with Maurice Mobetta Brown',
+            artist='Maurice Mobetta Brown',
+            start_time='7:00 PM',
+            ticket_link='https://linktr.ee/BlueNoteLosAngeles',
+            orig_link='https://www.instagram.com/p/MobettaEve/',
+            shortcode='MobettaEve')
+        self._use_caption(CAPTION_MOBETTA)
         from c_admin.scrape_end_filters import apply_stored_ingest_filters
         apply_stored_ingest_filters()
         row.refresh_from_db()
         self.assertTrue(row.is_event)
+        self.assertIn(row.id, self._public_ids())
+
+    def test_public_page_caption_is_taken_from_og_description(self):
+        from c_admin.scrape_end_filters import caption_from_public_html
+        html = (
+            '<html><head>'
+            '<meta property="og:description" content="12 likes, 1 comments - '
+            'bluenotelosangeles on December 10, 2026: &quot;Katalyst gave '
+            'Blue Note LA a holiday party with a pulse. Big sound, bigger '
+            'energy. &#x1f942;\n\n&#x1f4f8;: &#064;hirshowitzmusic&quot;. " />'
+            '</head></html>'
+        )
+        caption = caption_from_public_html(html)
+        self.assertIn('Katalyst gave Blue Note LA a holiday party', caption)
+        self.assertIn('📸', caption)
 
     def test_undated_and_sentinel_rows_are_hidden(self):
         undated = self._event(
