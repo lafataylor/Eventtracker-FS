@@ -27,6 +27,10 @@ import Cookies from 'js-cookie';
 import axiosClient from '../../services/apiClient';
 import { useRouter } from 'next/router';
 import { editUser, getAllUsers } from '../../services/lib/admin';
+import {
+  rememberUserDefaultCity,
+  clearUserDefaultCity,
+} from '../../utils/defaultCity';
 // Constants for token expiry time
 const TOKEN_EXPIRY_MINUTES = 58;
 
@@ -65,6 +69,7 @@ export const login = (data: AuthRequest, isAdmin: boolean, language?: string) =>
         localStorage.setItem('userFirstName', tokenRes.user.firstName);
         localStorage.setItem('userLastName', tokenRes.user.lastName);
         localStorage.setItem('userEmail', tokenRes.user.email);
+        rememberUserDefaultCity(tokenRes.user.defaultCity);
       } else {
         localStorage.setItem('adminEmail', data.email);
       }
@@ -155,6 +160,9 @@ export const logout = (isAdmin: boolean) => (dispatch: Dispatch<any>) => {
 
   if(!isAdmin){
     localStorage.removeItem('userEmail');
+    // Next person on this browser must not inherit the previous account's
+    // landing city (LAF-232, 2026-12-11).
+    clearUserDefaultCity();
   }
 
   Cookies.remove(tokenName);

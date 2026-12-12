@@ -29,6 +29,7 @@ export interface AuthUserSuccessResponse {
     lastName: string;
     usertype: string;
     description: string;
+    defaultCity?: string | null;
   };
   refreshToken: string;
 }

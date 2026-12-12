@@ -2,9 +2,14 @@ import { useRouter } from 'next/router';
 import React, { ReactNode, useEffect, useCallback } from 'react';
 import { logout } from '../store/actions/auth';
 import { useStore } from '../store/store';
-import { checkTokenExpiredStatus, cityPath, DEFAULT_CITY_NAME } from '../utils/utils';
+import { checkTokenExpiredStatus } from '../utils/utils';
 import { refetchToken } from '../services/lib/admin';
-import { refetchUserToken } from '../services/lib/user';
+import { getCurrentUser, refetchUserToken } from '../services/lib/user';
+import {
+  readUserDefaultCity,
+  rememberUserDefaultCity,
+  signedInLandingPath,
+} from '../utils/defaultCity';
 
 interface AuthManagerProps {
   children?: ReactNode;
@@ -94,10 +99,21 @@ const AuthManager = ({ children }: AuthManagerProps) => {
             router.push('/login');
           }
         }
-        if (path === '/login/es') {
-          router.push(cityPath(DEFAULT_CITY_NAME, 'es'));
-        } else if (path.includes('login')) {
-          router.push(cityPath(DEFAULT_CITY_NAME));
+        if (path === '/login/es' || path.includes('login')) {
+          // Deep links and explicit city URLs never hit this branch: only
+          // the login pages bounce a signed-in visitor onward (LAF-232).
+          const language = path === '/login/es' ? 'es' : 'en';
+          let defaultCity = readUserDefaultCity();
+          if (!defaultCity) {
+            try {
+              const res = await getCurrentUser();
+              defaultCity = res.data?.user?.defaultCity || null;
+              rememberUserDefaultCity(defaultCity);
+            } catch {
+              defaultCity = null;
+            }
+          }
+          router.push(signedInLandingPath(language, defaultCity));
         }
       }
     }
