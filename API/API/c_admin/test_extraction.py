@@ -450,6 +450,28 @@ class VenueRecapPromptTests(TestCase):
             msg="prompt must say a named lineup alone does not make a listing",
         )
 
+    def test_prompt_marks_photographer_past_night_recaps_as_non_events(self):
+        # 2026-12-11 / share 104253: Blue Note live-band photo + past-tense
+        # caption ("Katalyst gave Blue Note LA a holiday party… 📸") is a
+        # lookback, not a night to attend. Assert against PROMPT so the
+        # instruction itself carries the rule.
+        from c_admin.extraction import PROMPT
+        self.assertRegex(
+            PROMPT,
+            r"photographer|photo credit|📸",
+            msg="prompt should name photographer / photo-credit recaps",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"past[- ]tense|gave .{0,40}holiday party|closed out",
+            msg="prompt should name past-tense photographer recap captions",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"is_event\s*=\s*false|is_event=false",
+            msg="prompt must tell the model to set is_event=false",
+        )
+
 
 class VenueVibePromptTests(TestCase):
     """2026-12-02 / jupiter.cdmx: drummer atmosphere photo captioned

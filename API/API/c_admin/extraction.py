@@ -472,6 +472,15 @@ guests who "graced" the room with their presence are documenting nights \
 that already happened. Naming the guests / lineup does NOT make it a \
 listing when there is no upcoming night, clock, or ticket CTA — still \
 is_event=false. Do not invent a start_date from the publish day.
+   Photographer past-night recaps (2026-12-11, bluenotelosangeles / share \
+104253): a live-band or crowd photo plus a past-tense caption ("Katalyst \
+gave Blue Note LA a holiday party", "closed out his three-night residency") \
+and a photo credit (📸, "Images & Words", "Photo by") is documenting a \
+night that already happened. Naming the act does NOT make it a listing \
+when there is no upcoming night, clock, or ticket CTA — still \
+is_event=false. Do not invent a start_date from the scrape day. A promo \
+photo of a night still to attend, with an upcoming date or ticket line, \
+still lists.
 
 2) source_slide_index (critical for carousels — 2026-12-05 / LAF-187, \
 la_freebies DgWEe8mI4Ez Santa Cruise 13→14 and Holiday Nights↔Concert 8↔9):
