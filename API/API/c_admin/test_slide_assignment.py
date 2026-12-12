@@ -1,0 +1,439 @@
+"""Roundup slide assignment: cover/outro guard, chunked extraction, verify.
+
+2026-12-12, likeafriendsaid DgycaOejo0N: 20 slides, one gpt-4.1-mini call,
+drift of 1–3 from about slide 7. Txoko Brekky was saved as 19 (the Substack
+outro); its flyer was 16. These tests mock the model and spend nothing.
+
+Run: python manage.py test c_admin.test_slide_assignment
+"""
+
+import os
+from unittest.mock import MagicMock, patch
+
+from django.test import TestCase
+
+from c_admin.extraction import (
+    PostExtraction, SlideRead, SlideReadBatch, apply_cover_outro_guard,
+    assign_roundup_slides, build_messages, correct_slide_assignments,
+    extract_events, slide_index_marker,
+)
+from c_admin.post_ingest import build_payloads
+from c_admin.test_extraction import mk_event
+
+
+def _completion(parsed):
+    choice = MagicMock()
+    choice.message.parsed = parsed
+    choice.message.refusal = None
+    choice.finish_reason = "stop"
+    completion = MagicMock()
+    completion.choices = [choice]
+    return completion
+
+
+def _client(side_effect):
+    client = MagicMock()
+    client.beta.chat.completions.parse.side_effect = side_effect
+    return client
+
+
+def _labels(content):
+    indexes = []
+    for part in content:
+        text = part.get("text") or ""
+        if text.startswith("IMAGE_"):
+            indexes.append(int(text.split(":", 1)[0].split("_", 1)[1]))
+    return indexes
+
+
+def _read(index, title, date=None, flyer=True):
+    return SlideRead(
+        source_slide_index=index,
+        printed_title=title,
+        printed_date=date,
+        is_event_flyer=flyer,
+    )
+
+
+class CoverOutroGuardTests(TestCase):
+    def test_prompt_names_cover_and_outro_as_non_flyers(self):
+        text = build_messages(
+            ["http://img/0.jpg", "http://img/1.jpg"], "this week", "", "",
+        )[-1]["content"][0]["text"]
+        self.assertIn("IMAGE_0", text)
+        self.assertIn("Never set source_slide_index to 0", text)
+        self.assertRegex(text, r"promo|outro|Substack")
+        self.assertIn("CAROUSEL_CHUNK", text)
+        self.assertIn("IMAGE_16", text)
+
+    def test_marker_requires_the_model_to_echo_image_k(self):
+        marker = slide_index_marker(16, 20)
+        self.assertIn("IMAGE_16", marker)
+        self.assertIn("Slide 16 of 20", marker)
+        self.assertIn("source_slide_index=16", marker)
+
+    def test_roundup_cover_is_not_used_as_the_thumb(self):
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Ojala", source_slide_index=0),
+            mk_event(event_name="Cosas", source_slide_index=2),
+        ])
+        payloads = build_payloads(
+            extraction, shortcode="DgycaOejo0N", post_link="L",
+            slide_urls=["cover.jpg", "fly1.jpg", "cosas.jpg", "outro.jpg"])
+        ojala = payloads[0]
+        self.assertEqual(ojala["name"], "Ojala")
+        self.assertIsNone(ojala["orig_thumb"])
+        self.assertIsNone(ojala["sourceSlideIndex"])
+        self.assertEqual(payloads[1]["orig_thumb"], "cosas.jpg")
+        self.assertEqual(payloads[1]["sourceSlideIndex"], 2)
+
+    def test_cleared_roundup_index_does_not_fall_back_to_the_cover(self):
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Txoko Brekky", source_slide_index=None),
+            mk_event(event_name="Ojala", source_slide_index=8),
+        ])
+        urls = [f"s{i}.jpg" for i in range(10)]
+        payloads = build_payloads(
+            extraction, shortcode="DgycaOejo0N", post_link="L", slide_urls=urls)
+        txoko = next(p for p in payloads if p["name"] == "Txoko Brekky")
+        self.assertIsNone(txoko["orig_thumb"])
+        self.assertNotEqual(txoko["orig_thumb"], urls[0])
+
+    def test_shown_zero_is_kept_when_the_cover_failed_to_mirror(self):
+        # real_slide_indexes[0] == 1: the cover upload failed, so the first
+        # image the model saw is the next flyer, not slide 0.
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Ojala", source_slide_index=0),
+            mk_event(event_name="Cosas", source_slide_index=1),
+        ])
+        payloads = build_payloads(
+            extraction, shortcode="abc", post_link="L",
+            slide_urls=["flyer1.jpg", "flyer2.jpg"],
+            real_slide_indexes=[1, 2])
+        self.assertEqual(payloads[0]["orig_thumb"], "flyer1.jpg")
+        self.assertEqual(payloads[0]["sourceSlideIndex"], 1)
+
+    def test_single_event_on_slide_zero_keeps_its_image(self):
+        extraction = PostExtraction(post_type="single", events=[
+            mk_event(event_name="One Big Party", source_slide_index=0),
+        ])
+        urls = [f"i{n}" for n in range(8)]
+        payloads = build_payloads(
+            extraction, shortcode="single8", post_link="L", slide_urls=urls)
+        self.assertEqual(payloads[0]["orig_thumb"], "i0")
+        self.assertEqual(payloads[0]["sourceSlideIndex"], 0)
+
+    def test_guard_clears_cover_and_unconfirmed_outro(self):
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Ojala", source_slide_index=0),
+            mk_event(event_name="Txoko Brekky", source_slide_index=19),
+        ])
+        # Verification ran and did not confirm the last slide as a flyer.
+        result, corrections = apply_cover_outro_guard(
+            extraction, 20, confirmed_flyer_indexes=set())
+        self.assertIsNone(result.events[0].source_slide_index)
+        self.assertIsNone(result.events[1].source_slide_index)
+        self.assertEqual(
+            corrections,
+            [("Ojala", 0, None), ("Txoko Brekky", 19, None)])
+
+    def test_guard_keeps_a_last_slide_that_prints_an_event(self):
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Drum Circle", source_slide_index=15),
+            mk_event(event_name="Other", source_slide_index=4),
+        ])
+        result, corrections = apply_cover_outro_guard(
+            extraction, 16, confirmed_flyer_indexes={4, 15})
+        self.assertEqual(result.events[0].source_slide_index, 15)
+        self.assertEqual(corrections, [])
+
+    def test_guard_leaves_the_last_slide_when_verification_did_not_run(self):
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Ojala", source_slide_index=0),
+            mk_event(event_name="Last Flyer", source_slide_index=4),
+        ])
+        result, corrections = apply_cover_outro_guard(
+            extraction, 5, confirmed_flyer_indexes=None)
+        self.assertIsNone(result.events[0].source_slide_index)
+        self.assertEqual(result.events[1].source_slide_index, 4)
+        self.assertEqual(corrections, [("Ojala", 0, None)])
+
+
+class BatchIndexTests(TestCase):
+    def _empty(self, **kwargs):
+        return _completion(PostExtraction(post_type="single", events=[]))
+
+    def test_five_slides_stay_one_call_and_six_are_chunked(self):
+        client = _client(self._empty)
+        extract_events(client, [f"http://img/{i}.jpg" for i in range(5)])
+        self.assertEqual(client.beta.chat.completions.parse.call_count, 1)
+
+        client = _client(self._empty)
+        extract_events(client, [f"http://img/{i}.jpg" for i in range(6)])
+        self.assertEqual(client.beta.chat.completions.parse.call_count, 2)
+        second = client.beta.chat.completions.parse.call_args_list[1]
+        content = second.kwargs["messages"][0]["content"]
+        self.assertEqual(_labels(content), [5])
+        self.assertTrue(any(
+            (part.get("text") or "").startswith("CAROUSEL_CHUNK")
+            for part in content))
+        # Global label, not "slide 0 of this chunk".
+        self.assertIn("IMAGE_5:", content[-2]["text"])
+        self.assertNotIn("detail", content[-1]["image_url"])
+
+    def test_chunks_keep_global_indexes_and_drop_the_cover_copy(self):
+        urls = [f"http://img/{i}.jpg" for i in range(12)]
+
+        def side_effect(**kwargs):
+            indexes = _labels(kwargs["messages"][0]["content"])
+            events = []
+            if 2 in indexes:
+                events.append(mk_event(
+                    event_name="Ojala", source_slide_index=2,
+                    start_date="12-13-2026"))
+            if 10 in indexes:
+                events.append(mk_event(
+                    event_name="Cider LA", source_slide_index=10,
+                    start_date="12-17-2026"))
+            # Same event also emitted from the cover chunk, on slide 0.
+            if indexes and indexes[0] == 0:
+                events.append(mk_event(
+                    event_name="Cider LA", source_slide_index=0,
+                    start_date="12-17-2026"))
+            return _completion(PostExtraction(post_type="roundup", events=events))
+
+        client = _client(side_effect)
+        result = extract_events(client, urls, caption="this week")
+        self.assertEqual(client.beta.chat.completions.parse.call_count, 3)
+        calls = client.beta.chat.completions.parse.call_args_list
+        self.assertEqual(_labels(calls[0].kwargs["messages"][0]["content"]),
+                         [0, 1, 2, 3, 4])
+        self.assertEqual(_labels(calls[1].kwargs["messages"][0]["content"]),
+                         [5, 6, 7, 8, 9])
+        self.assertEqual(_labels(calls[2].kwargs["messages"][0]["content"]),
+                         [10, 11])
+        cider = [ev for ev in result.events if ev.event_name == "Cider LA"]
+        self.assertEqual(len(cider), 1)
+        self.assertEqual(cider[0].source_slide_index, 10)
+        ojala = next(ev for ev in result.events if ev.event_name == "Ojala")
+        self.assertEqual(ojala.source_slide_index, 2)
+        self.assertEqual(result.post_type, "roundup")
+
+    def test_chunk_local_indexes_are_shifted_onto_global_labels(self):
+        # Second chunk is IMAGE_5..IMAGE_9. The model answers 2, meaning the
+        # third image it was shown. That is global 7, not slide 2.
+        urls = [f"http://img/{i}.jpg" for i in range(10)]
+
+        def side_effect(**kwargs):
+            indexes = _labels(kwargs["messages"][0]["content"])
+            events = []
+            if indexes == [5, 6, 7, 8, 9]:
+                events.append(mk_event(
+                    event_name="Cosas", source_slide_index=2,
+                    start_date="12-14-2026"))
+            elif 0 in indexes:
+                events.append(mk_event(
+                    event_name="Ojala", source_slide_index=3,
+                    start_date="12-13-2026"))
+            return _completion(PostExtraction(post_type="roundup", events=events))
+
+        result = extract_events(_client(side_effect), urls, caption="week")
+        cosas = next(ev for ev in result.events if ev.event_name == "Cosas")
+        self.assertEqual(cosas.source_slide_index, 7)
+        ojala = next(ev for ev in result.events if ev.event_name == "Ojala")
+        self.assertEqual(ojala.source_slide_index, 3)
+
+
+class SlideVerifyTests(TestCase):
+    def _roundup(self):
+        return PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Txoko Brekky", source_slide_index=19,
+                     start_date="12-14-2026"),
+            mk_event(event_name="Ojala", source_slide_index=8,
+                     start_date="12-13-2026"),
+        ])
+
+    def _reads_off_by_three(self):
+        reads = {
+            0: _read(0, "This week", flyer=False),
+            8: _read(8, "Ojala", "12-13-2026"),
+            16: _read(16, "Txoko Brekky", "12-14-2026"),
+            17: _read(17, "Cider LA", "12-18-2026"),
+            18: _read(18, "Late Set", "12-19-2026"),
+            19: _read(19, "Subscribe on Substack", flyer=False),
+        }
+        return reads
+
+    def test_off_by_three_moves_to_the_matching_flyer(self):
+        result, corrections = correct_slide_assignments(
+            self._roundup(), self._reads_off_by_three(), 20)
+        txoko = next(ev for ev in result.events if ev.event_name == "Txoko Brekky")
+        ojala = next(ev for ev in result.events if ev.event_name == "Ojala")
+        self.assertEqual(txoko.source_slide_index, 16)
+        self.assertEqual(ojala.source_slide_index, 8)
+        self.assertIn(("Txoko Brekky", 19, 16), corrections)
+        self.assertNotIn(("Ojala", 8, 8), [(c[0], c[1], c[2]) for c in corrections])
+
+    def test_off_by_four_is_cleared_instead_of_guessing(self):
+        reads = {
+            8: _read(8, "Ojala", "12-13-2026"),
+            15: _read(15, "Txoko Brekky", "12-14-2026"),
+            19: _read(19, "Subscribe on Substack", flyer=False),
+        }
+        result, corrections = correct_slide_assignments(
+            self._roundup(), reads, 20)
+        txoko = next(ev for ev in result.events if ev.event_name == "Txoko Brekky")
+        self.assertIsNone(txoko.source_slide_index)
+        self.assertIn(("Txoko Brekky", 19, None), corrections)
+        urls = [f"s{i}.jpg" for i in range(20)]
+        payloads = build_payloads(
+            result, shortcode="DgycaOejo0N", post_link="L", slide_urls=urls)
+        saved = next(p for p in payloads if p["name"] == "Txoko Brekky")
+        self.assertIsNone(saved["orig_thumb"])
+        self.assertNotEqual(saved["orig_thumb"], urls[19])
+        self.assertNotEqual(saved["orig_thumb"], urls[0])
+
+    def test_a_slide_that_was_not_read_is_left_alone(self):
+        # A failed verify chunk must not blank every event on those slides.
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Ojala", source_slide_index=10),
+            mk_event(event_name="Cosas", source_slide_index=12),
+        ])
+        reads = {9: _read(9, "Ojala"), 12: _read(12, "Cosas")}
+        result, corrections = correct_slide_assignments(extraction, reads, 14)
+        self.assertEqual(result.events[0].source_slide_index, 10)
+        self.assertEqual(result.events[1].source_slide_index, 12)
+        self.assertEqual(corrections, [])
+
+    def test_a_matching_pick_is_not_moved_toward_a_neighbor(self):
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Ojala", source_slide_index=10),
+            mk_event(event_name="Cosas", source_slide_index=12),
+        ])
+        reads = {
+            9: _read(9, "Ojala"),
+            10: _read(10, "Ojala"),
+            12: _read(12, "Cosas"),
+        }
+        result, corrections = correct_slide_assignments(extraction, reads, 14)
+        self.assertEqual(result.events[0].source_slide_index, 10)
+        self.assertEqual(corrections, [])
+
+    def test_two_events_do_not_share_a_slide_unless_it_lists_both(self):
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Ojala", source_slide_index=4),
+            mk_event(event_name="Cosas", source_slide_index=4),
+        ])
+        reads = {
+            4: _read(4, "Ojala"),
+            5: _read(5, "Cosas"),
+        }
+        result, corrections = correct_slide_assignments(extraction, reads, 12)
+        by_name = {ev.event_name: ev.source_slide_index for ev in result.events}
+        self.assertEqual(by_name, {"Ojala": 4, "Cosas": 5})
+        self.assertIn(("Cosas", 4, 5), corrections)
+
+    def test_one_slide_may_list_two_events(self):
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Ojala", source_slide_index=4),
+            mk_event(event_name="Cosas", source_slide_index=4),
+        ])
+        reads = {4: _read(4, "Ojala | Cosas")}
+        result, corrections = correct_slide_assignments(extraction, reads, 12)
+        self.assertEqual(
+            [ev.source_slide_index for ev in result.events], [4, 4])
+        self.assertEqual(corrections, [])
+
+    def test_loose_title_overlap_does_not_count_as_listing_both(self):
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Night Market Early", source_slide_index=4),
+            mk_event(event_name="Night Market Late", source_slide_index=4),
+        ])
+        reads = {4: _read(4, "Night Market")}
+        result, _corrections = correct_slide_assignments(extraction, reads, 12)
+        indexes = [ev.source_slide_index for ev in result.events]
+        self.assertEqual(indexes.count(4), 1)
+        self.assertIn(None, indexes)
+
+    def test_finalize_asks_in_global_chunks_and_corrects(self):
+        n = 20
+        urls = [f"http://img/{i}.jpg" for i in range(n)]
+        catalog = self._reads_off_by_three()
+
+        def side_effect(**kwargs):
+            content = kwargs["messages"][0]["content"]
+            self.assertIn("SLIDE_VERIFY", content[0]["text"])
+            indexes = _labels(content)
+            slides = []
+            for i in indexes:
+                image = next(
+                    part for part in content
+                    if part["type"] == "image_url"
+                    and part["image_url"]["url"] == urls[i])
+                self.assertEqual(image["image_url"]["detail"], "low")
+                slides.append(catalog.get(i) or _read(i, None, flyer=False))
+            return _completion(SlideReadBatch(slides=slides))
+
+        client = _client(side_effect)
+        with self.assertLogs("django", level="INFO") as logs:
+            result = assign_roundup_slides(
+                client, self._roundup(), urls, shortcode="DgycaOejo0N",
+                real_slide_indexes=list(range(n)))
+        self.assertEqual(client.beta.chat.completions.parse.call_count, 4)
+        txoko = next(ev for ev in result.events if ev.event_name == "Txoko Brekky")
+        self.assertEqual(txoko.source_slide_index, 16)
+        payloads = build_payloads(
+            result, shortcode="DgycaOejo0N", post_link="L", slide_urls=urls,
+            real_slide_indexes=list(range(n)))
+        saved = next(p for p in payloads if p["name"] == "Txoko Brekky")
+        self.assertEqual(saved["orig_thumb"], urls[16])
+        self.assertEqual(saved["sourceSlideIndex"], 16)
+        joined = "\n".join(logs.output)
+        self.assertIn("[SLIDE_PICKS]", joined)
+        self.assertIn("shortcode=DgycaOejo0N", joined)
+        self.assertIn("n_slides=20", joined)
+        self.assertIn("('Txoko Brekky', 19)", joined)
+        self.assertIn("real_slide_indexes=", joined)
+        self.assertIn("('Txoko Brekky', 19, 16)", joined)
+        self.assertNotIn("landed on slide", joined)
+
+    def test_short_roundup_skips_verify_but_still_drops_the_cover(self):
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Ojala", source_slide_index=0),
+            mk_event(event_name="Cosas", source_slide_index=2),
+        ])
+        client = _client(lambda **kwargs: None)
+        result = assign_roundup_slides(
+            client, extraction, ["cover", "a", "b"], shortcode="short")
+        self.assertEqual(client.beta.chat.completions.parse.call_count, 0)
+        self.assertIsNone(result.events[0].source_slide_index)
+        self.assertEqual(result.events[1].source_slide_index, 2)
+        payloads = build_payloads(
+            result, shortcode="short", post_link="L",
+            slide_urls=["cover", "a", "b"])
+        self.assertIsNone(payloads[0]["orig_thumb"])
+        self.assertEqual(payloads[1]["orig_thumb"], "b")
+
+    def test_setting_off_skips_verify_on_a_long_roundup(self):
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Ojala", source_slide_index=0),
+            mk_event(event_name="Kept", source_slide_index=10),
+            mk_event(event_name="Outro", source_slide_index=19),
+        ])
+        urls = [f"http://img/{i}.jpg" for i in range(20)]
+        client = _client(lambda **kwargs: None)
+        with patch.dict(os.environ, {"SLIDE_VERIFICATION": "false"}):
+            with self.assertLogs("django", level="WARNING") as logs:
+                result = assign_roundup_slides(
+                    client, extraction, urls, shortcode="DgycaOejo0N",
+                    real_slide_indexes=list(range(20)))
+        self.assertEqual(client.beta.chat.completions.parse.call_count, 0)
+        by_name = {ev.event_name: ev.source_slide_index for ev in result.events}
+        self.assertIsNone(by_name["Ojala"])
+        self.assertEqual(by_name["Kept"], 10)
+        # No flyer read, so a last-slide claim is kept and warned about.
+        self.assertEqual(by_name["Outro"], 19)
+        joined = "\n".join(logs.output)
+        self.assertIn("Outro", joined)
+        self.assertIn("landed on slide 19", joined)
+        self.assertNotIn("Ojala", joined)

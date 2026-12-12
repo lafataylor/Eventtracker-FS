@@ -168,15 +168,18 @@ class MirrorSlideTests(SimpleTestCase):
 
 class BuildPayloadTests(SimpleTestCase):
     def test_each_event_gets_its_own_slide_image(self):
+        # Slide 0 is the cover on a multi-event roundup (2026-12-12) and is
+        # not an event image. These two flyers sit on later slides.
         extraction = PostExtraction(post_type="roundup", events=[
-            mk_event(event_name="A", source_slide_index=0),
+            mk_event(event_name="A", source_slide_index=1),
             mk_event(event_name="B", source_slide_index=2)])
         payloads = build_payloads(
             extraction, shortcode="abc", post_link="L",
             slide_urls=["i0", "i1", "i2"], for_location="Mexico City")
         self.assertEqual(len(payloads), 2)
-        self.assertEqual(payloads[0]["orig_thumb"], "i0")
+        self.assertEqual(payloads[0]["orig_thumb"], "i1")
         self.assertEqual(payloads[1]["orig_thumb"], "i2")
+        self.assertEqual(payloads[0]["sourceSlideIndex"], 1)
         self.assertEqual(payloads[1]["sourceSlideIndex"], 2)
         self.assertEqual(payloads[0]["shortcode"], "abc")
         self.assertEqual(payloads[0]["forLocation"], "Mexico City")
@@ -241,15 +244,17 @@ class BuildPayloadTests(SimpleTestCase):
         self.assertEqual(payloads[0]["sourceSlideIndex"], 1)
 
     def test_duplicate_slide_indices_are_allowed(self):
-        # Multi-event on one slide (and recurring expansion) legitimately
-        # share a source_slide_index; both keep that slide's thumb.
+        # Multi-event on one real flyer (and recurring expansion) legitimately
+        # share a source_slide_index; both keep that slide's thumb. Slide 0
+        # is the cover and is refused separately. Verification may split a
+        # false share before payloads are built.
         extraction = PostExtraction(post_type="roundup", events=[
-            mk_event(event_name="A", source_slide_index=0),
-            mk_event(event_name="B", source_slide_index=0)])
+            mk_event(event_name="A", source_slide_index=1),
+            mk_event(event_name="B", source_slide_index=1)])
         payloads = build_payloads(extraction, shortcode="abc", post_link="L",
-                                  slide_urls=["i0", "i1"])
+                                  slide_urls=["i0", "i1", "i2"])
         self.assertEqual(len(payloads), 2)
-        self.assertEqual([p["orig_thumb"] for p in payloads], ["i0", "i0"])
+        self.assertEqual([p["orig_thumb"] for p in payloads], ["i1", "i1"])
 
     def test_null_slide_still_uses_first_image(self):
         extraction = PostExtraction(post_type="single", events=[

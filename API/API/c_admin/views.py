@@ -41,7 +41,7 @@ from .run_state import live_run_exists, reap_stale_runs
 # `client` from scraper is the OpenAI client, but create_event_from_instagram_link
 # rebinds `client` to an ApifyClient locally, so alias it to stay reachable.
 from .scraper import client as openai_client
-from .extraction import extract_events
+from .extraction import assign_roundup_slides, extract_events
 from .post_ingest import (build_payloads, fast_download, mirror_slides,
                           post_shortcode, shortcode_from_url, slide_image_urls)
 
@@ -625,6 +625,9 @@ def create_event_from_instagram_link(request):
             # Anchor "this week"-style dates on when the post went up, not on
             # today (a re-paste days later must not shift every date).
             post_date=post_data.get("timestamp"))
+        extraction = assign_roundup_slides(
+            openai_client, extraction, hosted_urls, shortcode=shortcode,
+            real_slide_indexes=real_slide_indexes)
 
         payloads = build_payloads(
             extraction, shortcode=shortcode, post_link=instagram_url,

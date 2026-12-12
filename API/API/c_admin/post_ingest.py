@@ -10,7 +10,8 @@ This module does it once, correctly, for both callers:
   1. collect EVERY slide image of the post,
   2. mirror each to Firebase (Instagram CDN URLs expire, and the stored
      orig_thumb has to keep working),
-  3. run ONE structured-output vision call over all slides,
+  3. run structured-output vision over the slides (long carousels in
+     chunks of about 5, labels kept global),
   4. return one API payload per extracted event, carrying shortcode +
      source_slide_index so ingestion can upsert on source_key.
 
@@ -276,31 +277,54 @@ def build_payloads(extraction, *, shortcode, post_link, slide_urls,
     # metro / nodate filters zip the two lists and a length mismatch would
     # pair thumbs with the wrong rows.
     kept_expanded = []
+    n_slides = len(slide_urls)
+    # 2026-12-12 DgycaOejo0N: slide 0 of a multi-event roundup is the cover
+    # collage. A cleared index must not fall back to that cover either.
+    multi_roundup = (
+        getattr(extraction, "post_type", None) == "roundup"
+        and multi_event and n_slides >= 2)
     for event in expanded:
         slide = event.source_slide_index
         # 2026-12-01: never fall back to slide_urls[0] for a bad index — that
         # silently wired the wrong flyer onto an otherwise-good event (LAF-119,
         # la_freebies DgWEe8mI4Ez). Out-of-range / negative → drop. Null index
-        # (single-image post, or caption-only roundup row) still uses the first
-        # image when one exists. Duplicate indices stay allowed (multi-event
-        # on one slide; recurring expansion copies the seed index).
-        if slide is not None and not (0 <= int(slide) < len(slide_urls)):
+        # on a single-image post still uses the first image. Duplicate indices
+        # stay allowed (multi-event on one real flyer; recurring expansion
+        # copies the seed index). Verification may already have split a false
+        # share before this loop.
+        if slide is not None and not (0 <= int(slide) < n_slides):
             logger.info(
                 "[SLIDE] %s: dropping %r with out-of-range "
                 "source_slide_index=%r (n_slides=%d)",
-                shortcode, event.event_name, slide, len(slide_urls))
+                shortcode, event.event_name, slide, n_slides)
             continue
+        real_slide = slide
+        if (real_slide_indexes is not None and slide is not None
+                and 0 <= int(slide) < len(real_slide_indexes)):
+            real_slide = real_slide_indexes[int(slide)]
+        # Refuse the original cover, not "whatever is shown first". If the
+        # cover failed to mirror, real_slide_indexes[0] is the next flyer
+        # and that image is kept.
+        refused_cover = (
+            multi_roundup and real_slide is not None and int(real_slide) == 0)
+        if refused_cover:
+            logger.info(
+                "[SLIDE] %s: refusing cover slide 0 for %r",
+                shortcode, event.event_name)
+            # to_api_payload treats a null slide_index as "use the event's
+            # own index", which would put 0 back. Clear it on the event too.
+            event = event.model_copy(update={"source_slide_index": None})
+            slide = None
+            real_slide = None
         slide_key = 0 if slide is None else int(slide)
         ordinal = per_slide_counter.get(slide_key, 0)
         per_slide_counter[slide_key] = ordinal + 1
         if slide is not None:
-            image_url = slide_urls[slide]
+            image_url = slide_urls[int(slide)]
+        elif multi_roundup:
+            image_url = None
         else:
             image_url = slide_urls[0] if slide_urls else None
-        real_slide = slide
-        if (real_slide_indexes is not None and slide is not None
-                and 0 <= slide < len(real_slide_indexes)):
-            real_slide = real_slide_indexes[slide]
         payloads.append(to_api_payload(
             event,
             shortcode=shortcode,

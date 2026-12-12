@@ -2412,7 +2412,7 @@ def clean_label_and_save_structured(account: str, exec_id: str, output_file_path
                                     images_to_upload: dict, headers: dict,
                                     for_location: str = None):
     """One extraction per POST instead of per image. Returns events saved."""
-    from .extraction import extract_events
+    from .extraction import assign_roundup_slides, extract_events
     from .post_ingest import build_payloads, group_slides_by_post
 
     user = account
@@ -2456,6 +2456,11 @@ def clean_label_and_save_structured(account: str, exec_id: str, output_file_path
             extraction = extract_events(
                 client, hosted_urls, caption=caption, biography=biography,
                 external_url=external_url, post_date=post_date)
+            # Cover/outro guard, chunked verify on long roundups, and one
+            # [SLIDE_PICKS] line. 2026-12-12 DgycaOejo0N.
+            extraction = assign_roundup_slides(
+                client, extraction, hosted_urls, shortcode=shortcode,
+                real_slide_indexes=real_slides)
 
             payloads = build_payloads(
                 extraction, shortcode=shortcode,
