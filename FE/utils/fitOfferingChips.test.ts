@@ -1,8 +1,8 @@
 // Run: npm test
 //
-// Desktop list offerings wrap like flex chips. +N is a real chip in that
-// wrap, and space is reserved for it so nothing is clipped. Mobile packs
-// up to two rows (LAF-107).
+// List chips wrap like flex chips. +N is a real chip in that wrap, and
+// space is reserved for it so nothing is clipped. Mobile and desktop
+// compact both pack up to two rows (LAF-107; desktop match 2026-12-11).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -15,6 +15,12 @@ const maxRows = 3;
 
 test('mobile list allows two wrap rows before overflow', () => {
   assert.equal(MOBILE_LIST_CHIP_MAX_ROWS, 2);
+});
+
+test('desktop compact list uses the same two-row cap as mobile', async () => {
+  const { DESKTOP_LIST_CHIP_MAX_ROWS } = await import('./fitOfferingChips.ts');
+  assert.equal(DESKTOP_LIST_CHIP_MAX_ROWS, MOBILE_LIST_CHIP_MAX_ROWS);
+  assert.equal(DESKTOP_LIST_CHIP_MAX_ROWS, 2);
 });
 
 test('all chips that fit on one row stay visible with no overflow chip', () => {

@@ -17,7 +17,6 @@ import {
   buildMobileListChips,
 } from '../../utils/buildListChips';
 import {
-  DESKTOP_LIST_CHIP_MAX_ROWS,
   MOBILE_LIST_CHIP_MAX_ROWS,
   fitOfferingChips,
 } from '../../utils/fitOfferingChips';
@@ -357,10 +356,9 @@ function EventCard({
     promoter: event.promoter,
   });
 
-  // Desktop list chips stay offerings-only. Mobile prepends genres when
-  // present (owner 2026-11-29 / LAF-84) so the chip strip leads with
-  // style before what the night includes. Mobile packs up to two wrap
-  // rows before +N (LAF-107 / 2026-11-30); desktop stays three.
+  // Desktop compact matches mobile: genres → offerings → age, packed
+  // into two wrap rows before +N (owner 2026-12-11). Mobile already
+  // led with style (LAF-84 / 2026-11-29) and two rows (LAF-107).
   const listOfferingChips = buildDesktopListChips({
     offering: event.offering,
     genres: event.genres,
@@ -424,7 +422,7 @@ function EventCard({
           extraWidthFor: (n) => measureDesktopListChipWidth(`+${n}`, container),
           containerWidth: width,
           gapX: Number.isFinite(gapX) ? gapX : 6,
-          maxRows: DESKTOP_LIST_CHIP_MAX_ROWS,
+          maxRows: MOBILE_LIST_CHIP_MAX_ROWS,
         })
       );
     };
