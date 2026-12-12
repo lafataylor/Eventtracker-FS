@@ -18,6 +18,12 @@ import {
   readUserDefaultCity,
   signedInLandingPath,
 } from '../../utils/defaultCity';
+import {
+  accountMenuInitials,
+  accountMenuName,
+  cleanAccountLabel,
+} from '../../utils/accountLabel';
+import { getCurrentUser } from '../../services/lib/user';
 
 interface UserDropdownProps {
   isHomeSelected?: boolean; // Made optional
@@ -37,15 +43,46 @@ const UserDropdown: React.FC<UserDropdownProps> = ({ isHomeSelected = false, isF
   const [initials, setInitials] = useState('');
   const [userFirstName, setUserFirstName] = useState('');
   const [userLastName, setUserLastName] = useState('');
+  const [userUsername, setUserUsername] = useState('');
   const [isFeedbackDialogOpen, setIsFeedbackDialogOpen] = useState(false);
 
+  const applyAccountLabels = (
+    username?: string | null,
+    firstName?: string | null,
+    lastName?: string | null
+  ) => {
+    const nextFirst = cleanAccountLabel(firstName);
+    const nextLast = cleanAccountLabel(lastName);
+    const nextUsername = cleanAccountLabel(username);
+    setUserFirstName(nextFirst);
+    setUserLastName(nextLast);
+    setUserUsername(nextUsername);
+    setInitials(accountMenuInitials(nextUsername, nextFirst, nextLast));
+  };
+
   useEffect(() => {
-    const userFirstName = localStorage.getItem('userFirstName') || '';
-    const userLastName = localStorage.getItem('userLastName') || '';
-    setUserFirstName(userFirstName);
-    setUserLastName(userLastName);
-    setInitials((userFirstName.charAt(0) || '') + (userLastName.charAt(0) || ''));
-  }, []);
+    applyAccountLabels(
+      localStorage.getItem('userUsername'),
+      localStorage.getItem('userFirstName'),
+      localStorage.getItem('userLastName')
+    );
+    if (isLoggedOut) return;
+    getCurrentUser()
+      .then((res) => {
+        const user = res.data?.user || {};
+        applyAccountLabels(user.username, user.firstName, user.lastName);
+        try {
+          localStorage.setItem('userUsername', cleanAccountLabel(user.username));
+          localStorage.setItem('userFirstName', cleanAccountLabel(user.firstName));
+          localStorage.setItem('userLastName', cleanAccountLabel(user.lastName));
+        } catch {
+          // Labels still show for this visit if storage is blocked.
+        }
+      })
+      .catch(() => {
+        // Keep the login copy if /auth/me is unreachable.
+      });
+  }, [isLoggedOut]);
 
   const toggleDropdown = () => {
     setIsOpen(!isOpen);
@@ -164,7 +201,7 @@ const UserDropdown: React.FC<UserDropdownProps> = ({ isHomeSelected = false, isF
               </div>
               <div className="min-w-0">
                 <div className="truncate text-[19px] font-bold text-white">
-                  {userFirstName} {userLastName}
+                  {accountMenuName(userUsername, userFirstName, userLastName)}
                 </div>
                 <a
                   href={language === 'es' ? '/account/es/' : '/account/'}

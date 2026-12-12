@@ -41,9 +41,7 @@ const AccountSettings: React.FC<AccountSettingsProps> = ({ language }) => {
   const [citySlug, setCitySlug] = useState(toLocationSlug('Mexico City'));
   const [servedCities, setServedCities] = useState<{ name: string; slug: string }[]>([]);
   const [defaultCitySlug, setDefaultCitySlug] = useState<string | null>(null);
-  const [savingDefaultCity, setSavingDefaultCity] = useState(false);
   const [username, setUsername] = useState('');
-  const [savingUsername, setSavingUsername] = useState(false);
 
   useEffect(() => {
     setMounted(true);
@@ -81,29 +79,33 @@ const AccountSettings: React.FC<AccountSettingsProps> = ({ language }) => {
   const formattedCityName = displayLocationName(citySlug);
   const exitPath = cityPath(citySlug, language);
 
-  const saveDefaultCity = async (slug: string | null) => {
-    setSavingDefaultCity(true);
-    try {
-      await setUserDefaultCity(slug);
-      rememberUserDefaultCity(slug);
-      setDefaultCitySlug(slug);
-    } catch {
-      // Leave the previous choice if the save fails.
-    } finally {
-      setSavingDefaultCity(false);
-    }
-  };
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
-  const saveUsername = async () => {
-    setSavingUsername(true);
+  const saveAndClose = async () => {
+    // One Save writes both fields, then leaves the page. Taps and blur
+    // only change the draft (owner, 2026-12-11).
+    setSaving(true);
+    setSaveError('');
     try {
-      const next = username.trim();
-      await setUserUsername(next || null);
-      setUsername(next);
+      const nextUsername = username.trim();
+      await setUserUsername(nextUsername || null);
+      await setUserDefaultCity(defaultCitySlug);
+      rememberUserDefaultCity(defaultCitySlug);
+      try {
+        localStorage.setItem('userUsername', nextUsername);
+      } catch {
+        // Menu can still read /auth/me if storage is blocked.
+      }
+      router.push(exitPath);
     } catch {
-      // Leave the typed value if the save fails.
+      setSaveError(
+        language === 'es'
+          ? 'No se pudo guardar. Inténtalo de nuevo.'
+          : 'Could not save. Try again.'
+      );
     } finally {
-      setSavingUsername(false);
+      setSaving(false);
     }
   };
 
@@ -184,13 +186,10 @@ const AccountSettings: React.FC<AccountSettingsProps> = ({ language }) => {
             id="account-username"
             type="text"
             value={username}
-            disabled={savingUsername}
+            disabled={saving}
             onChange={(event) => setUsername(event.target.value)}
-            onBlur={() => {
-              void saveUsername();
-            }}
             className="w-full rounded-2xl border border-[#3a3936] bg-[#22201e] px-4 py-3 text-mist-white outline-none focus:border-beaming-orange"
-            autoComplete="username"
+            autoComplete="off"
           />
         </section>
 
@@ -214,10 +213,10 @@ const AccountSettings: React.FC<AccountSettingsProps> = ({ language }) => {
                 <button
                   key={slug || city.name}
                   type="button"
-                  disabled={savingDefaultCity || !slug}
+                  disabled={saving || !slug}
                   onClick={() => {
                     if (!slug) return;
-                    void saveDefaultCity(slug);
+                    setDefaultCitySlug(slug);
                   }}
                   className={`${rowClass(selected)} ${
                     index > 0 ? 'border-t border-[#353230]' : ''
@@ -231,9 +230,9 @@ const AccountSettings: React.FC<AccountSettingsProps> = ({ language }) => {
             {/* None stays last so clearing a default is always visible. */}
             <button
               type="button"
-              disabled={savingDefaultCity}
+              disabled={saving}
               onClick={() => {
-                void saveDefaultCity(null);
+                setDefaultCitySlug(null);
               }}
               className={`${rowClass(!defaultCitySlug, true)} border-t border-[#353230]`}
             >
@@ -241,12 +240,19 @@ const AccountSettings: React.FC<AccountSettingsProps> = ({ language }) => {
               <Indicator selected={!defaultCitySlug} />
             </button>
           </div>
-          <p className="mt-4 text-sm text-stone-gray">
-            ✓{' '}
-            {language === 'es'
-              ? 'Preferencias guardadas automáticamente'
-              : 'Preferences saved automatically'}
-          </p>
+          {saveError ? (
+            <p className="mt-4 text-sm text-muted-red">{saveError}</p>
+          ) : null}
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => {
+              void saveAndClose();
+            }}
+            className="mt-6 w-full rounded-2xl bg-beaming-orange px-4 py-3 text-base font-semibold text-midnight"
+          >
+            {language === 'es' ? 'Guardar' : 'Save'}
+          </button>
         </section>
       </main>
     </div>
