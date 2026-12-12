@@ -9,4 +9,6 @@ urlpatterns = [
     path('auth/refreshToken/', refresh_token),
     path('auth/getAllUsers/', get_all_users),
     path('auth/editUser/', edit_user),
+    path('auth/me/', me),
+    path('auth/defaultCity/', set_default_city),
 ]

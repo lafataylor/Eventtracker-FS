@@ -8,7 +8,7 @@ import uuid
 
 import jwt
 
-from .authentication import create_jwt_token
+from .authentication import create_jwt_token, get_uid_from_token
 
 from event_tracker_api.validator import Validator 
 from event_tracker_api.response import *
@@ -185,14 +185,104 @@ def user_login(request):
         "status": "success",
         "jwtToken": jwt_token,
         "refreshToken": refresh_token,
-        "user": {
-            "id": user.id,
-            "email": user.email,
-            "firstName": user.firstName,
-            "lastName": user.lastName,
-            "usertype": user.usertype,
-            "description": user.description
-        }
+        "user": _public_user(user),
+    })
+
+
+def _public_user(user):
+    return {
+        "id": user.id,
+        "email": user.email,
+        "firstName": user.firstName,
+        "lastName": user.lastName,
+        "usertype": user.usertype,
+        "description": user.description,
+        "defaultCity": user.defaultCity or None,
+    }
+
+
+def _user_from_request(request):
+    token = request.headers.get("Authorization")
+    if not token:
+        return None
+    uid = get_uid_from_token(token=token)
+    if not uid:
+        return None
+    try:
+        return User.objects.get(id=uid)
+    except (User.DoesNotExist, ValueError, TypeError):
+        return None
+
+
+def _served_city_slug(value):
+    """Canonical slug if the site already serves this city, else None."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    from c_admin.city_registry import city_slug, list_served_cities
+    wanted = city_slug(text)
+    if not wanted:
+        return None
+    for row in list_served_cities():
+        if row.get('slug') == wanted or city_slug(row.get('name')) == wanted:
+            return row.get('slug') or wanted
+    return None
+
+
+@api_view(["GET"])
+def me(request):
+    user = _user_from_request(request)
+    if not user:
+        return Response({
+            "status": "error",
+            "message": "Invalid ID Token",
+        }, status=403)
+    return Response({
+        "status": "success",
+        "user": _public_user(user),
+    })
+
+
+@api_view(["PUT"])
+def set_default_city(request):
+    """Save or clear the signed-in user's default city.
+
+    The token names the user. A user_id in the body is ignored so one
+    account cannot change another's landing city (LAF-232, 2026-12-11).
+    """
+    user = _user_from_request(request)
+    if not user:
+        return Response({
+            "status": "error",
+            "message": "Invalid ID Token",
+        }, status=403)
+
+    if "city" not in request.data:
+        return InvalidParameters()
+
+    raw = request.data.get("city")
+    if raw is None or (isinstance(raw, str) and raw.strip() == ""):
+        user.defaultCity = None
+        user.save(update_fields=["defaultCity"])
+        return Response({
+            "status": "success",
+            "user": _public_user(user),
+        })
+
+    slug = _served_city_slug(raw)
+    if not slug:
+        return Response({
+            "status": "error",
+            "message": "City is not served",
+        }, status=400)
+
+    user.defaultCity = slug
+    user.save(update_fields=["defaultCity"])
+    return Response({
+        "status": "success",
+        "user": _public_user(user),
     })
 
 

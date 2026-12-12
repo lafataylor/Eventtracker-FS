@@ -52,6 +52,20 @@ export async function refetchUserToken(dispatch: Dispatch<any>) {
 }
 
 
+export function getCurrentUser() {
+  return axiosClient.get('auth/me/', {
+    headers: getHeader(),
+  });
+}
+
+export function setUserDefaultCity(city: string | null) {
+  return axiosClient.put(
+    'auth/defaultCity/',
+    { city },
+    { headers: getHeader() }
+  );
+}
+
 export function shareFeedback(text: string, email: string, first_name: string, last_name: string){
   const data = {
     text,

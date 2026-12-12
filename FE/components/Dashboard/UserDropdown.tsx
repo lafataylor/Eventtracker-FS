@@ -7,6 +7,14 @@ import { useStore } from '../../store/store';
 import GeneralFeedbackDialog from './GeneralFeedbackDialog';
 import { FaBars } from 'react-icons/fa';
 import { cityPath, citySlugFromPath, DEFAULT_CITY_NAME } from '../../utils/utils';
+import {
+  canonicalDefaultCitySlug,
+  readUserDefaultCity,
+  rememberUserDefaultCity,
+  signedInLandingPath,
+} from '../../utils/defaultCity';
+import { fetchServedCities } from '../../utils/servedCities';
+import { getCurrentUser, setUserDefaultCity } from '../../services/lib/user';
 
 interface UserDropdownProps {
   isHomeSelected?: boolean; // Made optional
@@ -27,6 +35,9 @@ const UserDropdown: React.FC<UserDropdownProps> = ({ isHomeSelected = false, isF
   const [userFirstName, setUserFirstName] = useState('');
   const [userLastName, setUserLastName] = useState('');
   const [isFeedbackDialogOpen, setIsFeedbackDialogOpen] = useState(false);
+  const [servedCities, setServedCities] = useState<{ name: string; slug: string }[]>([]);
+  const [defaultCitySlug, setDefaultCitySlug] = useState<string | null>(null);
+  const [savingDefaultCity, setSavingDefaultCity] = useState(false);
 
   useEffect(() => {
     const userFirstName = localStorage.getItem('userFirstName') || '';
@@ -46,6 +57,35 @@ const UserDropdown: React.FC<UserDropdownProps> = ({ isHomeSelected = false, isF
       setIsOpen(false);
     }
   }, [resetDropdowns]);
+
+  useEffect(() => {
+    if (!isOpen || isLoggedOut) return;
+    setDefaultCitySlug(readUserDefaultCity());
+    fetchServedCities().then((rows) => {
+      const cleaned = rows
+        .filter((row) => row.slug || row.name)
+        .map((row) => ({ name: row.name, slug: row.slug || row.name }));
+      setServedCities(
+        cleaned.length
+          ? cleaned
+          : [
+              { name: 'Mexico City', slug: 'mexicocity' },
+              { name: 'Los Angeles', slug: 'losangeles' },
+              { name: 'Berlin', slug: 'berlin' },
+              { name: 'Bali', slug: 'bali' },
+            ]
+      );
+    });
+    getCurrentUser()
+      .then((res) => {
+        const slug = res.data?.user?.defaultCity || null;
+        rememberUserDefaultCity(slug);
+        setDefaultCitySlug(slug);
+      })
+      .catch(() => {
+        // Keep the last login copy if /auth/me is unreachable.
+      });
+  }, [isOpen, isLoggedOut]);
 
   const handleNavigation = (path: string) => { 
     const curPath = router.asPath.split('?')[0]; // Get the current path without query parameters
@@ -137,7 +177,12 @@ const UserDropdown: React.FC<UserDropdownProps> = ({ isHomeSelected = false, isF
             <button
               onClick={() => {
                 setIsOpen(false);
-                router.push(cityPath(DEFAULT_CITY_NAME, language === 'es' ? 'es' : 'en'));
+                router.push(
+                  signedInLandingPath(
+                    language === 'es' ? 'es' : 'en',
+                    readUserDefaultCity()
+                  )
+                );
               }}
               className={`block w-full text-left px-4 py-2 mt-2 text-[16px] md:text-[16px] md:text-md font-semibold text-beaming-orange-light mx-3 w-[90%] text-center ${isHomeSelected ? 'bg-gunmetal-gray mx-2 rounded-lg border border-2 border-midnight-transparent' : ' hover:bg-gray-100'}`}
             >
@@ -155,6 +200,70 @@ const UserDropdown: React.FC<UserDropdownProps> = ({ isHomeSelected = false, isF
             >
               {language === 'es' ? 'Acerca de' : 'About/FAQ'}
             </button>
+            <div className="px-3 pt-2 pb-1">
+              <p className="text-[12px] text-beaming-orange-light text-center mb-1">
+                {language === 'es' ? 'Ciudad predeterminada' : 'Default city'}
+              </p>
+              <div className="flex flex-col gap-1 max-h-[140px] overflow-y-auto">
+                {servedCities.map((city) => {
+                  const slug = canonicalDefaultCitySlug(city.slug || city.name, servedCities);
+                  const selected = slug && defaultCitySlug === slug;
+                  return (
+                    <button
+                      key={slug || city.name}
+                      type="button"
+                      disabled={savingDefaultCity || !slug}
+                      onClick={async () => {
+                        if (!slug) return;
+                        setSavingDefaultCity(true);
+                        try {
+                          await setUserDefaultCity(slug);
+                          rememberUserDefaultCity(slug);
+                          setDefaultCitySlug(slug);
+                        } catch {
+                          // Leave the previous choice if the save fails.
+                        } finally {
+                          setSavingDefaultCity(false);
+                        }
+                      }}
+                      className={`block w-full text-center px-2 py-1 text-[14px] font-semibold rounded-lg ${
+                        selected
+                          ? 'bg-gunmetal-gray text-beaming-orange'
+                          : 'text-beaming-orange-light hover:bg-gray-100'
+                      }`}
+                    >
+                      {city.name}
+                    </button>
+                  );
+                })}
+              </div>
+              {/* None stays outside the city scroller so clearing a default
+                  is always visible, even when extra served cities overflow
+                  (browser pass 2026-12-11). */}
+              <button
+                type="button"
+                disabled={savingDefaultCity}
+                onClick={async () => {
+                  setSavingDefaultCity(true);
+                  try {
+                    await setUserDefaultCity(null);
+                    rememberUserDefaultCity(null);
+                    setDefaultCitySlug(null);
+                  } catch {
+                    // Leave the previous choice if the save fails.
+                  } finally {
+                    setSavingDefaultCity(false);
+                  }
+                }}
+                className={`block w-full text-center px-2 py-1 mt-1 text-[13px] font-semibold rounded-lg ${
+                  !defaultCitySlug
+                    ? 'bg-gunmetal-gray text-beaming-orange'
+                    : 'text-stone-gray hover:bg-gray-100'
+                }`}
+              >
+                {language === 'es' ? 'Ninguna' : 'None'}
+              </button>
+            </div>
             <button
               onClick={() => showGeneralFeedbackDialog()}
               className={`block w-full text-left px-4 py-2 text-[16px] md:text-[16px] md:text-md font-semibold text-beaming-orange-light mx-3 w-[90%] text-center ${false ? 'bg-gunmetal-gray mx-2 rounded-lg border border-2 border-midnight-transparent' : ' hover:bg-gray-100'}`}
