@@ -91,8 +91,18 @@ class Command(BaseCommand):
         self.stdout.write("execution %s: %d accounts, pid %d" % (exec_id, len(accounts), os.getpid()))
 
         signal.signal(signal.SIGTERM, _raise_on_sigterm)
+        scrape_error = None
         try:
             clean_download_images(accounts=accounts, exec_id=exec_id, headers=get_headers())
+        except BaseException as exc:
+            scrape_error = exc
+        try:
+            # 2026-12-11: ingest hides run while a post is read, so a row
+            # saved before a rule existed stayed public (104253 / 104254).
+            # Re-apply those rules to stored rows at the end of every scrape.
+            from c_admin.scrape_end_filters import apply_stored_ingest_filters
+            hidden = apply_stored_ingest_filters()
+            self.stdout.write("end-of-scrape filters hid %s rows" % hidden)
         finally:
             # Completed runs replaced this row already; anything still open died.
             closed = Logs.objects.filter(execution_id=exec_id, status=IN_PROGRESS).update(status=FAILED)
@@ -102,3 +112,5 @@ class Command(BaseCommand):
                     os.remove(opts["accounts_file"])
                 except OSError:
                     pass
+        if scrape_error is not None:
+            raise scrape_error
