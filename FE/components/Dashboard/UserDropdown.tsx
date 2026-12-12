@@ -5,16 +5,19 @@ import { useRouter } from 'next/router';
 import { logout } from '../../store/actions/auth';
 import { useStore } from '../../store/store';
 import GeneralFeedbackDialog from './GeneralFeedbackDialog';
-import { FaBars } from 'react-icons/fa';
+import { FaBars, FaChevronRight } from 'react-icons/fa';
+import {
+  HiOutlineChatBubbleLeft,
+  HiOutlineHeart,
+  HiOutlineHome,
+  HiOutlineInformationCircle,
+} from 'react-icons/hi2';
+import { FiLogOut } from 'react-icons/fi';
 import { cityPath, citySlugFromPath, DEFAULT_CITY_NAME } from '../../utils/utils';
 import {
-  canonicalDefaultCitySlug,
   readUserDefaultCity,
-  rememberUserDefaultCity,
   signedInLandingPath,
 } from '../../utils/defaultCity';
-import { fetchServedCities } from '../../utils/servedCities';
-import { getCurrentUser, setUserDefaultCity } from '../../services/lib/user';
 
 interface UserDropdownProps {
   isHomeSelected?: boolean; // Made optional
@@ -35,9 +38,6 @@ const UserDropdown: React.FC<UserDropdownProps> = ({ isHomeSelected = false, isF
   const [userFirstName, setUserFirstName] = useState('');
   const [userLastName, setUserLastName] = useState('');
   const [isFeedbackDialogOpen, setIsFeedbackDialogOpen] = useState(false);
-  const [servedCities, setServedCities] = useState<{ name: string; slug: string }[]>([]);
-  const [defaultCitySlug, setDefaultCitySlug] = useState<string | null>(null);
-  const [savingDefaultCity, setSavingDefaultCity] = useState(false);
 
   useEffect(() => {
     const userFirstName = localStorage.getItem('userFirstName') || '';
@@ -58,41 +58,12 @@ const UserDropdown: React.FC<UserDropdownProps> = ({ isHomeSelected = false, isF
     }
   }, [resetDropdowns]);
 
-  useEffect(() => {
-    if (!isOpen || isLoggedOut) return;
-    setDefaultCitySlug(readUserDefaultCity());
-    fetchServedCities().then((rows) => {
-      const cleaned = rows
-        .filter((row) => row.slug || row.name)
-        .map((row) => ({ name: row.name, slug: row.slug || row.name }));
-      setServedCities(
-        cleaned.length
-          ? cleaned
-          : [
-              { name: 'Mexico City', slug: 'mexicocity' },
-              { name: 'Los Angeles', slug: 'losangeles' },
-              { name: 'Berlin', slug: 'berlin' },
-              { name: 'Bali', slug: 'bali' },
-            ]
-      );
-    });
-    getCurrentUser()
-      .then((res) => {
-        const slug = res.data?.user?.defaultCity || null;
-        rememberUserDefaultCity(slug);
-        setDefaultCitySlug(slug);
-      })
-      .catch(() => {
-        // Keep the last login copy if /auth/me is unreachable.
-      });
-  }, [isOpen, isLoggedOut]);
-
   const handleNavigation = (path: string) => { 
     const curPath = router.asPath.split('?')[0]; // Get the current path without query parameters
 
-    // Remember the city page we left so Favorites/About back can restore it
-    // instead of always dumping people on Mexico City (2026-12-04).
-    if (path === '/about' || path === '/favorites') {
+    // Remember the city page we left so Favorites/About/Account back can
+    // restore it instead of always dumping people on Mexico City (2026-12-04).
+    if (path === '/about' || path === '/favorites' || path === '/account') {
       try {
         const citySlug = citySlugFromPath(curPath);
         if (citySlug) {
@@ -147,6 +118,13 @@ const UserDropdown: React.FC<UserDropdownProps> = ({ isHomeSelected = false, isF
     setIsFeedbackDialogOpen(false);
   };
 
+  const menuRowClass = (selected: boolean) =>
+    `flex w-full items-center gap-3 rounded-xl px-3 py-3.5 text-left text-[17px] ${
+      selected
+        ? 'bg-gunmetal-gray font-semibold text-beaming-orange'
+        : 'font-normal text-white hover:bg-gunmetal-gray'
+    }`;
+
   if (hideDropdown) {
     return null;
   }
@@ -169,116 +147,82 @@ const UserDropdown: React.FC<UserDropdownProps> = ({ isHomeSelected = false, isF
       </div>
 
       {isOpen && !isLoggedOut && (
-        <div className="absolute right-0 z-10 mt-2 w-56 rounded-md shadow-lg bg-slate-black ring-1 ring-black ring-opacity-5 border border-2 border-midnight-transparent">
-          <div className="py-1" role="menu" aria-orientation="vertical" aria-labelledby="options-menu">
-            <div className="px-4 flex flex-col justify-between items-center pt-2 text-sm text-white">
-              <span className="block py-2 text-sm  text-white text-left"> {userFirstName} {userLastName}</span>
-            </div>
-            <button
-              onClick={() => {
-                setIsOpen(false);
-                router.push(
-                  signedInLandingPath(
-                    language === 'es' ? 'es' : 'en',
-                    readUserDefaultCity()
-                  )
-                );
-              }}
-              className={`block w-full text-left px-4 py-2 mt-2 text-[16px] md:text-[16px] md:text-md font-semibold text-beaming-orange-light mx-3 w-[90%] text-center ${isHomeSelected ? 'bg-gunmetal-gray mx-2 rounded-lg border border-2 border-midnight-transparent' : ' hover:bg-gray-100'}`}
-            >
-              {language === 'es' ? 'Inicio' : 'Home'}
-            </button>
-            <button
-              onClick={() => handleNavigation('/favorites')}
-              className={`block w-full text-left px-4 py-2 text-[16px] md:text-[16px] md:text-md font-semibold text-beaming-orange-light mx-3 w-[90%] text-center ${isFavoritesSelected ? 'bg-gunmetal-gray mx-2 rounded-lg border border-2 border-midnight-transparent' : ' hover:bg-gray-100'}`}
-            >
-              {language === 'es' ? 'Favoritos' : 'Favorites'}
-            </button>
-            <button
-              onClick={() => handleNavigation('/about')}
-              className={`block w-full text-left px-4 py-2 text-[16px] md:text-[16px] md:text-md font-semibold text-beaming-orange-light mx-3 w-[90%] text-center hover:bg-gray-100 ${isAboutSelected ? 'bg-gunmetal-gray mx-2 rounded-lg border border-2 border-midnight-transparent' : ''}`}
-            >
-              {language === 'es' ? 'Acerca de' : 'About/FAQ'}
-            </button>
-            <div className="px-3 pt-2 pb-1">
-              <p className="text-[12px] text-beaming-orange-light text-center mb-1">
-                {language === 'es' ? 'Ciudad predeterminada' : 'Default city'}
-              </p>
-              <div className="flex flex-col gap-1 max-h-[140px] overflow-y-auto">
-                {servedCities.map((city) => {
-                  const slug = canonicalDefaultCitySlug(city.slug || city.name, servedCities);
-                  const selected = slug && defaultCitySlug === slug;
-                  return (
-                    <button
-                      key={slug || city.name}
-                      type="button"
-                      disabled={savingDefaultCity || !slug}
-                      onClick={async () => {
-                        if (!slug) return;
-                        setSavingDefaultCity(true);
-                        try {
-                          await setUserDefaultCity(slug);
-                          rememberUserDefaultCity(slug);
-                          setDefaultCitySlug(slug);
-                        } catch {
-                          // Leave the previous choice if the save fails.
-                        } finally {
-                          setSavingDefaultCity(false);
-                        }
-                      }}
-                      className={`block w-full text-center px-2 py-1 text-[14px] font-semibold rounded-lg ${
-                        selected
-                          ? 'bg-gunmetal-gray text-beaming-orange'
-                          : 'text-beaming-orange-light hover:bg-gray-100'
-                      }`}
-                    >
-                      {city.name}
-                    </button>
-                  );
-                })}
+        <div className="absolute right-0 z-10 mt-3 w-[min(335px,calc(100vw-28px))] rounded-[20px] border border-[#3a3936] bg-slate-black shadow-lg">
+          <div className="px-2 pb-2 pt-1" role="menu" aria-orientation="vertical" aria-labelledby="options-menu">
+            <div className="flex items-center gap-4 px-3 pb-3 pt-4">
+              <div className="flex h-[62px] w-[62px] shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-beaming-orange-light to-beaming-orange text-xl font-bold uppercase text-white">
+                {initials}
               </div>
-              {/* None stays outside the city scroller so clearing a default
-                  is always visible, even when extra served cities overflow
-                  (browser pass 2026-12-11). */}
+              <div className="min-w-0">
+                <div className="truncate text-[19px] font-bold text-white">
+                  {userFirstName} {userLastName}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleNavigation('/account')}
+                  className="mt-1 flex items-center gap-1 text-[14px] text-stone-gray hover:text-white"
+                >
+                  {language === 'es' ? 'Cuenta y ajustes' : 'Account & Settings'}
+                  <FaChevronRight className="h-3 w-3 text-white" />
+                </button>
+              </div>
+            </div>
+            <div className="mx-3 border-t border-[#3a3936]" />
+            <div className="px-1 pt-2">
               <button
-                type="button"
-                disabled={savingDefaultCity}
-                onClick={async () => {
-                  setSavingDefaultCity(true);
-                  try {
-                    await setUserDefaultCity(null);
-                    rememberUserDefaultCity(null);
-                    setDefaultCitySlug(null);
-                  } catch {
-                    // Leave the previous choice if the save fails.
-                  } finally {
-                    setSavingDefaultCity(false);
-                  }
+                onClick={() => {
+                  setIsOpen(false);
+                  router.push(
+                    signedInLandingPath(
+                      language === 'es' ? 'es' : 'en',
+                      readUserDefaultCity()
+                    )
+                  );
                 }}
-                className={`block w-full text-center px-2 py-1 mt-1 text-[13px] font-semibold rounded-lg ${
-                  !defaultCitySlug
-                    ? 'bg-gunmetal-gray text-beaming-orange'
-                    : 'text-stone-gray hover:bg-gray-100'
-                }`}
+                className={menuRowClass(isHomeSelected)}
               >
-                {language === 'es' ? 'Ninguna' : 'None'}
+                <HiOutlineHome className={`h-6 w-6 ${isHomeSelected ? 'text-beaming-orange' : 'text-white'}`} />
+                {language === 'es' ? 'Inicio' : 'Home'}
+              </button>
+              <button
+                onClick={() => handleNavigation('/favorites')}
+                className={menuRowClass(isFavoritesSelected)}
+              >
+                <HiOutlineHeart className={`h-6 w-6 ${isFavoritesSelected ? 'text-beaming-orange' : 'text-white'}`} />
+                {language === 'es' ? 'Favoritos' : 'Favorites'}
+              </button>
+              <button
+                onClick={() => handleNavigation('/about')}
+                className={menuRowClass(isAboutSelected)}
+              >
+                <HiOutlineInformationCircle className={`h-6 w-6 ${isAboutSelected ? 'text-beaming-orange' : 'text-white'}`} />
+                {language === 'es' ? 'Acerca de' : 'About / FAQ'}
               </button>
             </div>
-            <button
-              onClick={() => showGeneralFeedbackDialog()}
-              className={`block w-full text-left px-4 py-2 text-[16px] md:text-[16px] md:text-md font-semibold text-beaming-orange-light mx-3 w-[90%] text-center ${false ? 'bg-gunmetal-gray mx-2 rounded-lg border border-2 border-midnight-transparent' : ' hover:bg-gray-100'}`}
-            >
-              {language === 'es' ? 'Enviar comentarios' : 'Submit Feedback'}
-            </button>
-            <button
-              onClick={handleLogout}
-              className="block w-full text-left px-4 py-2 mb-2 text-[16px] md:text-[16px] md:text-md text-muted-red hover:bg-gray-100 font-semibold text-center"
-            >
-              {language === 'es' ? 'Cerrar sesión' : 'Logout'}
-            </button>
-            <div className="px-4 flex flex-col justify-between items-center py-2 pb-4 text-sm text-white">
-              {language != 'es' && <span className="text-xs text-white text-beaming-orange-light hover:cursor-pointer" onClick={() => handleLanguageChange('es')}>Switch to 🇲🇽 Español</span>}
-              {language == 'es' && <span className="text-xs text-white text-beaming-orange-light hover:cursor-pointer" onClick={() => handleLanguageChange('en')}>Switch to 🇺🇸 English</span>}
+            <div className="mx-3 my-1 border-t border-[#3a3936]" />
+            <div className="px-1">
+              <button
+                onClick={() => showGeneralFeedbackDialog()}
+                className={menuRowClass(false)}
+              >
+                <HiOutlineChatBubbleLeft className="h-6 w-6 text-white" />
+                {language === 'es' ? 'Enviar comentarios' : 'Submit Feedback'}
+              </button>
+            </div>
+            <div className="mx-3 my-1 border-t border-[#3a3936]" />
+            <div className="px-1">
+              <button
+                onClick={handleLogout}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-[16px] font-semibold text-muted-red hover:bg-gunmetal-gray"
+              >
+                <FiLogOut className="h-6 w-6" />
+                {language === 'es' ? 'Cerrar sesión' : 'Logout'}
+              </button>
+            </div>
+            <div className="mx-3 my-1 border-t border-[#3a3936]" />
+            <div className="flex flex-col items-center px-4 py-3 text-sm text-white">
+              {language != 'es' && <span className="text-xs text-white hover:cursor-pointer" onClick={() => handleLanguageChange('es')}>Switch to 🇲🇽 Español</span>}
+              {language == 'es' && <span className="text-xs text-white hover:cursor-pointer" onClick={() => handleLanguageChange('en')}>Switch to 🇺🇸 English</span>}
             </div>
           </div>
         </div>

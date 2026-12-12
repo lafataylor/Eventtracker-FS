@@ -129,6 +129,10 @@ test('citySlugFromPath reads EN and ES city pages only', () => {
   assert.equal(citySlugFromPath('/favorites/'), null);
   assert.equal(citySlugFromPath('/es/favorites/'), null);
   assert.equal(citySlugFromPath('/about'), null);
+  // /account is Account and Settings, not a city named Account.
+  assert.equal(citySlugFromPath('/account'), null);
+  assert.equal(citySlugFromPath('/account/'), null);
+  assert.equal(citySlugFromPath('/account/es/'), null);
   assert.equal(citySlugFromPath('/login'), null);
   assert.equal(citySlugFromPath('/admin/events'), null);
   assert.equal(citySlugFromPath('/'), null);
