@@ -17,9 +17,14 @@ parse -> map -> payload flow can be tested offline with a mock, spending
 nothing. Real API calls happen only when a caller passes a live client.
 """
 
+import logging
+import os
 import re
 import time
+import unicodedata
 from typing import List, Literal, Optional, Tuple
+
+logger = logging.getLogger("django")
 
 from pydantic import BaseModel, Field, create_model
 from pydantic.fields import PydanticUndefined
@@ -133,11 +138,13 @@ class ExtractedEvent(BaseModel):
     link_in_bio: bool
     rsvp_required: bool
     source_slide_index: Optional[int] = Field(
-        description="0-based index from the explicit 'Slide k of N "
-                    "(source_slide_index=k)' label preceding the carousel "
-                    "image whose flyer matches this event. Null only for a "
-                    "true single-image post. Never renumber after skipping "
-                    "a slide.")
+        description="The integer k from the IMAGE_k label (also written "
+                    "'Slide k of N (source_slide_index=k)') on the carousel "
+                    "image whose flyer matches this event. Echo that k. "
+                    "Never renumber after skipping a slide, never use 0 for "
+                    "a roundup cover, and never use the final slide when it "
+                    "is a promo or outro with no event info. Null only for a "
+                    "true single-image post or when no flyer matches.")
     recurrence: Optional[str] = Field(
         description="For a repeating series, how often it repeats: 'weekly', "
                     "'biweekly', or 'monthly' (cadence mark only — the server "
@@ -502,6 +509,22 @@ image; the source_slide_index is that label's number, not "the next \
 extracted event's place in order".
    If a roundup lists events in the caption with no matching flyer slide, \
 pick the slide that best depicts each, else null.
+   Roundup cover and outro (2026-12-12, likeafriendsaid DgycaOejo0N: 20 \
+slides, the model drifted 1 to 3 slides from about slide 7; Txoko Brekky \
+was saved as 19 while its flyer was 16, and slide 19 was a Substack \
+outro): IMAGE_0 / Slide 0 of a multi-event roundup is the cover collage, \
+not a flyer. Never set source_slide_index to 0 for a roundup event. The \
+last slide is often a promo, outro, Substack, or link card with no event \
+info. Never assign that last IMAGE_k unless the image itself prints this \
+event's title and date.
+   Echo the IMAGE_k label: source_slide_index is the number k in IMAGE_k \
+on the flyer whose printed text matches the event. Do not count images \
+yourself and do not renumber inside a chunk.
+   When the message includes a CAROUSEL_CHUNK line, you are seeing only \
+some slides of a longer post. Those IMAGE_k numbers are global (IMAGE_16 \
+stays 16; it is not slide 1 of this chunk). Return only events depicted \
+on the images in this message. Events that appear only in the caption and \
+whose flyer is not in this chunk belong to another chunk — do not emit them.
 
 Date rules (apply strictly):
 - {date_context}
@@ -742,20 +765,36 @@ def apply_relative_date_anchor(extraction, post_date=None, caption=""):
 
 
 def slide_index_marker(index, total):
-    """Explicit 0-based label placed immediately before each carousel image.
+    """Explicit global label placed immediately before each carousel image.
 
     2026-12-05 LAF-187: unlabeled image blobs let the model lose count on dense
     roundups (Santa Cruise claimed slide 13 while its flyer was 14; adjacent
     Holiday Nights / Concert for U swapped 8↔9). The marker text is what the
     model must copy into source_slide_index — same index build_payloads uses
     into slide_urls before real_slide_indexes remap.
+
+    2026-12-12: IMAGE_k is the token the model echoes. "Slide k of N" alone
+    still drifted by 1–3 once a roundup passed about seven slides
+    (likeafriendsaid DgycaOejo0N, Txoko Brekky 19 vs flyer 16).
     """
-    return f"Slide {index} of {total} (source_slide_index={index}):"
+    return (
+        f"IMAGE_{index}: Slide {index} of {total} "
+        f"(source_slide_index={index}). "
+        f"Echo this label as source_slide_index={index}."
+    )
 
 
-def build_messages(image_urls, caption, biography, external_url, post_date=None):
-    """One vision message containing the prompt and every labeled slide image."""
+def build_messages(image_urls, caption, biography, external_url, post_date=None,
+                   index_offset=0, total=None):
+    """One vision message: the prompt, then each slide's global label and image.
+
+    index_offset / total label a chunk of a longer carousel with the same
+    indexes the full post uses (IMAGE_16 stays 16). A partial chunk also gets
+    a CAROUSEL_CHUNK line so the model does not renumber from 0.
+    """
     schema = get_live_extraction_schema()
+    urls = list(image_urls or [])
+    n_total = total if total is not None else index_offset + len(urls)
     content = [{
         "type": "text",
         # The date is interpolated at call time. A hardcoded "current year is
@@ -771,13 +810,76 @@ def build_messages(image_urls, caption, biography, external_url, post_date=None)
             biography=biography or "",
             external_url=external_url or ""),
     }]
+    # Only a real subset is a chunk. A one-call post must stay
+    # [prompt, (label, image)...] — tests and the model both rely on that.
+    is_chunk = index_offset > 0 or (total is not None and len(urls) != total)
+    if is_chunk and urls:
+        end = index_offset + len(urls) - 1
+        content.append({
+            "type": "text",
+            "text": (
+                f"CAROUSEL_CHUNK: showing IMAGE_{index_offset} through "
+                f"IMAGE_{end} of {n_total} slides. Indexes are global. "
+                f"Extract only events whose flyer is in this chunk."
+            ),
+        })
     # Label every slide before its image so caption↔flyer mapping uses a
     # stable index instead of silently counting blobs (LAF-187).
-    n = len(image_urls or [])
-    for i, url in enumerate(image_urls or []):
-        content.append({"type": "text", "text": slide_index_marker(i, n)})
+    for i, url in enumerate(urls):
+        content.append({
+            "type": "text",
+            "text": slide_index_marker(index_offset + i, n_total),
+        })
         content.append({"type": "image_url", "image_url": {"url": url}})
     return [{"role": "user", "content": content}]
+
+
+# 2026-12-12 DgycaOejo0N: one 20-image call drifted 1–3 slides from about
+# slide 7. Chunks of 5 keep the global IMAGE_k labels and stay under that.
+SLIDE_BATCH_SIZE = 5
+
+# Extra vision pass for long roundups. On by default; set SLIDE_VERIFICATION
+# to false/0/no to skip it. Below this many slides the pass does not run —
+# short carousels were not where the index drift showed up, and the extra
+# calls would land on every weekend roundup.
+SLIDE_VERIFICATION_MIN_SLIDES = 8
+SLIDE_VERIFY_WINDOW = 3
+SLIDE_MATCH_THRESHOLD = 0.5
+SLIDE_VERIFY_MAX_TOKENS = 2000
+
+# Low detail is ~85 tokens per image (OpenAI vision). A 20-slide roundup
+# verify pass is then about 4 short calls instead of another full-detail
+# read of every flyer. gpt-4.1-mini input is $0.40 / 1M tokens, so this
+# pass is well under a cent; the extraction chunks repeat the long prompt
+# but each image is sent only once.
+SLIDE_VERIFY_PROMPT = """\
+SLIDE_VERIFY
+Read each Instagram carousel image below. Every image is labeled IMAGE_k \
+with its global 0-based index. Return one slide object per image, in the \
+same order:
+- source_slide_index = k from that image's IMAGE_k label. Echo it exactly. \
+Do not renumber from 0 inside this message.
+- printed_title = the event title or titles printed on THAT image only. \
+If the slide lists several distinct events, join the titles with ' | '. \
+Null when no event title is printed.
+- printed_date = a date printed on THAT image, as MM-DD-YYYY, or null.
+- is_event_flyer = false for a cover collage, a promo, an outro, a \
+Substack or link-in-bio card, or any slide with no attendable event. \
+True only when the image is a flyer for one or more events.
+
+This message may be a subset of a longer carousel. Describe only the \
+images you were shown. There are {total} slides in the full post.
+"""
+
+
+def slide_verification_enabled():
+    """True unless SLIDE_VERIFICATION is explicitly turned off.
+
+    Read at call time so a nightly env change applies without a code edit
+    and tests can flip it without reimporting.
+    """
+    raw = os.getenv("SLIDE_VERIFICATION", "true")
+    return str(raw).strip().lower() in ("1", "true", "yes")
 
 
 def extract_events(client, image_urls, caption="", biography="", external_url="",
@@ -793,12 +895,40 @@ def extract_events(client, image_urls, caption="", biography="", external_url=""
 
     response_format uses the live ServedCity metro enum (cached briefly) so
     admin-added cities are first-class Literal values, not forced OTHER.
+
+    Carousels longer than SLIDE_BATCH_SIZE go out in chunks of that many
+    images. Labels stay global (IMAGE_16 in the fourth chunk is still 16).
+    Events are merged and deduped across chunks. Short posts stay one call.
     """
+    urls = list(image_urls or [])
+    if len(urls) <= SLIDE_BATCH_SIZE:
+        return _extract_events_once(
+            client, urls, caption=caption, biography=biography,
+            external_url=external_url, model=model, post_date=post_date,
+            index_offset=0, total=len(urls))
+    parts = []
+    ranges = []
+    for start in range(0, len(urls), SLIDE_BATCH_SIZE):
+        chunk = urls[start:start + SLIDE_BATCH_SIZE]
+        part = _extract_events_once(
+            client, chunk, caption=caption, biography=biography,
+            external_url=external_url, model=model, post_date=post_date,
+            index_offset=start, total=len(urls))
+        part = _rebase_chunk_local_indexes(part, start, start + len(chunk))
+        parts.append(part)
+        ranges.append((start, start + len(chunk)))
+    return merge_chunk_extractions(parts, ranges)
+
+
+def _extract_events_once(client, image_urls, caption="", biography="",
+                         external_url="", model=DEFAULT_MODEL, post_date=None,
+                         index_offset=0, total=None):
     schema = get_live_extraction_schema()
     completion = client.beta.chat.completions.parse(
         model=model,
-        messages=build_messages(image_urls, caption, biography, external_url,
-                                post_date=post_date),
+        messages=build_messages(
+            image_urls, caption, biography, external_url,
+            post_date=post_date, index_offset=index_offset, total=total),
         response_format=schema["PostExtraction"],
         max_tokens=MAX_OUTPUT_TOKENS,
     )
@@ -820,6 +950,622 @@ def extract_events(client, image_urls, caption="", biography="", external_url=""
         parsed = PostExtraction.model_validate(parsed.model_dump())
     anchored = apply_relative_date_anchor(parsed, post_date=post_date, caption=caption)
     return apply_dual_start_time_guard(anchored, caption=caption)
+
+
+def _rebase_chunk_local_indexes(extraction, start, end):
+    """Shift 0-based-inside-the-chunk indexes onto the global IMAGE_k scale.
+
+    A correct global index for a chunk that starts at 5 lives in 5..9, so it
+    is never < the chunk width. If every returned index is still inside
+    0..width-1, the model renumbered the chunk. Adding `start` restores the
+    label it was shown. The first chunk is already global.
+    """
+    if start == 0 or extraction is None:
+        return extraction
+    width = end - start
+    if width <= 0:
+        return extraction
+    indexed = [
+        ev.source_slide_index for ev in extraction.events
+        if ev.source_slide_index is not None
+    ]
+    if not indexed:
+        return extraction
+    if not all(0 <= int(i) < width for i in indexed):
+        return extraction
+    logger.info(
+        "[SLIDE_BATCH] rebasing chunk-local indexes by +%s (chunk %s-%s)",
+        start, start, end - 1)
+    shifted = []
+    for ev in extraction.events:
+        if ev.source_slide_index is None:
+            shifted.append(ev)
+        else:
+            shifted.append(ev.model_copy(update={
+                "source_slide_index": int(ev.source_slide_index) + start,
+            }))
+    return extraction.model_copy(update={"events": shifted})
+
+
+def _norm_text(value):
+    text = unicodedata.normalize("NFKD", value or "")
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+
+
+_TITLE_STOP = frozenset({
+    "the", "a", "an", "and", "or", "at", "of", "for", "with", "in", "on",
+    "la", "los", "las", "el", "de", "del", "y",
+})
+
+
+def _title_tokens(value):
+    return [
+        tok for tok in _norm_text(value).split()
+        if tok not in _TITLE_STOP and len(tok) > 1
+    ]
+
+
+def _event_dedupe_key(ev):
+    name = _norm_text(ev.event_name or "")
+    if not name:
+        return None
+    return (name, ev.start_date or "", (ev.start_time or "").strip().lower())
+
+
+def _pick_rank(slide, start, end, total):
+    """Higher is the copy to keep when two chunks emit the same event.
+
+    A middle flyer inside its own chunk beats the cover, the outro, an
+    index that points outside the chunk, and a null index. Measured on
+    DgycaOejo0N: the same name can show up once on the cover chunk and
+    again on its real flyer.
+    """
+    if slide is None:
+        return 0
+    try:
+        slide = int(slide)
+    except (TypeError, ValueError):
+        return 0
+    if not (start <= slide < end):
+        return 1
+    if total >= 2 and slide == 0:
+        return 2
+    if total >= 2 and slide == total - 1:
+        return 3
+    return 4
+
+
+def _merged_post_type(parts, events):
+    live = [ev for ev in events if ev.is_event]
+    if len(live) > 1:
+        return "roundup"
+    types = [part.post_type for part in parts]
+    if len(live) == 1 and "recurring" in types and "roundup" not in types:
+        return "recurring"
+    return "single"
+
+
+def merge_chunk_extractions(parts, ranges):
+    """Merge per-chunk PostExtractions. Named events dedupe; the copy whose
+    slide sits on a real flyer inside its chunk wins over a cover/outro copy.
+    """
+    chosen = {}
+    order = []
+    nameless = []
+    total = ranges[-1][1] if ranges else 0
+    for extraction, (start, end) in zip(parts, ranges):
+        for ev in extraction.events:
+            key = _event_dedupe_key(ev)
+            if key is None:
+                if ev.is_event:
+                    nameless.append(ev)
+                continue
+            rank = _pick_rank(ev.source_slide_index, start, end, total)
+            prev = chosen.get(key)
+            if prev is None:
+                chosen[key] = (ev, rank)
+                order.append(key)
+            elif rank > prev[1]:
+                chosen[key] = (ev, rank)
+    events = [chosen[key][0] for key in order] + nameless
+    return PostExtraction(
+        post_type=_merged_post_type(parts, events), events=events)
+
+
+class SlideRead(BaseModel):
+    """One image, read on its own so a long roundup cannot drift the index."""
+    source_slide_index: int = Field(
+        description="The integer k echoed from this image's IMAGE_k label.")
+    printed_title: Optional[str] = Field(
+        description="Title(s) printed on this image. Several events: join "
+                    "with ' | '. Null if none.")
+    printed_date: Optional[str] = Field(
+        description="Date printed on this image, MM-DD-YYYY, or null.")
+    is_event_flyer: bool = Field(
+        description="False for a cover, promo, outro, or any slide with no "
+                    "event info. True only for an event flyer.")
+
+
+class SlideReadBatch(BaseModel):
+    slides: List[SlideRead]
+
+
+def _title_match_score(event_name, printed_title):
+    name = _norm_text(event_name)
+    title = _norm_text(printed_title)
+    if not name or not title:
+        return 0.0
+    if name in title or title in name:
+        return 1.0
+    name_tokens = set(_title_tokens(event_name))
+    title_tokens = set(_title_tokens(printed_title))
+    if not name_tokens or not title_tokens:
+        return 0.0
+    return len(name_tokens & title_tokens) / float(len(name_tokens))
+
+
+def _norm_date(value):
+    raw = (value or "").strip()
+    match = re.match(r"(\d{1,2})[-/](\d{1,2})[-/](\d{4})", raw)
+    if not match:
+        return raw
+    return f"{int(match.group(1)):02d}-{int(match.group(2)):02d}-{match.group(3)}"
+
+
+def _dates_agree(event_date, printed_date):
+    """True / False when both sides have a date, else None (unknown)."""
+    if not event_date or not printed_date:
+        return None
+    return _norm_date(event_date) == _norm_date(printed_date)
+
+
+def _match_score(event, read):
+    if read is None or not getattr(read, "is_event_flyer", False):
+        return 0.0
+    score = _title_match_score(
+        getattr(event, "event_name", None),
+        getattr(read, "printed_title", None))
+    dates = _dates_agree(
+        getattr(event, "start_date", None),
+        getattr(read, "printed_date", None))
+    if dates is True:
+        score += 0.25
+    elif dates is False and score:
+        score -= 0.35
+    return score
+
+
+def _slide_forbidden(index, n_slides, reads):
+    """Cover is never a flyer. The last slide is forbidden unless the read
+    says it actually prints an event."""
+    if index is None or n_slides < 2:
+        return False
+    index = int(index)
+    if index < 0 or index >= n_slides:
+        return True
+    if index == 0:
+        return True
+    if index != n_slides - 1:
+        return False
+    read = reads.get(index) if reads else None
+    if read is None:
+        return True
+    if not getattr(read, "is_event_flyer", False):
+        return True
+    if not (getattr(read, "printed_title", None) or getattr(read, "printed_date", None)):
+        return True
+    return False
+
+
+def _best_slide(event, claimed, n_slides, reads, exclude, window=SLIDE_VERIFY_WINDOW):
+    if claimed is None:
+        return None, 0.0
+    lo = max(0, int(claimed) - window)
+    hi = min(n_slides - 1, int(claimed) + window)
+    best_i, best_s = None, 0.0
+    for index in range(lo, hi + 1):
+        if index in exclude or _slide_forbidden(index, n_slides, reads):
+            continue
+        score = _match_score(event, (reads or {}).get(index))
+        if score > best_s:
+            best_i, best_s = index, score
+    if best_s >= SLIDE_MATCH_THRESHOLD:
+        return best_i, best_s
+    return None, 0.0
+
+
+def _distinct_names(names):
+    kept = []
+    for name in names:
+        norm = _norm_text(name)
+        if not norm:
+            continue
+        if any(
+            norm == _norm_text(other) or norm in _norm_text(other)
+            or _norm_text(other) in norm
+            for other in kept
+        ):
+            continue
+        kept.append(name)
+    return kept
+
+
+def _slide_lists_events(printed_title, names):
+    """True when the printed text clearly names every event, not a loose
+    one-token overlap. A ' | ' (or slash) join is how the verify prompt
+    reports several events on one slide.
+    """
+    raw = printed_title or ""
+    parts = [part.strip() for part in re.split(r"[|/]", raw) if part.strip()]
+    if len(names) >= 2 and len(parts) < 2:
+        text = _norm_text(raw)
+        return all(_norm_text(name) and _norm_text(name) in text for name in names)
+    for name in names:
+        norm = _norm_text(name)
+        if not norm:
+            return False
+        if not any(
+            norm in _norm_text(part) or _norm_text(part) in norm
+            for part in parts
+        ):
+            return False
+    return True
+
+
+def correct_slide_assignments(extraction, reads, n_slides):
+    """Move each roundup event onto a slide whose printed title matches it.
+
+    The claimed index is kept when it already matches. Otherwise the best
+    slide within ±SLIDE_VERIFY_WINDOW wins. Two distinct events keep one
+    slide only when that slide's printed text lists both; the loser is
+    tried on a neighbor or cleared.
+    """
+    if (extraction is None or extraction.post_type != "roundup"
+            or len(extraction.events) < 2 or n_slides < 2):
+        return extraction, []
+    reads = reads or {}
+    rows = []
+    corrections = []
+    for ev in extraction.events:
+        claimed = ev.source_slide_index
+        claimed_i = int(claimed) if claimed is not None else None
+        # A chunk that failed to come back has no read. Don't blank a middle
+        # flyer we never looked at; cover and outro still go through the
+        # guard below.
+        unread_middle = (
+            claimed_i is not None
+            and claimed_i not in (0, n_slides - 1)
+            and reads.get(claimed_i) is None
+        )
+        if unread_middle:
+            chosen, score = claimed_i, 0.0
+        elif (claimed_i is not None
+                and not _slide_forbidden(claimed_i, n_slides, reads)):
+            claimed_score = _match_score(ev, reads.get(claimed_i))
+            if claimed_score >= SLIDE_MATCH_THRESHOLD:
+                chosen, score = claimed_i, claimed_score
+            else:
+                chosen, score = _best_slide(
+                    ev, claimed_i, n_slides, reads, exclude={claimed_i})
+        else:
+            chosen, score = _best_slide(
+                ev, claimed_i, n_slides, reads,
+                exclude={claimed_i} if claimed_i is not None else set())
+        rows.append({
+            "event": ev,
+            "claimed": claimed_i,
+            "chosen": chosen,
+            "score": score,
+        })
+
+    for _pass in range(2):
+        if not _resolve_shared_slides(rows, reads, n_slides):
+            break
+
+    new_events = []
+    for row in rows:
+        chosen = row["chosen"]
+        if chosen != row["claimed"]:
+            corrections.append((
+                row["event"].event_name, row["claimed"], chosen))
+            new_events.append(row["event"].model_copy(update={
+                "source_slide_index": chosen,
+            }))
+        else:
+            new_events.append(row["event"])
+    if not corrections:
+        return extraction, []
+    return extraction.model_copy(update={"events": new_events}), corrections
+
+
+def _resolve_shared_slides(rows, reads, n_slides):
+    """False-share backstop. Returns True if any assignment changed."""
+    groups = {}
+    for row in rows:
+        if row["chosen"] is None:
+            continue
+        groups.setdefault(row["chosen"], []).append(row)
+    changed = False
+    for slide, group in groups.items():
+        if len(group) < 2:
+            continue
+        names = _distinct_names([row["event"].event_name for row in group])
+        if len(names) < 2:
+            continue
+        read = reads.get(slide)
+        printed = getattr(read, "printed_title", None) if read else None
+        if _slide_lists_events(printed, names):
+            continue
+        group.sort(key=lambda row: row["score"], reverse=True)
+        for loser in group[1:]:
+            alt, alt_score = _best_slide(
+                loser["event"], loser["claimed"], n_slides, reads,
+                exclude={slide}, window=SLIDE_VERIFY_WINDOW)
+            if alt is not None:
+                occupants = [
+                    row for row in rows
+                    if row is not loser and row["chosen"] == alt
+                ]
+                if occupants:
+                    occ_names = _distinct_names(
+                        [row["event"].event_name for row in occupants]
+                        + [loser["event"].event_name])
+                    occ_read = reads.get(alt)
+                    printed_alt = (
+                        getattr(occ_read, "printed_title", None)
+                        if occ_read else None)
+                    # A neighbor already claimed by a different event is
+                    # only shared when that slide's text names both.
+                    if not _slide_lists_events(printed_alt, occ_names):
+                        alt, alt_score = None, 0.0
+            else:
+                alt_score = 0.0
+            if alt == loser["chosen"]:
+                continue
+            loser["chosen"] = alt
+            loser["score"] = alt_score
+            changed = True
+    return changed
+
+
+def apply_cover_outro_guard(extraction, n_slides, confirmed_flyer_indexes=None):
+    """Drop roundup indexes that are still the cover, or a last slide we
+    could not confirm prints an event.
+
+    confirmed_flyer_indexes is None when verification did not run: the last
+    slide stays (we cannot tell a promo from a flyer) and only the cover is
+    cleared. When verification ran, the set is the slides whose read was an
+    event flyer, and a last slide outside that set is cleared.
+
+    Clearing sets source_slide_index to None. build_payloads then stores no
+    image instead of the cover.
+    """
+    if (extraction is None or getattr(extraction, "post_type", None) != "roundup"
+            or len(extraction.events) < 2 or n_slides < 2):
+        return extraction, []
+    last = n_slides - 1
+    corrections = []
+    new_events = []
+    changed = False
+    for ev in extraction.events:
+        slide = ev.source_slide_index
+        if slide is None:
+            new_events.append(ev)
+            continue
+        slide_i = int(slide)
+        clear = False
+        if slide_i == 0:
+            clear = True
+        elif (slide_i == last and confirmed_flyer_indexes is not None
+              and last not in confirmed_flyer_indexes):
+            clear = True
+        if clear:
+            corrections.append((ev.event_name, slide_i, None))
+            new_events.append(ev.model_copy(update={"source_slide_index": None}))
+            changed = True
+        else:
+            new_events.append(ev)
+    if not changed:
+        return extraction, []
+    return extraction.model_copy(update={"events": new_events}), corrections
+
+
+def build_verify_messages(image_urls, index_offset, total):
+    """Short prompt plus low-detail images. Labels match extraction."""
+    urls = list(image_urls or [])
+    content = [{
+        "type": "text",
+        "text": SLIDE_VERIFY_PROMPT.format(total=total),
+    }]
+    for i, url in enumerate(urls):
+        content.append({
+            "type": "text",
+            "text": slide_index_marker(index_offset + i, total),
+        })
+        # detail=low keeps the confirm pass small: the title and date are
+        # large type on a flyer, and we are not extracting the full event.
+        content.append({
+            "type": "image_url",
+            "image_url": {"url": url, "detail": "low"},
+        })
+    return [{"role": "user", "content": content}]
+
+
+def _reads_from_batch(batch, start, count):
+    """Bind a verify reply to global indexes.
+
+    Trust echoed IMAGE_k values when they all land inside this chunk.
+    Otherwise the model renumbered from 0 and position in the reply is the
+    global index (images were sent in order).
+    """
+    slides = list(getattr(batch, "slides", None) or [])
+    in_range = [
+        slide for slide in slides
+        if start <= int(slide.source_slide_index) < start + count
+    ]
+    reads = {}
+    if len(slides) == count and len(in_range) == count:
+        for slide in slides:
+            reads[int(slide.source_slide_index)] = slide
+        return reads
+    for offset, slide in enumerate(slides[:count]):
+        global_i = start + offset
+        if int(slide.source_slide_index) != global_i:
+            logger.warning(
+                "[SLIDE_VERIFY] echoed source_slide_index=%s for IMAGE_%s; "
+                "using the label",
+                slide.source_slide_index, global_i)
+            slide = slide.model_copy(update={"source_slide_index": global_i})
+        reads[global_i] = slide
+    return reads
+
+
+def read_slide_flyers(client, image_urls, model=DEFAULT_MODEL):
+    """Return {global_index: SlideRead} for every slide, in chunks of 5.
+
+    Raises if every chunk fails. A single bad chunk is logged and skipped
+    so the slides we did read can still correct the events on them.
+    """
+    urls = list(image_urls or [])
+    reads = {}
+    failures = 0
+    chunks = 0
+    for start in range(0, len(urls), SLIDE_BATCH_SIZE):
+        chunk = urls[start:start + SLIDE_BATCH_SIZE]
+        chunks += 1
+        try:
+            completion = client.beta.chat.completions.parse(
+                model=model,
+                messages=build_verify_messages(chunk, start, len(urls)),
+                response_format=SlideReadBatch,
+                max_tokens=SLIDE_VERIFY_MAX_TOKENS,
+            )
+            parsed = completion.choices[0].message.parsed
+            if parsed is None:
+                raise ValueError("slide verify returned no parsed output")
+            if not isinstance(parsed, SlideReadBatch):
+                parsed = SlideReadBatch.model_validate(parsed.model_dump())
+            reads.update(_reads_from_batch(parsed, start, len(chunk)))
+        except Exception as exc:
+            failures += 1
+            logger.warning(
+                "[SLIDE_VERIFY] chunk IMAGE_%s.. failed: %s", start, exc)
+    if chunks and failures == chunks:
+        raise RuntimeError("all slide verification chunks failed")
+    return reads
+
+
+def finalize_slide_assignments(client, extraction, image_urls,
+                               model=DEFAULT_MODEL):
+    """Verify long roundups, then apply the cover/outro guard.
+
+    Returns (extraction, corrections) where each correction is
+    (event_name, from_index, to_index). to_index None means the slide was
+    cleared rather than replaced.
+    """
+    urls = list(image_urls or [])
+    n = len(urls)
+    corrections = []
+    reads = {}
+    multi = (
+        extraction is not None
+        and extraction.post_type == "roundup"
+        and len(extraction.events) > 1
+        and n >= 2
+    )
+    if (multi and n >= SLIDE_VERIFICATION_MIN_SLIDES
+            and slide_verification_enabled() and client is not None):
+        try:
+            reads = read_slide_flyers(client, urls, model=model)
+        except Exception as exc:
+            logger.warning(
+                "[SLIDE_VERIFY] flyer read failed (%s); cover guard still applies",
+                exc)
+            reads = {}
+        else:
+            extraction, verify_corrections = correct_slide_assignments(
+                extraction, reads, n)
+            corrections.extend(verify_corrections)
+    confirmed = None
+    if reads:
+        confirmed = {
+            idx for idx, read in reads.items()
+            if getattr(read, "is_event_flyer", False)
+            and (getattr(read, "printed_title", None)
+                 or getattr(read, "printed_date", None))
+        }
+    extraction, guard_corrections = apply_cover_outro_guard(
+        extraction, n, confirmed_flyer_indexes=confirmed)
+    corrections.extend(guard_corrections)
+    return extraction, corrections
+
+
+def format_slide_pick_log(shortcode, n_slides, raw_events, real_slide_indexes,
+                          corrections):
+    """One line: raw model picks, the mirror map, and any corrections."""
+    picks = [
+        (getattr(ev, "event_name", None), getattr(ev, "source_slide_index", None))
+        for ev in (raw_events or [])
+    ]
+    corr = [(name, src, dst) for name, src, dst in (corrections or [])]
+    real = list(real_slide_indexes) if real_slide_indexes is not None else []
+    return (
+        f"shortcode={shortcode} n_slides={n_slides} picks={picks!r} "
+        f"real_slide_indexes={real!r} corrections={corr!r}"
+    )
+
+
+def _warn_edge_slides(shortcode, extraction, image_urls, real_slide_indexes):
+    """Warn when a roundup event is still on the cover or the last slide.
+
+    Single-image posts are supposed to be slide 0; warning on those would
+    fire for almost every post of the night. Roundups are the case that
+    was hard to diagnose (DgycaOejo0N).
+    """
+    if (extraction is None or extraction.post_type != "roundup"
+            or len(extraction.events) < 2):
+        return
+    n = len(image_urls or [])
+    if n == 0:
+        return
+    last_shown = n - 1
+    for ev in extraction.events:
+        slide = ev.source_slide_index
+        if slide is None:
+            continue
+        try:
+            shown = int(slide)
+        except (TypeError, ValueError):
+            continue
+        saved = shown
+        if (real_slide_indexes is not None
+                and 0 <= shown < len(real_slide_indexes)):
+            saved = real_slide_indexes[shown]
+        if shown == 0 or saved == 0 or shown == last_shown:
+            logger.warning(
+                "[SLIDE_PICKS] shortcode=%s event=%r landed on slide %s "
+                "(shown=%s n_slides=%s)",
+                shortcode, ev.event_name, saved, shown, n)
+
+
+def assign_roundup_slides(client, extraction, image_urls, shortcode,
+                          real_slide_indexes=None, model=DEFAULT_MODEL):
+    """Verify, guard, and log one post. Safe to call for every post type.
+
+    The info line is one per post. Warnings fire only when a multi-event
+    roundup still ends on slide 0 or the last slide after correction.
+    """
+    raw_events = list(extraction.events) if extraction is not None else []
+    extraction, corrections = finalize_slide_assignments(
+        client, extraction, image_urls, model=model)
+    logger.info(
+        "[SLIDE_PICKS] %s",
+        format_slide_pick_log(
+            shortcode, len(image_urls or []), raw_events,
+            real_slide_indexes, corrections))
+    _warn_edge_slides(shortcode, extraction, image_urls, real_slide_indexes)
+    return extraction
 
 
 # Explicit finish language. Bare "7 PM / 9:30 PM" or stacked clocks must NOT

@@ -60,16 +60,18 @@ class BatchCollapseTests(TestCase):
         extraction = PostExtraction(
             post_type="roundup",
             events=[mk_event(event_name=n, source_slide_index=i)
-                    for i, n in enumerate(["Fri Rave", "Sat Disco", "Sun Chill"])])
+                    for i, n in enumerate(
+                        ["Fri Rave", "Sat Disco", "Sun Chill"], start=1)])
         payloads = build_payloads(
             extraction, shortcode="round3", post_link="L",
-            slide_urls=["i0", "i1", "i2"])
+            slide_urls=["i0", "i1", "i2", "i3"])
         self.assertEqual(len(payloads), 3)
         self.assertEqual([p["name"] for p in payloads],
                          ["Fri Rave", "Sat Disco", "Sun Chill"])
-        # Each event keeps its own slide image and a distinct source key input.
-        self.assertEqual([p["orig_thumb"] for p in payloads], ["i0", "i1", "i2"])
-        self.assertEqual([p["sourceSlideIndex"] for p in payloads], [0, 1, 2])
+        # Each event keeps its own slide image. Slide 0 is the cover and is
+        # not used (2026-12-12).
+        self.assertEqual([p["orig_thumb"] for p in payloads], ["i1", "i2", "i3"])
+        self.assertEqual([p["sourceSlideIndex"] for p in payloads], [1, 2, 3])
 
     def test_every_payload_carries_post_identity_for_upsert(self):
         extraction = PostExtraction(
