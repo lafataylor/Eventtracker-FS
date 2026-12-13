@@ -1,5 +1,5 @@
 import { useRouter } from 'next/router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   FiClock,
   FiExternalLink,
@@ -28,7 +28,7 @@ import {
   hideActionDialog,
   showActionDialog,
 } from '../../store/actions/actionDialog';
-import { hideEvent } from '../../store/actions/eventDetailsDialog';
+import { hideEvent, showEvent } from '../../store/actions/eventDetailsDialog';
 import { hideImage, showImage } from '../../store/actions/imageDialog';
 import {
   hideLoadingDialog,
@@ -124,6 +124,12 @@ import {
   suggestEditLabel,
   viewOriginalPostLabel,
 } from '../../utils/eventDetailsLayout';
+import {
+  browseListForOpenedEvent,
+  eventDetailsSwipeDirection,
+  neighborBrowseEvent,
+  shouldHandleEventDetailsSwipe,
+} from '../../utils/eventDetailsSwipe';
 
 interface EventDetailsProps {
   isEdit: boolean;
@@ -139,7 +145,7 @@ function EventDetails({
 }: EventDetailsProps) {
   const router = useRouter();
   const [state, dispatch] = useStore();
-  const { eventDetailsDialog } = state;
+  const { eventDetailsDialog, imageDialog, feedbackDialog } = state;
 
   const getCurrencySymbol = () => {
     if (isMexicoCity(locationName)) {
@@ -165,11 +171,26 @@ function EventDetails({
 
   const [newImageUploading, setNewImageUploading] = useState(false);
   const [newImageUrl, setNewImageUrl] = useState<null | string>(null);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const swipeConsumedRef = useRef(false);
 
   useEffect(() => {
-    if (eventDetailsDialog.event && updatedEvent == null) {
-      setUpdatedEvent(eventDetailsDialog.event);
+    if (eventDetailsDialog.event == null) {
+      setUpdatedEvent(null);
+      return;
     }
+    // Keep in-progress admin edits on the same event. A swipe to another
+    // event (new id) must replace the working copy so age/price stay in sync.
+    setUpdatedEvent((prev) => {
+      if (prev && prev.id === eventDetailsDialog.event.id) {
+        return prev;
+      }
+      return eventDetailsDialog.event;
+    });
+    setFavoriteStatusJustEdited(false);
+    setHasNewFavoritedValue(false);
+    setIsFavorite(Boolean(eventDetailsDialog.event.is_favorite));
+    setNewImageUrl(null);
   }, [eventDetailsDialog.event]);
 
   const formatProperty = (propertyVal: any) => {
@@ -762,12 +783,86 @@ function EventDetails({
       >
         <div
           className={
-            'bg-slate-black z-20 max-w-6xl mx-auto w-full flex flex-col p-4 sm:p-5 pb-8 lg:rounded-2xl rounded-2xl shadow-[8px_8px_32px_rgba(0,0,0,0.25)] shadow-transparent-black overflow-auto ' +
+            'bg-slate-black z-20 max-w-6xl mx-auto w-full flex flex-col p-4 sm:p-5 pb-8 lg:rounded-2xl rounded-2xl shadow-[8px_8px_32px_rgba(0,0,0,0.25)] shadow-transparent-black overflow-auto touch-pan-y ' +
+            (isEdit ? '' : 'select-none ') +
             adminEventsDenseEditSheetClass(denseAdminChrome)
           }
           onClick={(e) => {
             e.stopPropagation();
+            if (swipeConsumedRef.current) {
+              swipeConsumedRef.current = false;
+              e.preventDefault();
+              return;
+            }
             setIsEditOfferings(false);
+          }}
+          onClickCapture={(e) => {
+            if (!swipeConsumedRef.current) return;
+            e.preventDefault();
+            e.stopPropagation();
+            swipeConsumedRef.current = false;
+          }}
+          onDragStart={(e) => {
+            // A mouse swipe that selected text used to start a native drag
+            // and cancel the following swipe (desktop, 2026-12-13).
+            if (!isEdit) e.preventDefault();
+          }}
+          onPointerDown={(e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            swipeStartRef.current = { x: e.clientX, y: e.clientY };
+            swipeConsumedRef.current = false;
+          }}
+          onPointerUp={(e) => {
+            const start = swipeStartRef.current;
+            swipeStartRef.current = null;
+            if (!start || !eventDetailsDialog.event) return;
+            if (
+              !shouldHandleEventDetailsSwipe({
+                isEdit,
+                imageDialogOpen: Boolean(imageDialog?.imgURL),
+                mapDialogOpen: isMapDialogOpen,
+                feedbackDialogOpen: Boolean(feedbackDialog?.eventId),
+              })
+            ) {
+              return;
+            }
+            const direction = eventDetailsSwipeDirection(
+              start.x,
+              start.y,
+              e.clientX,
+              e.clientY
+            );
+            if (!direction) return;
+            const list = browseListForOpenedEvent(
+              eventDetailsDialog.event.id,
+              eventDetailsDialog.event
+            ) as Event[];
+            const neighbor = neighborBrowseEvent(
+              list,
+              eventDetailsDialog.event.id,
+              direction
+            );
+            swipeConsumedRef.current = true;
+            if (!neighbor) return;
+            showEvent({
+              ...neighbor,
+              viewing_language:
+                neighbor.viewing_language ||
+                eventDetailsDialog.event.viewing_language,
+            })(dispatch);
+            if (router.query.event) {
+              router.replace(
+                {
+                  pathname: router.pathname,
+                  query: { ...router.query, event: String(neighbor.id) },
+                },
+                undefined,
+                { shallow: true }
+              );
+            }
+          }}
+          onPointerCancel={() => {
+            swipeStartRef.current = null;
           }}
         >
           {/* Title + heart + close — matches mock header */}
