@@ -6,6 +6,15 @@
 
 export const EVENT_DETAILS_SWIPE_MIN_PX = 56;
 
+/** Short slide so the sheet keeps up with a swipe without a long wait. */
+export const EVENT_DETAILS_SWIPE_SLIDE_MS = 180;
+
+/** Start following only after a small horizontal move, so taps stay taps. */
+export const EVENT_DETAILS_SWIPE_FOLLOW_PX = 8;
+
+/** First/last cards nudge, then snap back. They do not leave the screen. */
+export const EVENT_DETAILS_SWIPE_RESIST_RATIO = 0.28;
+
 export type EventDetailsSwipeDirection = 'next' | 'prev';
 
 export type BrowseEvent = {
@@ -114,4 +123,85 @@ export function shouldHandleEventDetailsSwipe(opts: {
     return false;
   }
   return true;
+}
+
+type MatchMediaFn = (query: string) => { matches: boolean };
+
+export function eventDetailsPrefersReducedMotion(
+  matchMedia?: MatchMediaFn
+): boolean {
+  const query =
+    matchMedia ||
+    (typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia.bind(window)
+      : null);
+  if (!query) return false;
+  try {
+    return Boolean(query('(prefers-reduced-motion: reduce)').matches);
+  } catch {
+    return false;
+  }
+}
+
+export function eventDetailsSwipeShouldFollowPointer(
+  startX: number,
+  startY: number,
+  currentX: number,
+  currentY: number,
+  minPx: number = EVENT_DETAILS_SWIPE_FOLLOW_PX
+): boolean {
+  const dx = currentX - startX;
+  const dy = currentY - startY;
+  if (Math.abs(dx) < minPx) return false;
+  // Vertical sheet scroll keeps the card still.
+  if (Math.abs(dx) <= Math.abs(dy)) return false;
+  return true;
+}
+
+export function eventDetailsSwipeDragX(
+  dx: number,
+  hasNeighbor: boolean
+): number {
+  if (!Number.isFinite(dx) || dx === 0) return 0;
+  if (hasNeighbor) return dx;
+  return dx * EVENT_DETAILS_SWIPE_RESIST_RATIO;
+}
+
+function swipeSlideDistance(sheetWidth: number): number {
+  const width = Number.isFinite(sheetWidth) ? sheetWidth : 0;
+  return Math.max(width, 240) + 24;
+}
+
+export function eventDetailsSwipeExitX(
+  direction: EventDetailsSwipeDirection,
+  sheetWidth: number
+): number {
+  const dist = swipeSlideDistance(sheetWidth);
+  return direction === 'next' ? -dist : dist;
+}
+
+export function eventDetailsSwipeEnterFromX(
+  direction: EventDetailsSwipeDirection,
+  sheetWidth: number
+): number {
+  const dist = swipeSlideDistance(sheetWidth);
+  return direction === 'next' ? dist : -dist;
+}
+
+export function eventDetailsSwipeSheetStyle(opts: {
+  offsetX: number;
+  animating: boolean;
+  reducedMotion: boolean;
+}): { transform?: string; transition?: string; willChange?: string } {
+  // Idle and reduced-motion sheets stay untransformed. A leftover
+  // translateX(0) keeps a compositor layer (same lesson as admin swipe).
+  if (opts.reducedMotion) return {};
+  if (!opts.animating && opts.offsetX === 0) return {};
+  return {
+    transform: `translateX(${opts.offsetX}px)`,
+    transition: opts.animating
+      ? `transform ${EVENT_DETAILS_SWIPE_SLIDE_MS}ms ease-out`
+      : 'none',
+    willChange: 'transform',
+  };
 }
