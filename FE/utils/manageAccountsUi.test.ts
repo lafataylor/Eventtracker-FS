@@ -37,7 +37,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const manageAccountsPageSrc = fs.readFileSync(
-  path.join(here, '../pages/admin/index.tsx'),
+  path.join(here, '../pages/admin/accounts/index.tsx'),
   'utf8'
 );
 const manageAccountsCitySelectSrc = fs.readFileSync(

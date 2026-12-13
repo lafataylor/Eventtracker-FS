@@ -39,7 +39,7 @@ const mapSrc = readFileSync(
   'utf8'
 );
 const adminPageSrc = readFileSync(
-  join(here, '../pages/admin/index.tsx'),
+  join(here, '../pages/admin/accounts/index.tsx'),
   'utf8'
 );
 const adminServiceSrc = readFileSync(

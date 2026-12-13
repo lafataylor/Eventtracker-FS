@@ -16,6 +16,7 @@ import { useStore } from '../../store/store';
 import { IoIosInformationCircle } from 'react-icons/io';
 import { HiOutlineMenu, HiOutlineX } from 'react-icons/hi';
 import { isSuperAdminEmail } from '../../utils/superAdmin';
+import { adminNavItemsForAccess } from '../../utils/adminMenu';
 
 interface AdminSideBarProps {
   currentPage: string;
@@ -123,70 +124,31 @@ function AdminSideBar({
     <div className="bg-slate-black flex flex-col justify-between pb-8 w-full text-lg text-mist-white h-full">
       <div></div>
       <div>
-        {isSuperAdmin && (
-          <div
-            onClick={() => onTabClickedHandler('accounts', '/admin')}
-            className={navItemClass('accounts')}
-          >
-            Accounts
-          </div>
-        )}
-        <div
-          onClick={() => onTabClickedHandler('events', '/admin/events')}
-          className={navItemClass('events')}
-        >
-          Events
-        </div>
-        {isSuperAdmin && (
-          <div
-            onClick={() => onTabClickedHandler('users', '/admin/users')}
-            className={navItemClass('users')}
-          >
-            Users
-          </div>
-        )}
-        <div
-          onClick={() => onTabClickedHandler('errors', '/admin/errors')}
-          className={
-            'flex items-center flex-row gap-4 ' + navItemClass('errors')
-          }
-        >
-          Errors{' '}
-          {haveUnseenErrors ? (
-            <IoIosInformationCircle className="text-beaming-orange w-6 h-6" />
+        {adminNavItemsForAccess(isSuperAdmin).map((item) =>
+          item.page === 'errors' ? (
+            <div
+              key={item.page}
+              onClick={() => onTabClickedHandler(item.page, item.href)}
+              className={
+                'flex items-center flex-row gap-4 ' + navItemClass(item.page)
+              }
+            >
+              {item.label}{' '}
+              {haveUnseenErrors ? (
+                <IoIosInformationCircle className="text-beaming-orange w-6 h-6" />
+              ) : (
+                <></>
+              )}
+            </div>
           ) : (
-            <></>
-          )}
-        </div>
-        {isSuperAdmin && (
-          <div
-            onClick={() => onTabClickedHandler('runs', '/admin/runs')}
-            className={navItemClass('runs')}
-          >
-            Runs
-          </div>
-        )}
-        <div
-          onClick={() => onTabClickedHandler('duplicates', '/admin/duplicates')}
-          className={navItemClass('duplicates')}
-        >
-          Duplicates
-        </div>
-        {isSuperAdmin && (
-          <div
-            onClick={() => onTabClickedHandler('feedback', '/admin/feedback')}
-            className={navItemClass('feedback')}
-          >
-            Feedback
-          </div>
-        )}
-        {isSuperAdmin && (
-          <div
-            onClick={() => onTabClickedHandler('settings', '/admin/settings')}
-            className={navItemClass('settings')}
-          >
-            Settings
-          </div>
+            <div
+              key={item.page}
+              onClick={() => onTabClickedHandler(item.page, item.href)}
+              className={navItemClass(item.page)}
+            >
+              {item.label}
+            </div>
+          )
         )}
       </div>
 
