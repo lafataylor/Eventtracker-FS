@@ -18,10 +18,16 @@ DETAIL_FIELD_CHOICES = [
     ('offering', 'Offerings'),
 ]
 
+# Stored `enforce` is Overwrite: existing rows keep replacing the AI value.
+# `add` is new on 2026-12-13 for list fields only (genres, offering). The
+# column is already CharField(max_length=10); SQLite does not constrain
+# choices, so this needs no schema migration and deploy can go live.
 DETAIL_MODE_CHOICES = [
-    ('enforce', 'Enforce'),
+    ('enforce', 'Overwrite'),
     ('fallback', 'Fallback'),
+    ('add', 'Add'),
 ]
+LIST_DETAIL_FIELDS = ('genres', 'offering')
 
 class Account(models.Model):
     user = models.CharField(max_length=255, null=True)

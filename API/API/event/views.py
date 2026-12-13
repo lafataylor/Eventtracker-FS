@@ -19,6 +19,7 @@ from django.db.models.functions import Coalesce, Least
 from django.utils import timezone
 
 from c_admin.models import Account, AccountDetail
+from .account_detail_modes import apply_detail_override
 
 from event_tracker_api.validator import Validator
 from c_auth.authentication import get_uid_from_token
@@ -591,7 +592,9 @@ class AdminEvent(APIView):
                             logger.debug("Error while creating poster: " + str(e) + "\n\n\n")
                         _poster_cache[poster_name] = poster
 
-                # Resolve account detail overrides (enforce / fallback) — non-fatal.
+                # Resolve account detail overrides (overwrite / fallback / add)
+                # — non-fatal. Stored `enforce` still overwrites so existing
+                # rows keep their meaning after Add shipped (2026-12-13).
                 venue_overrides = {}
                 event_overrides = {}
                 try:
@@ -605,8 +608,10 @@ class AdminEvent(APIView):
                             if fn.startswith('venue_'):
                                 vkey = fn[6:]  # name/city/state/country/address
                                 current = raw_venue.get(vkey) if isinstance(raw_venue, dict) else None
-                                if mode == 'enforce' or (mode == 'fallback' and not current):
-                                    venue_overrides[vkey] = val
+                                overridden = apply_detail_override(
+                                    fn, mode, val, current)
+                                if overridden is not None:
+                                    venue_overrides[vkey] = overridden
                             else:
                                 # AccountDetail field_names are snake_case but a
                                 # few event JSON keys are camelCase; without this
@@ -614,8 +619,10 @@ class AdminEvent(APIView):
                                 # always overrides (behaving like enforce).
                                 json_key = {'age_barrier': 'ageBarrier'}.get(fn, fn)
                                 current = event.get(json_key)
-                                if mode == 'enforce' or (mode == 'fallback' and not current):
-                                    event_overrides[fn] = val
+                                overridden = apply_detail_override(
+                                    fn, mode, val, current)
+                                if overridden is not None:
+                                    event_overrides[fn] = overridden
                 except Exception as _detail_exc:
                     logger.warning(f"AccountDetail override skipped (non-fatal): {_detail_exc}")
                     venue_overrides, event_overrides = {}, {}
@@ -691,7 +698,8 @@ class AdminEvent(APIView):
                 promoter = event.get("promoter")
                 # AccountDetail field_name is `offering`, matching the ingest
                 # payload key (not the extractor's `offerings` list). Fallback
-                # keeps a flyer value; enforce always writes the account value.
+                # keeps a flyer value; enforce/Overwrite always writes the
+                # account value; Add appends onto the flyer list.
                 offering = _ev("offering")
                 price = _ev("price")
                 ticket_link = _ev("ticket_link")

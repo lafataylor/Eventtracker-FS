@@ -2,7 +2,7 @@ import pyrebase
 from rest_framework.decorators import api_view
 from rest_framework.views import APIView
 
-from .models import Account, LastRun, Logs, Keywords, UserFeedback, GeocodingCache, AccountDetail, DETAIL_FIELD_CHOICES
+from .models import Account, LastRun, Logs, Keywords, UserFeedback, GeocodingCache, AccountDetail, DETAIL_FIELD_CHOICES, LIST_DETAIL_FIELDS
 from .city_registry import (
     coverage_radius_miles_from_request,
     create_served_city, list_served_cities, serialize_city,
@@ -1062,13 +1062,23 @@ class AdminFeedback(APIView):
 class AdminAccountDetails(APIView):
     """
     CRUD for per-account field overrides.
-    Each detail has a field_name, value, and mode (enforce | fallback).
-    - enforce: always overwrites the AI-extracted value for that field
+    Each detail has a field_name, value, and mode.
+    - enforce: Overwrite. Always writes the account value. Existing saved
+      Enforce rows stay this mode so they keep overwriting.
     - fallback: only used when the AI extracted nothing / null
+    - add: list fields only (genres, offering). Keep flyer values and
+      append the account value when it is not already there.
     """
 
-    VALID_MODES = ('enforce', 'fallback')
+    VALID_MODES = ('enforce', 'fallback', 'add')
     VALID_FIELDS = [c[0] for c in DETAIL_FIELD_CHOICES]
+
+    def _mode_allowed(self, field_name, mode):
+        if mode not in self.VALID_MODES:
+            return False
+        if mode == 'add' and field_name not in LIST_DETAIL_FIELDS:
+            return False
+        return True
 
     def get(self, request, format=None):
         account_id = request.GET.get('account_id')
@@ -1099,7 +1109,7 @@ class AdminAccountDetails(APIView):
 
         if field_name not in self.VALID_FIELDS:
             return InvalidParameters()
-        if mode not in self.VALID_MODES:
+        if not self._mode_allowed(field_name, mode):
             return InvalidParameters()
 
         try:
@@ -1126,11 +1136,10 @@ class AdminAccountDetails(APIView):
         if validator.is_missing([detail_id]):
             return MissingInformation()
 
-        if mode is not None and mode not in self.VALID_MODES:
-            return InvalidParameters()
-
         try:
             detail = AccountDetail.objects.get(id=int(detail_id))
+            if mode is not None and not self._mode_allowed(detail.field_name, mode):
+                return InvalidParameters()
             if value is not None:
                 detail.value = value
             if mode is not None:

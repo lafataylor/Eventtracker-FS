@@ -16,6 +16,46 @@ import {
   updateAccountDetail,
 } from '../../services/lib/admin';
 import { useStore } from '../../store/store';
+import {
+  coerceModeForField,
+  modeLabel,
+  modesForField,
+} from '../../utils/accountDetailModes';
+
+function ModeButtons({
+  fieldName,
+  mode,
+  onChange,
+  compact,
+  wrap,
+}: {
+  fieldName: string;
+  mode: DetailMode;
+  onChange: (next: DetailMode) => void;
+  compact?: boolean;
+  wrap?: boolean;
+}) {
+  const pad = compact ? 'px-2.5 py-1' : 'px-3 py-2';
+  return (
+    <div className={`flex ${wrap ? 'flex-wrap' : 'flex-nowrap'} rounded-lg overflow-hidden border border-stone-gray/50 text-sm bg-midnight w-fit max-w-full`}>
+      {modesForField(fieldName).map((option) => (
+        <button
+          key={option}
+          type="button"
+          onClick={() => onChange(option)}
+          aria-pressed={mode === option}
+          className={`${pad} shrink-0 whitespace-nowrap transition-colors focus:outline-none ${
+            mode === option
+              ? '!bg-beaming-orange !text-midnight font-semibold ring-2 ring-inset ring-beaming-orange'
+              : '!bg-transparent !text-off-white hover:!bg-slate-black'
+          }`}
+        >
+          {modeLabel(option, fieldName)}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 const FIELD_LABELS: Record<string, string> = {
   venue_name: 'Venue Name',
@@ -137,7 +177,11 @@ function AddDetailForm({
           <select
             className="!bg-white !text-black rounded-lg px-3 py-2 text-sm outline-none !border !border-stone-gray/40 focus:!border-beaming-orange"
             value={fieldName}
-            onChange={(e) => setFieldName(e.target.value as DetailFieldName)}
+            onChange={(e) => {
+              const next = e.target.value as DetailFieldName;
+              setFieldName(next);
+              setMode((current) => coerceModeForField(current, next));
+            }}
           >
             {availableFields.map((f) => (
               <option key={f.value} value={f.value} className="bg-white text-black">
@@ -159,32 +203,11 @@ function AddDetailForm({
 
         <div className="flex flex-col gap-1">
           <label className="text-xs text-stone-gray uppercase tracking-wide">Mode</label>
-          <div className="flex rounded-lg overflow-hidden border border-stone-gray/50 text-sm bg-midnight">
-            <button
-              type="button"
-              onClick={() => setMode('fallback')}
-              aria-pressed={mode === 'fallback'}
-              className={`px-3 py-2 transition-colors focus:outline-none ${
-                mode === 'fallback'
-                  ? '!bg-beaming-orange !text-midnight font-semibold ring-2 ring-inset ring-beaming-orange'
-                  : '!bg-transparent !text-off-white hover:!bg-slate-black'
-              }`}
-            >
-              Fallback
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('enforce')}
-              aria-pressed={mode === 'enforce'}
-              className={`px-3 py-2 transition-colors focus:outline-none ${
-                mode === 'enforce'
-                  ? '!bg-beaming-orange !text-midnight font-semibold ring-2 ring-inset ring-beaming-orange'
-                  : '!bg-transparent !text-off-white hover:!bg-slate-black'
-              }`}
-            >
-              Enforce
-            </button>
-          </div>
+          <ModeButtons
+            fieldName={fieldName || 'name'}
+            mode={mode}
+            onChange={setMode}
+          />
         </div>
 
         <div className="flex gap-2">
@@ -206,7 +229,8 @@ function AddDetailForm({
       {error && <p className="text-muted-red text-xs">{error}</p>}
       <p className="text-xs text-stone-gray">
         <span className="text-ocean-blue font-medium">Fallback</span>: used only when AI extracts nothing.&nbsp;&nbsp;
-        <span className="text-beaming-orange font-medium">Enforce</span>: always overwrites the AI value.
+        <span className="text-beaming-orange font-medium">Add</span>: on Genres and Offerings, keep the flyer values and append this value if it is not already there.&nbsp;&nbsp;
+        <span className="text-beaming-orange font-medium">Overwrite</span>: replace the AI value.
       </p>
     </div>
   );
@@ -229,7 +253,9 @@ function DetailRow({
 }: DetailRowProps) {
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(detail.value);
-  const [editMode, setEditMode] = useState<DetailMode>(detail.mode);
+  const [editMode, setEditMode] = useState<DetailMode>(
+    coerceModeForField(detail.mode, detail.field_name)
+  );
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -274,7 +300,7 @@ function DetailRow({
 
   const valueField = editing ? (
     <input
-      className="!bg-white !text-black placeholder:!text-stone-gray caret:!text-black rounded px-2 py-1 text-sm w-full outline-none !border !border-stone-gray/40 focus:!border-beaming-orange"
+      className="!bg-white !text-black placeholder:!text-stone-gray caret:!text-black rounded px-2 py-1 text-sm w-full min-w-[10rem] outline-none !border !border-stone-gray/40 focus:!border-beaming-orange"
       value={editValue}
       onChange={(e) => setEditValue(e.target.value)}
     />
@@ -288,42 +314,23 @@ function DetailRow({
   );
 
   const modeField = editing ? (
-    <div className="flex rounded overflow-hidden border border-stone-gray/50 text-xs w-fit bg-midnight">
-      <button
-        type="button"
-        onClick={() => setEditMode('fallback')}
-        aria-pressed={editMode === 'fallback'}
-        className={`px-3 py-1 transition-colors focus:outline-none ${
-          editMode === 'fallback'
-            ? '!bg-beaming-orange !text-midnight font-semibold ring-2 ring-inset ring-beaming-orange'
-            : '!bg-transparent !text-off-white hover:!bg-slate-black'
-        }`}
-      >
-        Fallback
-      </button>
-      <button
-        type="button"
-        onClick={() => setEditMode('enforce')}
-        aria-pressed={editMode === 'enforce'}
-        className={`px-3 py-1 transition-colors focus:outline-none ${
-          editMode === 'enforce'
-            ? '!bg-beaming-orange !text-midnight font-semibold ring-2 ring-inset ring-beaming-orange'
-            : '!bg-transparent !text-off-white hover:!bg-slate-black'
-        }`}
-      >
-        Enforce
-      </button>
-    </div>
+    <ModeButtons
+      fieldName={detail.field_name}
+      mode={editMode}
+      onChange={setEditMode}
+      compact
+      wrap={layout === 'stack'}
+    />
   ) : (
     <span
       className={`text-xs font-semibold px-2 py-1 rounded cursor-pointer ${
-        detail.mode === 'enforce'
-          ? 'bg-beaming-orange/20 text-beaming-orange'
-          : 'bg-ocean-blue/20 text-ocean-blue'
+        detail.mode === 'fallback'
+          ? 'bg-ocean-blue/20 text-ocean-blue'
+          : 'bg-beaming-orange/20 text-beaming-orange'
       }`}
       onClick={() => setEditing(true)}
     >
-      {detail.mode === 'enforce' ? 'Enforce' : 'Fallback'}
+      {modeLabel(detail.mode, detail.field_name)}
     </span>
   );
 
@@ -342,7 +349,7 @@ function DetailRow({
             onClick={() => {
               setEditing(false);
               setEditValue(detail.value);
-              setEditMode(detail.mode);
+              setEditMode(coerceModeForField(detail.mode, detail.field_name));
             }}
             className="text-xs px-3 py-1 bg-charcoal-gray text-white rounded hover:bg-gunmetal-gray"
           >
@@ -367,9 +374,9 @@ function DetailRow({
       <div className="border-t border-stone-gray/40 py-3 flex flex-col gap-2">
         <div className="text-sm text-off-white font-medium">{fieldLabel}</div>
         <div>{valueField}</div>
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-col gap-2">
           {modeField}
-          {actionField}
+          <div className="flex justify-end">{actionField}</div>
         </div>
       </div>
     );
@@ -424,14 +431,14 @@ export function AccountDetailsEditor({
               />
             ))}
           </div>
-          <div className="hidden sm:block">
+          <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-left mb-3">
               <thead>
                 <tr className="text-xs text-stone-gray uppercase tracking-wide">
                   <th className="py-2 px-4 w-1/4">Field</th>
                   <th className="py-2 px-4">Value</th>
-                  <th className="py-2 px-4 w-32">Mode</th>
-                  <th className="py-2 px-4 w-24">Actions</th>
+                  <th className="py-2 px-4 min-w-[16.5rem]">Mode</th>
+                  <th className="py-2 px-4 w-28">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -646,7 +653,7 @@ export function AccountDetailsDialog({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl bg-slate-black border border-stone-gray/40 p-5 sm:p-6 shadow-[0_16px_48px_rgba(0,0,0,0.5)]"
+        className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl bg-slate-black border border-stone-gray/40 p-5 sm:p-6 shadow-[0_16px_48px_rgba(0,0,0,0.5)]"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -675,10 +682,13 @@ export function AccountDetailsDialog({
 
         <p className="text-sm text-stone-gray mb-4">
           Store field overrides for this account.{' '}
-          <span className="text-beaming-orange font-medium">Enforce</span> always
-          overwrites what the AI extracts.{' '}
           <span className="text-ocean-blue font-medium">Fallback</span> is only used
-          when the AI returns nothing for that field.
+          when the AI returns nothing for that field.{' '}
+          <span className="text-beaming-orange font-medium">Overwrite</span> replaces
+          what the AI extracted.{' '}
+          <span className="text-beaming-orange font-medium">Add</span> is only for
+          Genres and Offerings: it keeps the flyer values and appends the account
+          value if it is not already there.
         </p>
 
         {loadError ? (
