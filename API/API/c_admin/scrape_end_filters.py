@@ -107,10 +107,15 @@ def _public_instagram_url(url):
     return parsed._replace(query='', fragment='').geturl()
 
 
-def read_public_caption(url):
+def read_public_caption(url, rate_state=None):
     """Read one public Instagram caption. None when the page has none.
 
     A plain GET of the post URL. No login, no OpenAI, no Apify.
+
+    rate_state, when passed, counts consecutive HTTP 429s. After
+    SCRAPE_END_429_STOP of them (default 3) it sets rate_state['stop']
+    and the caller ends the pass. A 200 resets the streak. Run 575 kept
+    reading through 429s for about five minutes.
     """
     safe = _public_instagram_url(url)
     if not safe:
@@ -122,6 +127,25 @@ def read_public_caption(url):
             headers={'User-Agent': 'Mozilla/5.0 (compatible; lafaslist-caption/1.0)'},
             allow_redirects=True,
         )
+        if response.status_code == 429:
+            if rate_state is not None:
+                rate_state['n'] = rate_state.get('n', 0) + 1
+                from .scrape_speed import end_filter_429_stop
+                limit = end_filter_429_stop()
+                logger.warning(
+                    "[SCRAPE-END] HTTP 429 for %s (%s consecutive)",
+                    safe, rate_state['n'],
+                )
+                if limit and rate_state['n'] >= limit:
+                    rate_state['stop'] = True
+                    logger.warning(
+                        "[SCRAPE-END] stopping Instagram caption checks after "
+                        "%s consecutive HTTP 429s",
+                        rate_state['n'],
+                    )
+            return None
+        if rate_state is not None:
+            rate_state['n'] = 0
         response.raise_for_status()
     except requests.RequestException as exc:
         logger.info("[SCRAPE-END] caption read failed for %s: %s", safe, exc)
@@ -220,7 +244,7 @@ def hide_reason(event, caption=None):
     return None
 
 
-def _caption_for(event, cache):
+def _caption_for(event, cache, rate_state=None):
     url = event.orig_link
     safe = _public_instagram_url(url)
     if not safe:
@@ -229,7 +253,7 @@ def _caption_for(event, cache):
             event.id)
         return None
     if safe not in cache:
-        cache[safe] = read_public_caption(safe)
+        cache[safe] = read_public_caption(safe, rate_state=rate_state)
     caption = cache[safe]
     if not caption:
         logger.info(
@@ -238,19 +262,39 @@ def _caption_for(event, cache):
     return caption
 
 
-def apply_stored_ingest_filters():
-    """Hide stored rows the current ingest rules would hide. Returns the count."""
+def apply_stored_ingest_filters(exec_id=None):
+    """Hide stored rows the current ingest rules would hide. Returns the count.
+
+    Pass exec_id from the scrape that just finished. With
+    SCRAPE_END_CURRENT_RUN_ONLY (default on) only that execution's rows
+    are read. Calling this with no exec_id still walks every public row,
+    which is what the older tests and a manual re-check do.
+    SCRAPE_END_CURRENT_RUN_ONLY=false restores the full scan even when
+    exec_id is passed.
+
+    Stops after SCRAPE_END_429_STOP consecutive Instagram 429s (default 3).
+    """
     hidden = 0
     floor = feed_visibility_floor(timezone.now())
     rows = (Event.objects
             .filter(Q(is_event=True) | Q(is_event__isnull=True))
             .select_related('venue'))
+    if exec_id is not None:
+        from .scrape_speed import end_filter_current_run_only
+        if end_filter_current_run_only():
+            rows = rows.filter(exec_id=exec_id)
     # Materialize first: updating while a SQLite cursor is open can skip rows.
     caption_cache = {}
+    rate_state = {'n': 0, 'stop': False}
     for event in list(rows):
+        if rate_state.get('stop'):
+            logger.warning(
+                "[SCRAPE-END] stopped early; remaining rows in this pass were not checked",
+            )
+            break
         caption = None
         if _still_listed(event, floor):
-            caption = _caption_for(event, caption_cache)
+            caption = _caption_for(event, caption_cache, rate_state=rate_state)
         reason = hide_reason(event, caption=caption)
         if not reason:
             continue
@@ -260,5 +304,8 @@ def apply_stored_ingest_filters():
         logger.info(
             "[SCRAPE-END] hid event %s (%r) as %s",
             event.id, event.name, reason)
+    if rate_state.get('stop'):
+        from .scrape_run_stats import add_count
+        add_count('rate_limit_stops')
     logger.info("[SCRAPE-END] hid %s stored rows", hidden)
     return hidden

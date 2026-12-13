@@ -52,7 +52,7 @@ class _RecordingActor:
         self.dataset_id = dataset_id
         self.inputs = []
 
-    def call(self, run_input=None):
+    def call(self, run_input=None, **kwargs):
         self.inputs.append(run_input)
         return {'id': 'run-1', 'defaultDatasetId': self.dataset_id}
 

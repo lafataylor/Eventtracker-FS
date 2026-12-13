@@ -16,7 +16,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from c_admin.models import Account
-from event.models import Event, Venue
+from event.models import Event, Execution, Venue
 
 
 def _aware(day):
@@ -251,8 +251,18 @@ class ScrapeEndFilterTests(TestCase):
         self.assertTrue(row.is_event)
 
     def test_run_scrape_applies_filters_after_the_scrape_returns(self):
+        # The pass only reads rows from this execution (2026-12-13). A row
+        # from another run stays listed.
+        execution = Execution.objects.create(status='200')
+        other = Execution.objects.create(status='200')
         recap = self._event(
-            name='Weekend lookback', artist=None, start_time=None)
+            name='Weekend lookback', artist=None, start_time=None,
+            exec=execution)
+        bystander = self._event(
+            name='Katalyst at Blue Note',
+            artist='Katalyst',
+            start_time='8:00 PM',
+            exec=other)
         with patch(
                 'c_admin.scraper.clean_download_images'), patch(
                 'c_admin.scraper.get_headers', return_value={}), patch(
@@ -260,6 +270,8 @@ class ScrapeEndFilterTests(TestCase):
                 return_value=False), patch.dict(
                 'os.environ', {'OPENAI_API_KEY': 'sk-test-placeholder'}):
             from django.core.management import call_command
-            call_command('run_scrape', verbosity=0)
+            call_command('run_scrape', exec_id=execution.id, verbosity=0)
         recap.refresh_from_db()
+        bystander.refresh_from_db()
         self.assertFalse(recap.is_event)
+        self.assertTrue(bystander.is_event)

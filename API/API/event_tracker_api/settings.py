@@ -202,6 +202,35 @@ USE_TZ = True
 APIFY_USE_NEWER_THAN = os.getenv('APIFY_USE_NEWER_THAN', 'true')
 APIFY_NEWER_THAN_MARGIN_HOURS = os.getenv('APIFY_NEWER_THAN_MARGIN_HOURS', '1')
 
+# Nightly scrape speed (2026-12-13, run 575 was 241 min). Each value is read
+# again at call time from the environment, so a restart flips it without a
+# code change. Defaults are the fast path. Set SCRAPE_SPEEDUPS=false for the
+# old one-account loop; the other variables still apply on that loop.
+# APIFY_TIMEOUT_SECS=0 and APIFY_WAIT_SECS=0 omit the limits (old hang).
+# MEDIA_RETRY_ATTEMPTS=5 and MEDIA_RETRY_WAITS=15 restore the 15s retries.
+# EXTRACTION_MAX_TOKENS=16000 restores the old output cap.
+# SCRAPE_END_CURRENT_RUN_ONLY=false scans every stored row again.
+# SCRAPE_END_429_STOP=0 keeps reading through Instagram 429s.
+# DORMANT_TIERING stays off until it is turned on.
+SCRAPE_SPEEDUPS = os.getenv('SCRAPE_SPEEDUPS', 'true')
+APIFY_BATCH_SIZE = os.getenv('APIFY_BATCH_SIZE', '30')
+SCRAPE_CONCURRENCY = os.getenv('SCRAPE_CONCURRENCY', '4')
+SCRAPE_PROFILE_FIRST = os.getenv('SCRAPE_PROFILE_FIRST', 'true')
+PROFILE_CACHE_DAYS = os.getenv('PROFILE_CACHE_DAYS', '7')
+APIFY_TIMEOUT_SECS = os.getenv('APIFY_TIMEOUT_SECS', '300')
+APIFY_WAIT_SECS = os.getenv('APIFY_WAIT_SECS', '300')
+MEDIA_RETRY_ATTEMPTS = os.getenv('MEDIA_RETRY_ATTEMPTS', '2')
+MEDIA_RETRY_WAITS = os.getenv('MEDIA_RETRY_WAITS', '2,5')
+EXTRACTION_MAX_TOKENS = os.getenv('EXTRACTION_MAX_TOKENS', '4000')
+EXTRACTION_TIMEOUT_SECS = os.getenv('EXTRACTION_TIMEOUT_SECS', '60')
+SLIDE_UPLOAD_WORKERS = os.getenv('SLIDE_UPLOAD_WORKERS', '5')
+EXTRACTION_WORKERS = os.getenv('EXTRACTION_WORKERS', '5')
+SCRAPE_END_CURRENT_RUN_ONLY = os.getenv('SCRAPE_END_CURRENT_RUN_ONLY', 'true')
+SCRAPE_END_429_STOP = os.getenv('SCRAPE_END_429_STOP', '3')
+DORMANT_TIERING = os.getenv('DORMANT_TIERING', 'false')
+DORMANT_DAYS = os.getenv('DORMANT_DAYS', '21')
+DORMANT_EVERY_N = os.getenv('DORMANT_EVERY_N', '2')
+
 
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/4.0/howto/static-files/

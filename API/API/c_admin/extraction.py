@@ -30,9 +30,81 @@ from pydantic import BaseModel, Field, create_model
 from pydantic.fields import PydanticUndefined
 
 # gpt-4.1-mini is what the old code used and it supports vision + structured
-# outputs. 16k output tokens (vs the old 4k) so multi-event JSON never truncates.
+# outputs. Output cap is EXTRACTION_MAX_TOKENS (default 4000), read at call
+# time. 16k was the previous cap: on run 575 three posts hit it, took
+# 168–213s, and returned no events, then retried every night because LastRun
+# never moved.
+#
+# 4000 is per chunk, not per post. SLIDE_BATCH_SIZE is 5 (PR #208). One
+# ExtractedEvent is about 30 keys; a strict JSON event with short strings
+# is roughly 200–400 tokens. Eight events in a 5-slide chunk is about
+# 1600–3200 tokens, under 4000. A chunk that still hits the cap is a
+# terminal failure (see ExtractionTerminalError): it is logged and not
+# retried in-run. Slide verification uses its own 2000-token cap.
 DEFAULT_MODEL = "gpt-4.1-mini"
-MAX_OUTPUT_TOKENS = 16000
+MAX_OUTPUT_TOKENS = 4000
+
+
+class ExtractionTerminalError(Exception):
+    """Length limit or request timeout. Do not retry this post in-run.
+
+    `kind` is 'length' or 'timeout'. The nightly caller blacklists the
+    post link so the next night does not send it again.
+    """
+
+    def __init__(self, kind, message):
+        self.kind = kind
+        super(ExtractionTerminalError, self).__init__(message)
+
+
+def _extraction_limits():
+    from .scrape_speed import extraction_max_tokens, extraction_timeout_secs
+    return extraction_max_tokens(), extraction_timeout_secs()
+
+
+def _is_timeout_error(exc):
+    name = type(exc).__name__.lower()
+    if 'timeout' in name:
+        return True
+    text = str(exc).lower()
+    return 'timed out' in text or 'timeout' in text
+
+
+def _vision_parse(client, **kwargs):
+    """One structured vision call with the output cap and request timeout.
+
+    max_retries is cleared on a real OpenAI client so a timeout is not
+    sent again inside this run. MagicMock clients have no with_options
+    on the class; leaving them alone keeps the existing unit tests.
+    """
+    from .scrape_run_stats import add_count, phase_begin, phase_end
+
+    max_tokens, timeout = _extraction_limits()
+    # Slide verification passes its own smaller cap. Extraction does not,
+    # so it gets EXTRACTION_MAX_TOKENS (default 4000).
+    if 'max_tokens' not in kwargs:
+        kwargs['max_tokens'] = max_tokens
+    if timeout:
+        kwargs['timeout'] = timeout
+    bound = client
+    if callable(getattr(type(client), 'with_options', None)):
+        opts = {'max_retries': 0}
+        if timeout:
+            opts['timeout'] = timeout
+        bound = client.with_options(**opts)
+    add_count('openai_calls')
+    phase_begin('extraction')
+    try:
+        return bound.beta.chat.completions.parse(**kwargs)
+    except ExtractionTerminalError:
+        raise
+    except Exception as exc:
+        if _is_timeout_error(exc):
+            add_count('openai_timeouts')
+            raise ExtractionTerminalError('timeout', str(exc))
+        raise
+    finally:
+        phase_end('extraction')
 
 # Live metro enum from ServedCity (LAF-147 / Phase 1, 2026-12-04). Hardcoding
 # the four cities taught the model to call every new admin city "OTHER"; keep
@@ -924,16 +996,26 @@ def _extract_events_once(client, image_urls, caption="", biography="",
                          external_url="", model=DEFAULT_MODEL, post_date=None,
                          index_offset=0, total=None):
     schema = get_live_extraction_schema()
-    completion = client.beta.chat.completions.parse(
+    completion = _vision_parse(
+        client,
         model=model,
         messages=build_messages(
             image_urls, caption, biography, external_url,
             post_date=post_date, index_offset=index_offset, total=total),
         response_format=schema["PostExtraction"],
-        max_tokens=MAX_OUTPUT_TOKENS,
     )
     choice = completion.choices[0]
     parsed = choice.message.parsed
+    finish = getattr(choice, 'finish_reason', None)
+    if finish == 'length':
+        from .scrape_run_stats import add_count
+        add_count('openai_length_failures')
+        raise ExtractionTerminalError(
+            'length',
+            'Extraction hit the output token cap (finish_reason=length, '
+            'max_tokens=%s). The post is not retried this run.'
+            % _extraction_limits()[0],
+        )
     if parsed is None:
         # parsed is None on a refusal or when the response hit the token limit.
         # Raise rather than return None, so callers don't AttributeError deep in
@@ -1435,7 +1517,8 @@ def read_slide_flyers(client, image_urls, model=DEFAULT_MODEL):
         chunk = urls[start:start + SLIDE_BATCH_SIZE]
         chunks += 1
         try:
-            completion = client.beta.chat.completions.parse(
+            completion = _vision_parse(
+                client,
                 model=model,
                 messages=build_verify_messages(chunk, start, len(urls)),
                 response_format=SlideReadBatch,
