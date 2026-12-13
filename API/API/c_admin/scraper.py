@@ -447,7 +447,8 @@ def fetch_story_image_objects(client, account, biography, externalUrl, last_fetc
             "resultsLimit": APIFY_REELS_RESULTS_LIMIT,
         }, account)
         try:
-            run = client.actor("apify/instagram-scraper").call(run_input=run_input)
+            from .scrape_speed import call_actor
+            run = call_actor(client, "apify/instagram-scraper", run_input, [account])
         except Exception as e:
             logger.warning(
                 "%s Apify actor call FAILED (story phase skipped; posts unaffected) | account=%r err=%s",
@@ -736,8 +737,14 @@ def has_more_data(newEvent, seen_event):
     seen_event_none_count = sum(1 for value in seen_event.values() if value is None)
     return newEvent_none_count < seen_event_none_count
 
-@retry(stop=stop_after_attempt(5), wait=wait_fixed(15))
 def download_and_save_image(url, save_path):
+    # 2026-12-13 run 575: 5 attempts x 15s added ~14 min across 10 accounts.
+    # Default is 2 attempts, 2s then 5s. MEDIA_RETRY_ATTEMPTS / MEDIA_RETRY_WAITS.
+    from .scrape_speed import retry_media
+    retry_media(lambda: _download_and_save_image_once(url, save_path))
+
+
+def _download_and_save_image_once(url, save_path):
     try:
         response = requests.get(url, timeout=10)
         response.raise_for_status()
@@ -837,8 +844,14 @@ def _frame_indices_to_try(reader):
     return indices
 
 
-@retry(stop=stop_after_attempt(5), wait=wait_fixed(15))
 def download_and_save_first_frame(video_url, save_path, display_url=None):
+    from .scrape_speed import retry_media
+    retry_media(
+        lambda: _download_and_save_first_frame_once(video_url, save_path, display_url)
+    )
+
+
+def _download_and_save_first_frame_once(video_url, save_path, display_url=None):
     """Grab a usable still from a Reel/video URL.
 
     Tries several frame indices and rejects vertical-smear decoder artifacts.
@@ -1226,7 +1239,10 @@ def clean_scrape_using_apify(account: str, output_file_path: str, enable_stories
         run_input = {"username": [account], "resultsLimit": 5}
         run_input_Dos = {"usernames": [account]}
 
-        run = client.actor('apify/instagram-profile-scraper').call(run_input=run_input_Dos)
+        from .scrape_speed import call_actor
+        run = call_actor(
+            client, 'apify/instagram-profile-scraper', run_input_Dos, [account],
+        )
 
         biography, externalUrl = None, None
         for item in client.dataset(run["defaultDatasetId"]).iterate_items():
@@ -1237,8 +1253,11 @@ def clean_scrape_using_apify(account: str, output_file_path: str, enable_stories
         imageObjects = []
 
         if enable_feed:
-            runDos = client.actor("apify/instagram-post-scraper").call(
-                run_input=with_only_posts_newer_than(run_input, account)
+            runDos = call_actor(
+                client,
+                "apify/instagram-post-scraper",
+                with_only_posts_newer_than(run_input, account),
+                [account],
             )
             with ThreadPoolExecutor(max_workers=5) as executor:
                 future_to_item = {executor.submit(process_post, item, account, biography, externalUrl, last_fetched): item for item in client.dataset(runDos["defaultDatasetId"]).iterate_items()}
@@ -1316,7 +1335,10 @@ def scrape_using_apify(account: str, output_file_name: str, output_file_path: st
         }
 
         # Run the Actor and wait for it to finish
-        run = client.actor('apify/instagram-profile-scraper').call(run_input=run_input_Dos)
+        from .scrape_speed import call_actor
+        run = call_actor(
+            client, 'apify/instagram-profile-scraper', run_input_Dos, [account],
+        )
 
         biography = None
 
@@ -1349,8 +1371,11 @@ def scrape_using_apify(account: str, output_file_name: str, output_file_path: st
                 account,
             )
         else:
-            runDos = client.actor("apify/instagram-post-scraper").call(
-                run_input=with_only_posts_newer_than(run_input, account)
+            runDos = call_actor(
+                client,
+                "apify/instagram-post-scraper",
+                with_only_posts_newer_than(run_input, account),
+                [account],
             )
             for item in client.dataset(runDos["defaultDatasetId"]).iterate_items():
                 _scrape_using_apify_process_feed_item(
@@ -1590,27 +1615,42 @@ def check_all_newer_images_scraped(account: str, output_file_path: str, timestam
 
     return False
 
+def _write_log(**kwargs):
+    # One SQLite writer. Worker threads in the fast scrape call these together.
+    from .scrape_run_stats import run_db_write
+
+    def _do():
+        log = Logs.objects.create(**kwargs)
+        log.save()
+        return log
+
+    return run_db_write(_do)
+
+
 @retry(stop=stop_after_attempt(3), wait=wait_fixed(10))
 def update_last_run(account_name):
-    try:
-        last_run_obj = LastRun.objects.get(account=account_name)
-        last_run_obj.last_run = timezone.now().timestamp()
-        last_run_obj.save()
-    except LastRun.DoesNotExist:
-        LastRun.objects.create(account=account_name, last_run=timezone.now().timestamp())
+    from .scrape_run_stats import run_db_write
+
+    def _do():
+        try:
+            last_run_obj = LastRun.objects.get(account=account_name)
+            last_run_obj.last_run = timezone.now().timestamp()
+            last_run_obj.save()
+        except LastRun.DoesNotExist:
+            LastRun.objects.create(account=account_name, last_run=timezone.now().timestamp())
+
+    run_db_write(_do)
 
 def log_in_progress(accounts, exec_id, starting_time):
-    log = Logs.objects.create(
+    _write_log(
         scraped_at=starting_time,
         accounts_list=(accounts),
         execution_id=exec_id,
         status="In Progress",
     )
 
-    log.save()
-
 def log_sub_failure(account, exec_id):
-    log = Logs.objects.create(
+    _write_log(
         scraped_at=timezone.now().strftime('%Y-%m-%d %H:%M:%S'),
         number_of_new_events=0,
         accounts_list=[account],
@@ -1618,47 +1658,37 @@ def log_sub_failure(account, exec_id):
         status="Failed"
     )
 
-    log.save()
-
 def log_sub_progress(account, exec_id):
-    log = Logs.objects.create(
+    _write_log(
         scraped_at=timezone.now().strftime('%Y-%m-%d %H:%M:%S'),
         accounts_list=[account],
         execution_id=exec_id,
         status="Scraped"
     )
 
-    log.save()
-
 def log_step_progressed(message):
-    log = Logs.objects.create(
+    _write_log(
         scraped_at=timezone.now().strftime('%Y-%m-%d %H:%M:%S'),
         status="Step Progressed",
         message=message
     )
 
-    log.save()
-
 def log_step_completed(message):
-    log = Logs.objects.create(
+    _write_log(
         scraped_at=timezone.now().strftime('%Y-%m-%d %H:%M:%S'),
         status="Step Completed",
         message=message
     )
 
-    log.save()
-
 def log_step_failed(message):
-    log = Logs.objects.create(
+    _write_log(
         scraped_at=timezone.now().strftime('%Y-%m-%d %H:%M:%S'),
         status="Step Failed",
         message=message
     )
 
-    log.save()
-
 def log_sub_completion(account, exec_id, num_events):
-    log = Logs.objects.create(
+    _write_log(
         scraped_at=timezone.now().strftime('%Y-%m-%d %H:%M:%S'),
         number_of_new_events=num_events,
         accounts_list=[account],
@@ -1666,22 +1696,25 @@ def log_sub_completion(account, exec_id, num_events):
         status="Labelled"
     )
 
-    log.save()
-
 def log_overall_completion(accounts, exec_id, num_events):
-    prev_log = Logs.objects.filter(execution_id=exec_id, status="In Progress").first()
-    if prev_log:
-        prev_log.delete()
+    from .scrape_run_stats import run_db_write
 
-    log = Logs.objects.create(
-        scraped_at=timezone.now().strftime('%Y-%m-%d %H:%M:%S'),
-        number_of_new_events=num_events,
-        accounts_list=str(accounts),
-        execution_id=exec_id,
-        status="Completed",
-    )
+    def _do():
+        prev_log = Logs.objects.filter(execution_id=exec_id, status="In Progress").first()
+        if prev_log:
+            prev_log.delete()
 
-    log.save()
+        log = Logs.objects.create(
+            scraped_at=timezone.now().strftime('%Y-%m-%d %H:%M:%S'),
+            number_of_new_events=num_events,
+            accounts_list=str(accounts),
+            execution_id=exec_id,
+            status="Completed",
+        )
+        log.save()
+        return log
+
+    run_db_write(_do)
 
 def clean_download_images(accounts: list, exec_id: str, headers: dict):
     logger.debug("\n\n\n Initiating clean run ")
@@ -1740,7 +1773,24 @@ def clean_download_images(accounts: list, exec_id: str, headers: dict):
         {n: db_flags[n] for n in sorted(all_account_names)},
     )
 
+    from .scrape_run_stats import begin_run, set_count
+    from .scrape_speed import account_skip_reason, fast_scrape_enabled
+    begin_run()
+
+    if fast_scrape_enabled():
+        from .scrape_speed import run_fast_scrape
+        num_events = run_fast_scrape(
+            processed_accounts, db_flags, exec_id, headers, images_to_upload,
+        )
+        set_count('events_created', num_events)
+        log_overall_completion(account_usernames, exec_id, num_events)
+        return
+
     for account, locations in processed_accounts.items():
+        skip = account_skip_reason(account)
+        if skip:
+            logger.warning('[SCRAPE_SKIP] account=%r reason=%s', account, skip)
+            continue
         # Join locations into a comma-separated string
         for_location = ",".join(sorted(list(locations))) if locations else None
         enable_feed, enable_stories = db_flags.get(account, (True, False))
@@ -1782,6 +1832,8 @@ def clean_download_images(accounts: list, exec_id: str, headers: dict):
 
         logger.debug("\n\n\n Pipeline seems to have been completed for an account: "+account)
 
+    set_count('accounts_checked', len(processed_accounts))
+    set_count('events_created', num_events)
     log_overall_completion(account_usernames, exec_id, num_events)
 
 @shared_task
@@ -2424,38 +2476,65 @@ def clean_label_and_save_structured(account: str, exec_id: str, output_file_path
     # Parse the account scrape file ONCE; the loop below only does dict lookups.
     context_by_shortcode = _load_post_contexts(output_file_path)
 
-    events = []
-    processed_links = []
-    post_errors = 0
-    for shortcode, slides in posts.items():
+    from .scrape_speed import extraction_workers, map_workers, upload_workers
+
+    def _label_post(item):
+        shortcode, slides = item
+        post_link = None
         try:
-            post_link = None
-            hosted_urls = []
-            real_slides = []          # real slide index per hosted url
+            from .extraction import ExtractionTerminalError
+            upload_jobs = []
             for filename, image, slide in slides:
                 post_link = post_link or image.get('link')
                 if is_link_blacklisted(image.get('link')):
                     continue
+                upload_jobs.append((filename, image, slide))
+
+            def _upload(job):
+                filename, image, slide = job
                 hosted = saveImage(exec_id, user, filename, image.get('path'),
                                    image.get('link'))
                 accepted = accept_hosted_url(hosted)
-                if accepted:
-                    hosted_urls.append(accepted)
-                    real_slides.append(slide)
-                else:
+                if not accepted:
                     logger.warning("[STRUCTURED] upload failed for %s (%r)",
                                    filename, str(hosted)[:120])
+                    return None
+                return accepted, slide
+
+            hosted_urls = []
+            real_slides = []
+            for uploaded in map_workers(upload_workers(), _upload, upload_jobs):
+                if not uploaded:
+                    continue
+                accepted, slide = uploaded
+                hosted_urls.append(accepted)
+                real_slides.append(slide)
 
             if not hosted_urls:
                 log_step_progressed(f"[STRUCTURED] no usable slides for {shortcode}")
-                continue
+                return {'kind': 'empty', 'payloads': [], 'link': None}
 
             caption, biography, external_url, post_date = context_by_shortcode.get(
                 shortcode, ("", "", "", None))
+            try:
+                extraction = extract_events(
+                    client, hosted_urls, caption=caption, biography=biography,
+                    external_url=external_url, post_date=post_date)
+            except ExtractionTerminalError as exc:
+                # Length limit or request timeout. Do not call OpenAI again
+                # this run. Blacklist the post so tomorrow does not either:
+                # run 575 retried three length-capped posts forever because
+                # LastRun never moved. The log names the post so it can be
+                # cleared by hand if the token cap is raised later.
+                logger.error(
+                    "[EXTRACTION_%s] account=%s shortcode=%s link=%s marked "
+                    "handled; not retrying. %s",
+                    exc.kind.upper(), account, shortcode, post_link, exc,
+                )
+                if post_link:
+                    blacklist_link(post_link)
+                return {'kind': 'terminal', 'payloads': [], 'link': post_link}
 
-            extraction = extract_events(
-                client, hosted_urls, caption=caption, biography=biography,
-                external_url=external_url, post_date=post_date)
             # Cover/outro guard, chunked verify on long roundups, and one
             # [SLIDE_PICKS] line. 2026-12-12 DgycaOejo0N.
             extraction = assign_roundup_slides(
@@ -2474,24 +2553,47 @@ def clean_label_and_save_structured(account: str, exec_id: str, output_file_path
             logger.info(
                 "[STRUCTURED] account=%r shortcode=%r slides=%d post_type=%r events=%d",
                 account, shortcode, len(hosted_urls), extraction.post_type, len(payloads))
-            # Keep non-event payloads too: the legacy path stored them, and a
-            # post with no row is never recorded as processed.
-            events.extend(payloads)
-            if post_link:
-                processed_links.append(post_link)
+            return {'kind': 'ok', 'payloads': payloads, 'link': post_link}
         except Exception as exc:  # one bad post must not kill the account
-            post_errors += 1
             log_step_failed(f"[STRUCTURED] {shortcode} failed: {exc}\n{traceback.format_exc()}")
+            return {'kind': 'error', 'payloads': [], 'link': post_link}
+
+    # EXTRACTION_WORKERS (default 5) posts at a time. One worker stays on
+    # this thread so a single-post account does not leave the DB transaction.
+    results = map_workers(extraction_workers(), _label_post, list(posts.items()))
+
+    events = []
+    processed_links = []
+    post_errors = 0
+    terminal = 0
+    for result in results:
+        if result['kind'] == 'error':
+            post_errors += 1
+            continue
+        if result['kind'] == 'terminal':
+            terminal += 1
+            continue
+        events.extend(result['payloads'])
+        if result.get('link') and result['payloads']:
+            processed_links.append(result['link'])
 
     if not events:
-        if post_errors and post_errors == len(posts):
-            # EVERY post errored (OpenAI outage, unreadable context file...).
-            # Advancing the watermark here would permanently skip the whole
-            # night with no retry — the same data loss the save-failure branch
-            # below guards against. Leave LastRun so tomorrow retries.
-            log_step_failed(f"[STRUCTURED] all {post_errors} posts failed for "
-                            f"{account}; NOT advancing LastRun")
-            return 0
+        # Hard errors (OpenAI down, unreadable file) must not move LastRun.
+        # A length/timeout failure is terminal: the post is blacklisted above,
+        # so advancing LastRun does not retry it forever and does not block
+        # the rest of the account.
+        if post_errors and terminal + post_errors == len(posts) and not any(
+                r['kind'] == 'empty' for r in results):
+            if post_errors == len(posts):
+                log_step_failed(f"[STRUCTURED] all {post_errors} posts failed for "
+                                f"{account}; NOT advancing LastRun")
+                return 0
+            if post_errors and not any(r['kind'] in ('ok', 'empty') for r in results):
+                log_step_failed(
+                    f"[STRUCTURED] {post_errors} posts failed and {terminal} "
+                    f"hit the length/timeout cap for {account}; NOT advancing LastRun"
+                )
+                return 0
         log_step_progressed(f"[STRUCTURED] no events to save for {account}")
         # A successfully-processed-but-empty night still advances LastRun; the
         # legacy path always did, and skipping it re-downloads and re-bills the
@@ -3146,6 +3248,19 @@ def temporarySaveToServer(exec_id: str, execution: dict, images_to_upload: dict,
 
 @retry(stop=stop_after_attempt(3), wait=wait_fixed(10))
 def saveImage(exec_id: str, user: str, filename: str, imagePath: str, link: str):
+    from .scrape_run_stats import phase_begin, phase_end
+    from .scrape_speed import limit
+    # The semaphore caps parallel slide uploads (SLIDE_UPLOAD_WORKERS,
+    # default 5) across accounts. 2026-12-13: ~540 uploads at 1.2s each.
+    with limit('upload'):
+        phase_begin('uploads')
+        try:
+            return _save_image_body(exec_id, user, filename, imagePath, link)
+        finally:
+            phase_end('uploads')
+
+
+def _save_image_body(exec_id, user, filename, imagePath, link):
     imgB64Str = ""
     with open(imagePath, "rb") as img_file:
         image_bytes = img_file.read()
@@ -3193,8 +3308,9 @@ def is_link_blacklisted(link):
     Returns:
         bool: True if the link is blacklisted, False otherwise
     """
+    from .scrape_run_stats import run_db_write
     try:
-        return BlacklistedLink.objects.filter(url=link).exists()
+        return run_db_write(lambda: BlacklistedLink.objects.filter(url=link).exists())
     except Exception as e:
         logger.error(f"Error checking blacklisted link: {str(e)}")
         return False
@@ -3206,8 +3322,9 @@ def blacklist_link(link):
     Args:
         link (str): The URL to blacklist
     """
+    from .scrape_run_stats import run_db_write
     try:
-        BlacklistedLink.objects.create(url=link)
+        run_db_write(lambda: BlacklistedLink.objects.create(url=link))
     except Exception as e:
         logger.error(f"Error blacklisting link: {str(e)}")
 

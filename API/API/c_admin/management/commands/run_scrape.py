@@ -92,18 +92,32 @@ class Command(BaseCommand):
 
         signal.signal(signal.SIGTERM, _raise_on_sigterm)
         scrape_error = None
+        from c_admin.scrape_run_stats import begin_run, emit_run_summary, phase_begin, phase_end
+        # Fresh counters for this process. clean_download_images begins again
+        # when the work starts, which drops anything recorded before it.
+        begin_run()
         try:
             clean_download_images(accounts=accounts, exec_id=exec_id, headers=get_headers())
         except BaseException as exc:
             scrape_error = exc
+        from c_admin.scrape_end_filters import apply_stored_ingest_filters
         try:
             # 2026-12-11: ingest hides run while a post is read, so a row
             # saved before a rule existed stayed public (104253 / 104254).
             # Re-apply those rules to stored rows at the end of every scrape.
-            from c_admin.scrape_end_filters import apply_stored_ingest_filters
-            hidden = apply_stored_ingest_filters()
+            # 2026-12-13: only rows from this execution, unless
+            # SCRAPE_END_CURRENT_RUN_ONLY=false.
+            phase_begin('filters')
+            try:
+                hidden = apply_stored_ingest_filters(exec_id=exec_id)
+            finally:
+                phase_end('filters')
             self.stdout.write("end-of-scrape filters hid %s rows" % hidden)
         finally:
+            # The monitor greps this line. Emit it even when the filter pass
+            # raised, so a 429 stop or a crash still leaves a summary.
+            line = emit_run_summary(exec_id)
+            self.stdout.write(line)
             # Completed runs replaced this row already; anything still open died.
             closed = Logs.objects.filter(execution_id=exec_id, status=IN_PROGRESS).update(status=FAILED)
             self.stdout.write("execution %s %s" % (exec_id, "FAILED" if closed else "finished"))

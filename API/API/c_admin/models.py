@@ -33,6 +33,38 @@ class Account(models.Model):
     # 2026-11-20: replaced STORIES_SUBSET_ACCOUNTS hardcode.
     track_feed = models.BooleanField(null=True, default=True)
     track_stories = models.BooleanField(null=True, default=False)
+    # Profile actor bio, refreshed at most every PROFILE_CACHE_DAYS (default
+    # 7). Nullable so the column is an additive migration. 2026-12-13.
+    profile_bio = models.TextField(null=True, blank=True)
+    profile_external_url = models.TextField(null=True, blank=True)
+    profile_cached_at = models.DateTimeField(null=True, blank=True)
+    # Newest post timestamp the profile actor reported. Dormant tiering
+    # (off unless DORMANT_TIERING is set) reads this. Not the scrape time.
+    latest_post_at = models.DateTimeField(null=True, blank=True)
+
+    def save(self, *args, **kwargs):
+        # A stringified record in `user` was sent to Apify 14 times a night
+        # (run 575, 37 rows). Reject a new non-handle. An existing bad row
+        # can still be saved so the fix command can retire it; changing the
+        # username to another non-handle cannot.
+        allow_invalid = kwargs.pop('allow_invalid_username', False)
+        user = self.user
+        if not allow_invalid and isinstance(user, str) and user.strip():
+            from .instagram_handle import is_instagram_handle
+            if not is_instagram_handle(user):
+                if self.pk:
+                    previous = type(self).objects.filter(pk=self.pk).values_list(
+                        'user', flat=True).first()
+                    if previous == user:
+                        return super().save(*args, **kwargs)
+                from django.core.exceptions import ValidationError
+                raise ValidationError({
+                    'user': (
+                        'Username must be an Instagram handle '
+                        '(letters, numbers, periods, underscores, up to 30 characters).'
+                    ),
+                })
+        return super().save(*args, **kwargs)
 
 class Logs(models.Model):
     scraped_at = models.CharField(max_length=255, null=True)

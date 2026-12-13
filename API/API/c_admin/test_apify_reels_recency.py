@@ -13,7 +13,7 @@ class _FakeActor:
     def __init__(self):
         self.last_input = None
 
-    def call(self, run_input=None):
+    def call(self, run_input=None, **kwargs):
         self.last_input = run_input
         return {"id": "run-1", "defaultDatasetId": "ds-1"}
 

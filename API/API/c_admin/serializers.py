@@ -29,6 +29,16 @@ class AccountSerializer(ModelSerializer):
             return None
         return last_runs.get(obj.user)
 
+    def validate_user(self, value):
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return value
+        from .instagram_handle import is_instagram_handle
+        if not is_instagram_handle(value):
+            raise serializers.ValidationError(
+                'Enter an Instagram handle, not a pasted account record.'
+            )
+        return value.strip()
+
 class LogsSerializer(ModelSerializer):
     class Meta:
         model = Logs

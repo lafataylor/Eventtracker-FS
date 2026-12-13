@@ -557,7 +557,8 @@ def create_event_from_instagram_link(request):
         }
 
         logger.debug(f"Scraping Instagram URL: {instagram_url}")
-        run = client.actor("apify/instagram-scraper").call(run_input=run_input)
+        from .scrape_speed import call_actor
+        run = call_actor(client, "apify/instagram-scraper", run_input)
 
         # Get the scraped data
         post_data = None
@@ -1193,8 +1194,10 @@ def following_list(request):
         return err
 
     try:
-        run = client.actor("sejinius/instagram-following-scraper").call(
-            run_input={"instaId": account.strip()}
+        from .scrape_speed import call_actor
+        run = call_actor(
+            client, "sejinius/instagram-following-scraper",
+            {"instaId": account.strip()},
         )
         unique_ids = []
         seen = set()
@@ -1233,8 +1236,9 @@ def experimental_scrape(request):
         return err
 
     try:
-        profile_run = client.actor("apify/instagram-profile-scraper").call(
-            run_input={"usernames": [username]}
+        from .scrape_speed import call_actor
+        profile_run = call_actor(
+            client, "apify/instagram-profile-scraper", {"usernames": [username]},
         )
         biography = ""
         external_url = ""
@@ -1244,11 +1248,13 @@ def experimental_scrape(request):
                 external_url = item.get("externalUrl") or ""
             break
 
-        posts_run = client.actor("apify/instagram-post-scraper").call(
-            run_input=with_only_posts_newer_than(
+        posts_run = call_actor(
+            client,
+            "apify/instagram-post-scraper",
+            with_only_posts_newer_than(
                 {"username": [username], "resultsLimit": 5},
                 username,
-            )
+            ),
         )
         posts = []
         for item in client.dataset(posts_run["defaultDatasetId"]).iterate_items():

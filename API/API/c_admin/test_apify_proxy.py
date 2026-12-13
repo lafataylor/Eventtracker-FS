@@ -18,7 +18,7 @@ class _FakeActor:
     def __init__(self, run):
         self._run = run
 
-    def call(self, run_input=None):
+    def call(self, run_input=None, **kwargs):
         self.last_input = run_input
         return self._run
 
