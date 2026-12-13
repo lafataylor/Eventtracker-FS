@@ -79,14 +79,20 @@ def event_matches_admin_city(event, city):
     return any(_city_slug(token) == want for token in admin_event_city_tokens(event))
 
 
-def listed_admin_events_queryset(Event):
-    """Upcoming / short-run inbox queryset (same rules as AdminEvent.get)."""
-    from .views import SHORT_RUN, local_day_bounds
+def listed_admin_events_queryset(Event, now=None):
+    """Upcoming / short-run inbox queryset (same rules as AdminEvent.get).
 
-    today_start, _ = local_day_bounds(timezone.localdate())
-    listed = (Q(start_date__gte=today_start)
-              | Q(end_date__gte=today_start,
-                  start_date__gte=today_start - SHORT_RUN))
+    2026-12-13 (LAF-266): keep a row while the public feed would still show
+    it. Floor is ``feed_visibility_floor`` (yesterday until 5 AM Pacific,
+    then today), not calendar midnight. Undated rows still fail both
+    branches on purpose.
+    """
+    from .views import SHORT_RUN, feed_visibility_floor
+
+    floor = feed_visibility_floor(now)
+    listed = (Q(start_date__gte=floor)
+              | Q(end_date__gte=floor,
+                  start_date__gte=floor - SHORT_RUN))
     return (Event.objects
             .filter(listed, is_duplicate=False, suppressed=False)
             .exclude(is_event=False)
@@ -94,8 +100,17 @@ def listed_admin_events_queryset(Event):
             .order_by('start_date', 'id'))
 
 
-def collapsed_admin_inbox(Event):
-    return collapse_series(listed_admin_events_queryset(Event))
+def collapsed_admin_inbox(Event, now=None):
+    """One card per series, after the same clock-end hide as the public feed.
+
+    Parseable ``end_time`` rows leave one hour after that end; Late and
+    date-only rows keep the overnight calendar floor (LAF-88 / LAF-266).
+    """
+    from .views import drop_past_clock_ends
+
+    return collapse_series(
+        drop_past_clock_ends(listed_admin_events_queryset(Event, now=now),
+                             now=now))
 
 
 def city_summary_rows(events):

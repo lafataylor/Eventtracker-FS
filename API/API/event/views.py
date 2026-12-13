@@ -500,9 +500,13 @@ class AdminEvent(APIView):
             # "if something doesn't have a start or end date it should not
             # make it through".
             #
-            # Listed: starts today (project timezone) or later, or a SHORT run
-            # that started within the last few days and has not ended.
-            # Undated rows fail both branches on purpose.
+            # Listed: still visible on the public feed. 2026-12-13 (LAF-266):
+            # same overnight floor as the city pages (yesterday until 5 AM
+            # Pacific, then today) and the same clock-end hide (parseable
+            # end_time leaves one hour after; Late / date-only keep the
+            # floor). SHORT_RUN still keeps a festival that started a few
+            # days ago and has not ended. Undated rows fail both branches
+            # on purpose.
             #
             # 2026-12-01 (LAF-124): Manage Events city dropdown needs a cheap
             # city-count summary first, then pages of 25 for the selected
