@@ -12,7 +12,7 @@ const rowSrc = readFileSync(
   'utf8'
 );
 const accountsPageSrc = readFileSync(
-  join(here, '../pages/admin/index.tsx'),
+  join(here, '../pages/admin/accounts/index.tsx'),
   'utf8'
 );
 const sidebarSrc = readFileSync(
@@ -129,22 +129,24 @@ test('admin menu drops Details and keeps the other items', () => {
     /onTabClickedHandler\('details', '\/admin\/details'\)/
   );
   assert.doesNotMatch(sidebarSrc, />\s*Details\s*</);
-  assert.match(sidebarSrc, /onTabClickedHandler\('accounts', '\/admin'\)/);
-  assert.match(sidebarSrc, /onTabClickedHandler\('events', '\/admin\/events'\)/);
-  assert.match(sidebarSrc, /onTabClickedHandler\('users', '\/admin\/users'\)/);
-  assert.match(sidebarSrc, /onTabClickedHandler\('errors', '\/admin\/errors'\)/);
-  assert.match(sidebarSrc, /onTabClickedHandler\('runs', '\/admin\/runs'\)/);
-  assert.match(
-    sidebarSrc,
-    /onTabClickedHandler\('duplicates', '\/admin\/duplicates'\)/
-  );
-  assert.match(
-    sidebarSrc,
-    /onTabClickedHandler\('feedback', '\/admin\/feedback'\)/
-  );
-  assert.match(
-    sidebarSrc,
-    /onTabClickedHandler\('settings', '\/admin\/settings'\)/
-  );
+  // 2026-12-13: sidebar order lives in adminMenu.ts; items stay present.
+  assert.match(sidebarSrc, /adminNavItemsForAccess/);
+  const menuSrc = readFileSync(join(here, './adminMenu.ts'), 'utf8');
+  assert.match(menuSrc, /page: 'accounts'/);
+  assert.match(menuSrc, /href: ADMIN_ACCOUNTS_PATH/);
+  assert.match(menuSrc, /page: 'events'/);
+  assert.match(menuSrc, /href: ADMIN_LANDING_PATH/);
+  assert.match(menuSrc, /page: 'users'/);
+  assert.match(menuSrc, /href: '\/admin\/users'/);
+  assert.match(menuSrc, /page: 'errors'/);
+  assert.match(menuSrc, /href: '\/admin\/errors'/);
+  assert.match(menuSrc, /page: 'runs'/);
+  assert.match(menuSrc, /href: '\/admin\/runs'/);
+  assert.match(menuSrc, /page: 'duplicates'/);
+  assert.match(menuSrc, /href: '\/admin\/duplicates'/);
+  assert.match(menuSrc, /page: 'feedback'/);
+  assert.match(menuSrc, /href: '\/admin\/feedback'/);
+  assert.match(menuSrc, /page: 'settings'/);
+  assert.match(menuSrc, /href: '\/admin\/settings'/);
   assert.match(sidebarSrc, />\s*Logout\s*</);
 });
