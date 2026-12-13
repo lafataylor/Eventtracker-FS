@@ -8,9 +8,16 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   EVENT_DETAILS_SWIPE_MIN_PX,
+  EVENT_DETAILS_SWIPE_SLIDE_MS,
   browseListForOpenedEvent,
   concatBrowseSections,
+  eventDetailsPrefersReducedMotion,
   eventDetailsSwipeDirection,
+  eventDetailsSwipeDragX,
+  eventDetailsSwipeEnterFromX,
+  eventDetailsSwipeExitX,
+  eventDetailsSwipeSheetStyle,
+  eventDetailsSwipeShouldFollowPointer,
   neighborBrowseEvent,
   registerBrowseSection,
   resetBrowseSectionsForTests,
@@ -21,6 +28,10 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const eventDetailsSrc = readFileSync(
   join(here, '../components/Dashboard/EventDetails.tsx'),
+  'utf8'
+);
+const swipeHelperSrc = readFileSync(
+  join(here, './eventDetailsSwipe.ts'),
   'utf8'
 );
 const eventsSectionSrc = readFileSync(
@@ -154,6 +165,85 @@ test('swipe is ignored in edit mode and while a nested dialog is open', () => {
   );
 });
 
+test('horizontal drag follows the finger; vertical scroll does not', () => {
+  assert.equal(
+    eventDetailsSwipeShouldFollowPointer(100, 80, 112, 82),
+    true
+  );
+  assert.equal(
+    eventDetailsSwipeShouldFollowPointer(100, 80, 104, 82),
+    false
+  );
+  assert.equal(
+    eventDetailsSwipeShouldFollowPointer(100, 40, 130, 90),
+    false
+  );
+});
+
+test('drag offset follows the pointer when a neighbor exists', () => {
+  assert.equal(eventDetailsSwipeDragX(-72, true), -72);
+  assert.equal(eventDetailsSwipeDragX(64, true), 64);
+});
+
+test('first and last events resist the drag instead of sliding away', () => {
+  const resisted = eventDetailsSwipeDragX(-80, false);
+  assert.ok(resisted < 0);
+  assert.ok(Math.abs(resisted) < 80);
+  assert.equal(eventDetailsSwipeDragX(0, false), 0);
+});
+
+test('exit and enter slides follow left-next / right-previous', () => {
+  assert.ok(eventDetailsSwipeExitX('next', 360) < 0);
+  assert.ok(eventDetailsSwipeExitX('prev', 360) > 0);
+  assert.ok(eventDetailsSwipeEnterFromX('next', 360) > 0);
+  assert.ok(eventDetailsSwipeEnterFromX('prev', 360) < 0);
+});
+
+test('idle sheet has no leftover transform; reduced motion skips the slide', () => {
+  assert.deepEqual(
+    eventDetailsSwipeSheetStyle({
+      offsetX: 0,
+      animating: false,
+      reducedMotion: false,
+    }),
+    {}
+  );
+  assert.deepEqual(
+    eventDetailsSwipeSheetStyle({
+      offsetX: -40,
+      animating: false,
+      reducedMotion: true,
+    }),
+    {}
+  );
+  const dragging = eventDetailsSwipeSheetStyle({
+    offsetX: -40,
+    animating: false,
+    reducedMotion: false,
+  });
+  assert.equal(dragging.transform, 'translateX(-40px)');
+  assert.equal(dragging.transition, 'none');
+  const sliding = eventDetailsSwipeSheetStyle({
+    offsetX: -400,
+    animating: true,
+    reducedMotion: false,
+  });
+  assert.equal(sliding.transform, 'translateX(-400px)');
+  assert.match(sliding.transition || '', new RegExp(`${EVENT_DETAILS_SWIPE_SLIDE_MS}ms`));
+});
+
+test('reduced-motion helper reads prefers-reduced-motion', () => {
+  assert.equal(
+    eventDetailsPrefersReducedMotion(() => ({ matches: true }) as MediaQueryList),
+    true
+  );
+  assert.equal(
+    eventDetailsPrefersReducedMotion(() => ({ matches: false }) as MediaQueryList),
+    false
+  );
+  assert.equal(eventDetailsPrefersReducedMotion(), false);
+});
+
 test('EventDetails wires swipe navigation without dropping close or flyer tap', () => {
   assert.match(eventDetailsSrc, /eventDetailsSwipeDirection/);
   assert.match(eventDetailsSrc, /neighborBrowseEvent/);
@@ -170,6 +260,26 @@ test('EventDetails wires swipe navigation without dropping close or flyer tap', 
   // Capturing the pointer on the sheet retargets mouse clicks away from
   // the flyer, close X, heart, and copy button.
   assert.doesNotMatch(eventDetailsSrc, /setPointerCapture/);
+});
+
+test('EventDetails slides the open card and does not preload a stack', () => {
+  assert.match(eventDetailsSrc, /eventDetailsSwipeShouldFollowPointer/);
+  assert.match(eventDetailsSrc, /eventDetailsSwipeDragX/);
+  assert.match(eventDetailsSrc, /eventDetailsSwipeSheetStyle/);
+  assert.match(eventDetailsSrc, /eventDetailsPrefersReducedMotion/);
+  assert.match(eventDetailsSrc, /eventDetailsSwipeExitX/);
+  assert.match(eventDetailsSrc, /eventDetailsSwipeEnterFromX/);
+  assert.match(eventDetailsSrc, /pointermove/);
+  // One sheet only. A Tinder stack of neighbor cards would bog the page down.
+  assert.equal((eventDetailsSrc.match(/<EventDetails/g) || []).length, 0);
+  assert.doesNotMatch(eventDetailsSrc, /preload/i);
+  assert.doesNotMatch(
+    eventDetailsSrc,
+    /browseListForOpenedEvent\([\s\S]{0,240}\.map\(/
+  );
+  assert.match(swipeHelperSrc, /willChange/);
+  // Edit mode still cannot swipe, so the slide helpers stay behind the same gate.
+  assert.match(eventDetailsSrc, /shouldHandleEventDetailsSwipe/);
 });
 
 test('EventsSection publishes the rendered list order for details swipe', () => {

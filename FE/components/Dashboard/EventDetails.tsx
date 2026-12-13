@@ -125,8 +125,15 @@ import {
   viewOriginalPostLabel,
 } from '../../utils/eventDetailsLayout';
 import {
+  EVENT_DETAILS_SWIPE_SLIDE_MS,
   browseListForOpenedEvent,
+  eventDetailsPrefersReducedMotion,
   eventDetailsSwipeDirection,
+  eventDetailsSwipeDragX,
+  eventDetailsSwipeEnterFromX,
+  eventDetailsSwipeExitX,
+  eventDetailsSwipeSheetStyle,
+  eventDetailsSwipeShouldFollowPointer,
   neighborBrowseEvent,
   shouldHandleEventDetailsSwipe,
 } from '../../utils/eventDetailsSwipe';
@@ -173,10 +180,190 @@ function EventDetails({
   const [newImageUrl, setNewImageUrl] = useState<null | string>(null);
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const swipeConsumedRef = useRef(false);
+  const swipePointerIdRef = useRef<number | null>(null);
+  const swipeFollowRef = useRef(false);
+  const swipeBusyRef = useRef(false);
+  const swipeTimerRef = useRef<number | null>(null);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const swipeGateRef = useRef({
+    isEdit,
+    imageDialogOpen: false,
+    mapDialogOpen: false,
+    feedbackDialogOpen: false,
+    event: eventDetailsDialog.event as Event | null,
+  });
+  const [swipeOffsetX, setSwipeOffsetX] = useState(0);
+  const swipeOffsetXRef = useRef(0);
+  const [swipeAnimating, setSwipeAnimating] = useState(false);
+  const [swipeReducedMotion, setSwipeReducedMotion] = useState(false);
+  const swipeReducedMotionRef = useRef(false);
+  swipeReducedMotionRef.current = swipeReducedMotion;
+
+  const applySwipeOffset = (next: number) => {
+    swipeOffsetXRef.current = next;
+    setSwipeOffsetX(next);
+  };
+
+  swipeGateRef.current = {
+    isEdit,
+    imageDialogOpen: Boolean(imageDialog?.imgURL),
+    mapDialogOpen: isMapDialogOpen,
+    feedbackDialogOpen: Boolean(feedbackDialog?.eventId),
+    event: eventDetailsDialog.event as Event | null,
+  };
+
+  const canSwipeNow = () =>
+    shouldHandleEventDetailsSwipe({
+      isEdit: swipeGateRef.current.isEdit,
+      imageDialogOpen: swipeGateRef.current.imageDialogOpen,
+      mapDialogOpen: swipeGateRef.current.mapDialogOpen,
+      feedbackDialogOpen: swipeGateRef.current.feedbackDialogOpen,
+    });
+
+  const clearSwipeTimer = () => {
+    if (swipeTimerRef.current != null) {
+      window.clearTimeout(swipeTimerRef.current);
+      swipeTimerRef.current = null;
+    }
+  };
+
+  const resetSwipeMotion = () => {
+    clearSwipeTimer();
+    swipeBusyRef.current = false;
+    swipeFollowRef.current = false;
+    swipePointerIdRef.current = null;
+    swipeStartRef.current = null;
+    setSwipeAnimating(false);
+    applySwipeOffset(0);
+  };
+
+  const snapSwipeBack = () => {
+    swipeFollowRef.current = false;
+    if (swipeReducedMotionRef.current || swipeOffsetXRef.current === 0) {
+      setSwipeAnimating(false);
+      applySwipeOffset(0);
+      return;
+    }
+    setSwipeAnimating(true);
+    applySwipeOffset(0);
+    clearSwipeTimer();
+    swipeTimerRef.current = window.setTimeout(() => {
+      swipeTimerRef.current = null;
+      setSwipeAnimating(false);
+    }, EVENT_DETAILS_SWIPE_SLIDE_MS);
+  };
+
+  const detachSwipeWindowListenersRef = useRef<(() => void) | null>(null);
+
+  const finishEventDetailsSwipe = (clientX: number, clientY: number) => {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    swipePointerIdRef.current = null;
+    swipeFollowRef.current = false;
+    if (detachSwipeWindowListenersRef.current) {
+      detachSwipeWindowListenersRef.current();
+      detachSwipeWindowListenersRef.current = null;
+    }
+    const current = swipeGateRef.current.event;
+    // pointerup can fire on the sheet and again on window. The first call
+    // owns the gesture; a second call must not snap the slide away.
+    if (!start || !current) {
+      return;
+    }
+    if (swipeBusyRef.current) return;
+    if (!canSwipeNow()) {
+      snapSwipeBack();
+      return;
+    }
+    const direction = eventDetailsSwipeDirection(
+      start.x,
+      start.y,
+      clientX,
+      clientY
+    );
+    if (!direction) {
+      snapSwipeBack();
+      return;
+    }
+    const list = browseListForOpenedEvent(current.id, current) as Event[];
+    const neighbor = neighborBrowseEvent(list, current.id, direction);
+    swipeConsumedRef.current = true;
+    if (!neighbor) {
+      snapSwipeBack();
+      return;
+    }
+    const openNeighbor = () => {
+      showEvent({
+        ...neighbor,
+        viewing_language: neighbor.viewing_language || current.viewing_language,
+      })(dispatch);
+      if (router.query.event) {
+        router.replace(
+          {
+            pathname: router.pathname,
+            query: { ...router.query, event: String(neighbor.id) },
+          },
+          undefined,
+          { shallow: true }
+        );
+      }
+    };
+    if (swipeReducedMotionRef.current) {
+      openNeighbor();
+      setSwipeAnimating(false);
+      applySwipeOffset(0);
+      return;
+    }
+    swipeBusyRef.current = true;
+    const width = sheetRef.current?.offsetWidth || 360;
+    setSwipeAnimating(true);
+    applySwipeOffset(eventDetailsSwipeExitX(direction, width));
+    clearSwipeTimer();
+    swipeTimerRef.current = window.setTimeout(() => {
+      openNeighbor();
+      setSwipeAnimating(false);
+      applySwipeOffset(eventDetailsSwipeEnterFromX(direction, width));
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          setSwipeAnimating(true);
+          applySwipeOffset(0);
+          swipeTimerRef.current = window.setTimeout(() => {
+            swipeTimerRef.current = null;
+            swipeBusyRef.current = false;
+            setSwipeAnimating(false);
+          }, EVENT_DETAILS_SWIPE_SLIDE_MS);
+        });
+      });
+    }, EVENT_DETAILS_SWIPE_SLIDE_MS);
+  };
+
+  useEffect(() => {
+    setSwipeReducedMotion(eventDetailsPrefersReducedMotion());
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = () => setSwipeReducedMotion(media.matches);
+    if (media.addEventListener) {
+      media.addEventListener('change', onChange);
+      return () => media.removeEventListener('change', onChange);
+    }
+    media.addListener(onChange);
+    return () => media.removeListener(onChange);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearSwipeTimer();
+      if (detachSwipeWindowListenersRef.current) {
+        detachSwipeWindowListenersRef.current();
+        detachSwipeWindowListenersRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (eventDetailsDialog.event == null) {
       setUpdatedEvent(null);
+      resetSwipeMotion();
       return;
     }
     // Keep in-progress admin edits on the same event. A swipe to another
@@ -214,6 +401,11 @@ function EventDetails({
   // deep links (?event=) just clear the query and stay put (LAF-183).
   const closeDetails = () => {
     setNewImageUrl(null);
+    resetSwipeMotion();
+    if (detachSwipeWindowListenersRef.current) {
+      detachSwipeWindowListenersRef.current();
+      detachSwipeWindowListenersRef.current = null;
+    }
     makePageScrollable();
     setIsMapDialogOpen(false);
     hideImage()(dispatch);
@@ -782,11 +974,18 @@ function EventDetails({
         }}
       >
         <div
+          ref={sheetRef}
           className={
-            'bg-slate-black z-20 max-w-6xl mx-auto w-full flex flex-col p-4 sm:p-5 pb-8 lg:rounded-2xl rounded-2xl shadow-[8px_8px_32px_rgba(0,0,0,0.25)] shadow-transparent-black overflow-auto touch-pan-y ' +
+            'bg-slate-black z-20 max-w-6xl mx-auto w-full flex flex-col p-4 sm:p-5 pb-8 lg:rounded-2xl rounded-2xl shadow-[8px_8px_32px_rgba(0,0,0,0.25)] shadow-transparent-black overflow-auto ' +
+            (swipeFollowRef.current ? 'touch-none ' : 'touch-pan-y ') +
             (isEdit ? '' : 'select-none ') +
             adminEventsDenseEditSheetClass(denseAdminChrome)
           }
+          style={eventDetailsSwipeSheetStyle({
+            offsetX: swipeOffsetX,
+            animating: swipeAnimating,
+            reducedMotion: swipeReducedMotion,
+          })}
           onClick={(e) => {
             e.stopPropagation();
             if (swipeConsumedRef.current) {
@@ -809,60 +1008,96 @@ function EventDetails({
           }}
           onPointerDown={(e) => {
             if (e.pointerType === 'mouse' && e.button !== 0) return;
+            if (swipeBusyRef.current) return;
             swipeStartRef.current = { x: e.clientX, y: e.clientY };
+            swipePointerIdRef.current = e.pointerId;
             swipeConsumedRef.current = false;
+            swipeFollowRef.current = false;
+            if (detachSwipeWindowListenersRef.current) {
+              detachSwipeWindowListenersRef.current();
+            }
+            const onMove = (ev: PointerEvent) => {
+              if (swipePointerIdRef.current !== ev.pointerId) return;
+              const start = swipeStartRef.current;
+              if (!start || swipeBusyRef.current) return;
+              if (!canSwipeNow()) return;
+              if (swipeReducedMotionRef.current) return;
+              if (
+                !eventDetailsSwipeShouldFollowPointer(
+                  start.x,
+                  start.y,
+                  ev.clientX,
+                  ev.clientY
+                )
+              ) {
+                return;
+              }
+              swipeFollowRef.current = true;
+              const dx = ev.clientX - start.x;
+              const current = swipeGateRef.current.event;
+              if (!current) return;
+              const direction = dx < 0 ? 'next' : 'prev';
+              const list = browseListForOpenedEvent(
+                current.id,
+                current
+              ) as Event[];
+              const neighbor = neighborBrowseEvent(
+                list,
+                current.id,
+                direction
+              );
+              setSwipeAnimating(false);
+              applySwipeOffset(
+                eventDetailsSwipeDragX(dx, Boolean(neighbor))
+              );
+            };
+            const onUp = (ev: PointerEvent) => {
+              if (
+                swipePointerIdRef.current != null &&
+                ev.pointerId !== swipePointerIdRef.current
+              ) {
+                return;
+              }
+              finishEventDetailsSwipe(ev.clientX, ev.clientY);
+            };
+            const onCancel = () => {
+              if (detachSwipeWindowListenersRef.current) {
+                detachSwipeWindowListenersRef.current();
+                detachSwipeWindowListenersRef.current = null;
+              }
+              swipeStartRef.current = null;
+              swipePointerIdRef.current = null;
+              snapSwipeBack();
+            };
+            const onTouchMove = (ev: TouchEvent) => {
+              // Once the card is following, keep the sheet from scrolling
+              // under the finger. React's delegated touchmove is passive.
+              if (swipeFollowRef.current) ev.preventDefault();
+            };
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerup', onUp);
+            window.addEventListener('pointercancel', onCancel);
+            window.addEventListener('touchmove', onTouchMove, {
+              passive: false,
+            });
+            detachSwipeWindowListenersRef.current = () => {
+              window.removeEventListener('pointermove', onMove);
+              window.removeEventListener('pointerup', onUp);
+              window.removeEventListener('pointercancel', onCancel);
+              window.removeEventListener('touchmove', onTouchMove);
+            };
           }}
           onPointerUp={(e) => {
-            const start = swipeStartRef.current;
-            swipeStartRef.current = null;
-            if (!start || !eventDetailsDialog.event) return;
-            if (
-              !shouldHandleEventDetailsSwipe({
-                isEdit,
-                imageDialogOpen: Boolean(imageDialog?.imgURL),
-                mapDialogOpen: isMapDialogOpen,
-                feedbackDialogOpen: Boolean(feedbackDialog?.eventId),
-              })
-            ) {
-              return;
-            }
-            const direction = eventDetailsSwipeDirection(
-              start.x,
-              start.y,
-              e.clientX,
-              e.clientY
-            );
-            if (!direction) return;
-            const list = browseListForOpenedEvent(
-              eventDetailsDialog.event.id,
-              eventDetailsDialog.event
-            ) as Event[];
-            const neighbor = neighborBrowseEvent(
-              list,
-              eventDetailsDialog.event.id,
-              direction
-            );
-            swipeConsumedRef.current = true;
-            if (!neighbor) return;
-            showEvent({
-              ...neighbor,
-              viewing_language:
-                neighbor.viewing_language ||
-                eventDetailsDialog.event.viewing_language,
-            })(dispatch);
-            if (router.query.event) {
-              router.replace(
-                {
-                  pathname: router.pathname,
-                  query: { ...router.query, event: String(neighbor.id) },
-                },
-                undefined,
-                { shallow: true }
-              );
-            }
+            finishEventDetailsSwipe(e.clientX, e.clientY);
           }}
           onPointerCancel={() => {
             swipeStartRef.current = null;
+            swipePointerIdRef.current = null;
+            if (detachSwipeWindowListenersRef.current) {
+              detachSwipeWindowListenersRef.current();
+              detachSwipeWindowListenersRef.current = null;
+            }
+            snapSwipeBack();
           }}
         >
           {/* Title + heart + close — matches mock header */}
