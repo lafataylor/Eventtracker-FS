@@ -50,9 +50,12 @@ class Event(models.Model):
     # 64-bit dhash of the flyer (16 hex chars). NULL = never hashed (backlog,
     # missing image, or decode failure). Compared by Hamming distance in the
     # wide net: same local day + <=6 bits -> flag for review, never auto-merge.
-    # Same image on another day is a series, not a duplicate. Filled by
-    # compute_image_hashes, not the scraper (2026-09-22). Measured on 74 of
-    # the owner's real pairs: about 3 in 100 candidates share artwork.
+    # Same image on another day is a series, not a duplicate. Filled when
+    # the flyer is saved or replaced (2026-12-13: ingest used to leave this
+    # NULL, and matching never opened orig_thumb). compute_image_hashes
+    # still fills rows that are already empty, including past rows with
+    # --all. Measured on 74 of the owner's real pairs: about 3 in 100
+    # candidates share artwork.
     image_dhash = models.CharField(max_length=16, null=True, blank=True)
     is_event = models.BooleanField(default=False, null=True)
     age_barrier = models.CharField(max_length=255, null=True)
