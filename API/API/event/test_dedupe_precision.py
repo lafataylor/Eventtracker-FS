@@ -17,6 +17,7 @@ from event.dedupe import (
     FUZZY_THRESHOLD,
     candidate_pair_score,
     comparison_name,
+    distinctive_titles,
     event_signature,
     matching_artists,
     pair_reason,
@@ -26,6 +27,7 @@ from event.dedupe import (
     similar_flyer,
     title_cores,
     usable_dhash,
+    wide_net_merge_score,
     wide_net_reason,
 )
 from event.models import Event, EventMatch, Venue
@@ -232,6 +234,137 @@ class PrimaryEvidenceUnitTests(TestCase):
         self.assertIsNone(wide_net_reason(a, b))
         self.assertIsNone(candidate_pair_score(a, b))
 
+    def test_sunday_night_partial_title_is_not_primary(self):
+        # Owner 2026-12-13 Duplicates: "Sunday Night" at Il Salotto (9pm)
+        # vs "PULSE Sunday Night at Vault Bali" at Vault Bali (10pm).
+        # Different flyers and rooms. After venue-word strip the cores are
+        # "sunday night" / "pulse sunday night"; token_sort is 80, so the
+        # old same-title path queued a Title chip. Shared words are the
+        # whole of one title and only part of the other. With no flyer,
+        # venue, or lineup agreement that overlap is not a duplicate.
+        from event.ingest import normalize_text
+        a = self._sig(
+            id=1,
+            name=normalize_text('Sunday Night'),
+            venue_name=normalize_text('Il Salotto'),
+            venue=normalize_text('Il Salotto'),
+            start_time=normalize_text('9:00 PM'),
+            city_metros=frozenset({'Bali'}),
+        )
+        b = self._sig(
+            id=2,
+            name=normalize_text('PULSE Sunday Night at Vault Bali'),
+            venue_name=normalize_text('Vault Bali'),
+            venue=normalize_text('Vault Bali'),
+            start_time=normalize_text('10:00 PM'),
+            poster=8,
+            city_metros=frozenset({'Bali'}),
+        )
+        self.assertEqual(title_cores(a, b), ('sunday night', 'pulse sunday night'))
+        self.assertFalse(distinctive_titles(a, b))
+        self.assertNotIn('title', primary_signals(a, b))
+        self.assertEqual(score_pair(a, b), 0.0)
+        self.assertIsNone(wide_net_reason(a, b))
+        self.assertIsNone(candidate_pair_score(a, b))
+
+    def test_same_whole_title_still_counts_across_venues(self):
+        from event.ingest import normalize_text
+        a = self._sig(
+            id=1, name=normalize_text('Sunday Night'),
+            venue_name=normalize_text('Il Salotto'),
+            venue=normalize_text('Il Salotto'),
+            city_metros=frozenset({'Bali'}),
+        )
+        b = self._sig(
+            id=2, name=normalize_text('Sunday Night'),
+            venue_name=normalize_text('Vault Bali'),
+            venue=normalize_text('Vault Bali'),
+            poster=8, city_metros=frozenset({'Bali'}),
+        )
+        self.assertTrue(distinctive_titles(a, b))
+        self.assertEqual(wide_net_reason(a, b), 'same_title')
+        self.assertIsNotNone(candidate_pair_score(a, b))
+
+    def test_mixed_partial_title_flyer_and_lineup_queues_across_venues(self):
+        # Owner follow-up 2026-12-13: some shared title words, somewhat
+        # similar flyers, and lineups that share some names are enough
+        # for review even at different rooms. Review only.
+        from event.ingest import normalize_text
+        base = '0123456789abcdef'
+        a = self._sig(
+            id=1,
+            name=normalize_text('Sunday Night Session'),
+            artist=normalize_text('Diplo'),
+            venue_name=normalize_text('Il Salotto'),
+            venue=normalize_text('Il Salotto'),
+            image_dhash=base,
+            city_metros=frozenset({'Bali'}),
+        )
+        b = self._sig(
+            id=2,
+            name=normalize_text('PULSE Sunday Session'),
+            artist=normalize_text('Diplo, Four Tet'),
+            venue_name=normalize_text('Vault Bali'),
+            venue=normalize_text('Vault Bali'),
+            image_dhash=_flip_bits(base, 14),
+            poster=8,
+            city_metros=frozenset({'Bali'}),
+        )
+        self.assertFalse(distinctive_titles(a, b))
+        self.assertFalse(matching_artists(a, b))
+        self.assertEqual(
+            wide_net_reason(a, b), 'mixed_title_flyer_lineup')
+        self.assertIsNone(wide_net_merge_score(
+            'mixed_title_flyer_lineup', a, b))
+        score = candidate_pair_score(a, b)
+        self.assertIsNotNone(score)
+        self.assertLess(score, FUZZY_THRESHOLD)
+
+    def test_mixed_clues_alone_are_not_enough(self):
+        from event.ingest import normalize_text
+        base = '0123456789abcdef'
+        partial_a = self._sig(
+            id=1, name=normalize_text('Sunday Night Session'),
+            venue_name=normalize_text('Il Salotto'),
+            venue=normalize_text('Il Salotto'),
+            city_metros=frozenset({'Bali'}),
+        )
+        partial_b = self._sig(
+            id=2, name=normalize_text('PULSE Sunday Session'),
+            venue_name=normalize_text('Vault Bali'),
+            venue=normalize_text('Vault Bali'),
+            poster=8, city_metros=frozenset({'Bali'}),
+        )
+        self.assertIsNone(candidate_pair_score(partial_a, partial_b))
+
+        flyer_a = dict(partial_a, image_dhash=base, name=normalize_text('Alpha Night'))
+        flyer_b = dict(partial_b, image_dhash=_flip_bits(base, 14),
+                       name=normalize_text('Beta Party'))
+        self.assertIsNone(candidate_pair_score(flyer_a, flyer_b))
+
+        lineup_a = dict(partial_a, artist=normalize_text('Diplo'),
+                        name=normalize_text('Alpha Night'))
+        lineup_b = dict(partial_b, artist=normalize_text('Diplo, Four Tet'),
+                        name=normalize_text('Beta Party'))
+        self.assertIsNone(candidate_pair_score(lineup_a, lineup_b))
+
+        title_flyer_a = dict(partial_a, image_dhash=base)
+        title_flyer_b = dict(partial_b, image_dhash=_flip_bits(base, 14))
+        self.assertIsNone(candidate_pair_score(title_flyer_a, title_flyer_b))
+
+        title_lineup_a = dict(partial_a, artist=normalize_text('Diplo'))
+        title_lineup_b = dict(partial_b, artist=normalize_text('Diplo, Four Tet'))
+        self.assertIsNone(candidate_pair_score(title_lineup_a, title_lineup_b))
+
+        flyer_lineup_a = dict(
+            partial_a, name=normalize_text('Alpha Night'),
+            artist=normalize_text('Diplo'), image_dhash=base)
+        flyer_lineup_b = dict(
+            partial_b, name=normalize_text('Beta Party'),
+            artist=normalize_text('Diplo, Four Tet'),
+            image_dhash=_flip_bits(base, 14))
+        self.assertIsNone(candidate_pair_score(flyer_lineup_a, flyer_lineup_b))
+
 
 class PrecisionWideNetIntegrationTests(TestCase):
     def setUp(self):
@@ -436,3 +569,43 @@ class PrecisionWideNetIntegrationTests(TestCase):
         self.assertEqual(visible.count(), 1)
         self.assertEqual(Event.objects.filter(
             id__in=[a.id, b.id, c.id], suppressed=True).count(), 2)
+
+    def test_sunday_night_vs_pulse_is_not_queued(self):
+        # Same owner pair as the unit test, through detect_duplicates.
+        when_a = timezone.make_aware(datetime.combine(self.day, time(21, 0)))
+        when_b = timezone.make_aware(datetime.combine(self.day, time(22, 0)))
+        a = Event.objects.create(
+            name='Sunday Night', shortcode='SUNN1',
+            start_date=when_a, start_time='9:00 PM',
+            orig_link='https://www.instagram.com/p/SUNN1/',
+            poster=self.acct, is_event=True, is_duplicate=False,
+            suppressed=False, forLocation='Bali',
+            venue=Venue.objects.create(name='Il Salotto', city='Bali'))
+        b = Event.objects.create(
+            name='PULSE Sunday Night at Vault Bali', shortcode='PULS1',
+            start_date=when_b, start_time='10:00 PM',
+            orig_link='https://www.instagram.com/p/PULS1/',
+            poster=self.acct, is_event=True, is_duplicate=False,
+            suppressed=False, forLocation='Bali',
+            venue=Venue.objects.create(name='Vault Bali', city='Bali'))
+        self._run()
+        self.assertEqual(EventMatch.objects.count(), 0)
+        self.assertFalse(
+            EventMatch.objects.filter(
+                event_a__in=[a, b], event_b__in=[a, b]).exists())
+
+    def test_mixed_partial_title_flyer_lineup_queues_without_merge(self):
+        base = '0123456789abcdef'
+        a = self._ev(
+            'Sunday Night Session', 'MIX1', venue='Il Salotto',
+            artist='Diplo', image_dhash=base)
+        b = self._ev(
+            'PULSE Sunday Session', 'MIX2', venue='Vault Bali',
+            address='Vault 9', artist='Diplo, Four Tet',
+            image_dhash=_flip_bits(base, 14))
+        self._run()
+        self.assertTrue(
+            EventMatch.objects.filter(
+                event_a__in=[a, b], event_b__in=[a, b],
+                status='pending').exists())
+        self.assertEqual(Event.objects.filter(suppressed=True).count(), 0)

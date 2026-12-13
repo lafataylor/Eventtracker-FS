@@ -355,9 +355,13 @@ def score_pair(a, b):
     # MIN_TITLE_SIM on venue glue (owner false 82% Title+Place,
     # 2026-12-07), and leftover token_set treats subsets like "brunch" /
     # "bloody mary brunch" as 100.
-    title_sort = title_core_sort_ratio(a, b)
-    if title_sort < MIN_TITLE_SIM:
+    # Whole-title gate (owner 2026-12-13). token_sort of "sunday night" /
+    # "pulse sunday night" is 80, over MIN_TITLE_SIM, but the shared words
+    # are only part of the longer title. That is not title evidence unless
+    # the cores are the same whole title (Happy Hour at two rooms still is).
+    if not distinctive_titles(a, b):
         return 0.0
+    title_sort = title_core_sort_ratio(a, b)
     title_sim = max(title_core_set_ratio(a, b), title_sort)
 
     weighted, total = 0.0, 0.0
@@ -392,7 +396,7 @@ def same_post_is_redundant(a, b):
     while a false "redundant" hides a real event.
     """
     if a['name'] and b['name']:
-        if title_core_sort_ratio(a, b) < MIN_TITLE_SIM:
+        if not distinctive_titles(a, b):
             return False        # two different named events in one post
     elif (a['name'] or b['name']) and a['date'] and b['date'] \
             and a['date'] != b['date']:
@@ -491,6 +495,10 @@ SIMILAR_FLYER_REVIEW_SCORE = 80.0
 # alone (80). Owner 2026-12-02: place/time are supporting only — that path
 # is gone. Constant kept so older notes/tests naming the score still import.
 SAME_PLACE_DAY_REVIEW_SCORE = 80.0
+# Mixed partial title + somewhat similar flyer + shared lineup names.
+# Review only, and under FUZZY_THRESHOLD so the same-room auto-merge
+# path cannot hide the pair (owner 2026-12-13).
+MIXED_EVIDENCE_REVIEW_SCORE = 80.0
 
 
 def usable_dhash(value):
@@ -564,15 +572,85 @@ def matching_artists(a, b):
     return fuzz.token_set_ratio(aa, bb) >= DISTINCT_ARTIST_SIM
 
 
+def _title_tokens(core):
+    return set((core or '').split())
+
+
+def partial_title_overlap(a, b):
+    """True when the titles share words, but those words are not the whole title.
+
+    Owner 2026-12-13: "Sunday Night" vs "PULSE Sunday Night" shares
+    "sunday night", which is the whole shorter title and only part of the
+    longer one. token_sort of those cores is 80, so a sort bar alone still
+    called them the same title. Equal token sets (reorder, or a venue
+    suffix already stripped) are a whole-title match. No shared tokens
+    (OCR "Alexis Ley" / "Alex Isley") is not this partial case.
+    """
+    ca, cb = title_cores(a, b)
+    ta, tb = _title_tokens(ca), _title_tokens(cb)
+    if not (ta and tb) or ta == tb:
+        return False
+    return bool(ta & tb)
+
+
+def some_title_words_match(a, b):
+    """True when title cores share at least one word.
+
+    Weaker than distinctive_titles. Used only with flyer and lineup
+    support for the mixed review path (owner 2026-12-13).
+    """
+    ca, cb = title_cores(a, b)
+    return bool(_title_tokens(ca) & _title_tokens(cb))
+
+
+def lineups_share_some_names(a, b):
+    """True when both bills name at least one of the same tokens.
+
+    Weaker than matching_artists (bar 70). "Diplo" vs "Diplo, Four Tet"
+    shares a name and does not clear the matching-lineup bar.
+    """
+    aa = set((a.get('artist') or '').replace(',', ' ').split())
+    bb = set((b.get('artist') or '').replace(',', ' ').split())
+    return bool(aa and bb and (aa & bb))
+
+
+def flyers_somewhat_similar(a, b):
+    """Usable dhashes within the existing near-flyer ceiling.
+
+    Same MATCH / NEAR bit bars as same_flyer / similar_flyer. Does not
+    loosen image matching; it only asks whether the artwork is in that
+    band, without requiring title support first.
+    """
+    d = _flyer_hamming(a, b)
+    return d is not None and d <= DHASH_NEAR_BITS
+
+
+def mixed_review_evidence(a, b):
+    """Some shared title words + somewhat similar flyer + shared lineup names.
+
+    Owner 2026-12-13: queue for review even at different venues. Any one
+    clue alone is not enough. Whole-title pairs already have same_title.
+    """
+    if distinctive_titles(a, b):
+        return False
+    return (some_title_words_match(a, b)
+            and flyers_somewhat_similar(a, b)
+            and lineups_share_some_names(a, b))
+
+
 def distinctive_titles(a, b):
     """True when both sides have titles alike enough to be primary evidence.
 
     Compares title cores (venue / filler words stripped) with token_sort
     so a shared "at <venue>" suffix or a leftover subset token ("brunch"
-    inside "bloody mary brunch") is not primary on its own.
+    inside "bloody mary brunch") is not primary on its own. A shared
+    phrase that leaves extra words on either title is also not a whole
+    title (owner 2026-12-13).
     """
     na, nb = a.get('name') or '', b.get('name') or ''
     if not (na and nb):
+        return False
+    if partial_title_overlap(a, b):
         return False
     return title_core_sort_ratio(a, b) >= WIDE_TITLE_SIM
 
@@ -650,13 +728,15 @@ def wide_net_reason(a, b):
     if not a.get('local_date') or a.get('local_date') != b.get('local_date'):
         return None
     titled = bool(a['name'] and b['name'])
-    # Core sort ratio: do not let a shared venue suffix clear same_title
-    # (Ozomatli Live vs Open Mic Mondays raw sort ~70 at one room).
-    title_sim = title_core_sort_ratio(a, b) if titled else 0.0
+    # Whole-title match, not a shared phrase. A venue suffix must not
+    # clear same_title (Ozomatli Live vs Open Mic Mondays), and a partial
+    # overlap such as Sunday Night / PULSE Sunday Night must not either
+    # (owner 2026-12-13).
+    title_same = distinctive_titles(a, b) if titled else False
     place = same_place(a, b)
     if matching_artists(a, b) and (place or venue_anchor_applies(a, b)):
         return 'same_artists_same_place'
-    if titled and title_sim >= WIDE_TITLE_SIM:
+    if titled and title_same:
         # Same-looking title at one room, times not in conflict: one event
         # posted twice. Same title at TWO rooms stays 'same_title' (Happy
         # Hour) so a human sees it.
@@ -680,6 +760,8 @@ def wide_net_reason(a, b):
         return 'same_flyer'
     if similar_flyer(a, b):
         return 'similar_flyer'
+    if mixed_review_evidence(a, b):
+        return 'mixed_title_flyer_lineup'
     # same_place_day / same_place_untitled / same_place_same_time without
     # title or lineup agreement removed 2026-12-02: multiple weak signals
     # alone never qualify.
@@ -717,6 +799,8 @@ def wide_net_flag_score(reason, a, b):
         # Lineup primary + place support: under auto-merge when merge_score
         # is blocked (e.g. times conflict), still a strong review signal.
         return VENUE_ANCHOR_SCORE
+    if reason == 'mixed_title_flyer_lineup':
+        return MIXED_EVIDENCE_REVIEW_SCORE
     return WIDE_NET_SCORE
 
 
@@ -756,6 +840,7 @@ REASON_TO_CHIPS = {
     'same_place_similar_title': ('title', 'place'),
     'same_flyer': ('flyer',),
     'similar_flyer': ('flyer',),
+    'mixed_title_flyer_lineup': ('title', 'flyer'),
     'same_place_day': ('place', 'time'),
     'phash': ('flyer',),
     'fuzzy': ('title',),
@@ -811,7 +896,8 @@ def _driver_chip_ids(a, b, *, include_flyer=False):
     ids = []
     if include_flyer:
         ids.append('flyer')
-    if distinctive_titles(a, b) or matching_artists(a, b):
+    if (distinctive_titles(a, b) or matching_artists(a, b)
+            or some_title_words_match(a, b) or lineups_share_some_names(a, b)):
         ids.append('title')
     if same_place(a, b):
         ids.append('place')
@@ -827,7 +913,8 @@ def pair_reason_chips(match_type, a, b):
     what scoring used. Other combo codes keep REASON_TO_CHIPS.
     """
     code = pair_reason(match_type, a, b)
-    if code in ('same_flyer', 'similar_flyer', 'phash'):
+    if code in ('same_flyer', 'similar_flyer', 'phash',
+                'mixed_title_flyer_lineup'):
         ids = _driver_chip_ids(a, b, include_flyer=True) or ['flyer']
     elif code == 'fused':
         ids = _driver_chip_ids(a, b, include_flyer=bool(

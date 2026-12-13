@@ -61,7 +61,8 @@ class PairReasonTests(TestCase):
         live = {
             'same_title_same_place', 'same_title', 'same_artists_same_place',
             'same_place_near_title', 'same_place_similar_title',
-            'same_flyer', 'similar_flyer', 'exact_link', 'fused',
+            'same_flyer', 'similar_flyer', 'mixed_title_flyer_lineup',
+            'exact_link', 'fused',
         }
         legacy = {
             'same_place_untitled', 'same_place_same_time', 'same_place_day',

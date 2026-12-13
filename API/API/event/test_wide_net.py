@@ -195,18 +195,21 @@ class WideNetTests(TestCase):
         self.assertEqual(len(self._visible(a, b)), 1)
 
     def test_near_titles_on_the_same_day_are_flagged_even_when_the_venue_differs(self):
-        # Owner 2026-09-22: "title match could be more loose". token_sort of
-        # these is ~72, under the old 85 same-title bar, so a second post of
-        # one night never reached review when the venue strings also disagreed.
-        # Still FLAG only: two rooms might both be hosting a sunset rave.
+        # Owner 2026-09-22 loosened title match so "Sunset Rave at Foro" /
+        # "Sunset Rave Night" could flag. Owner 2026-12-13: a shared phrase
+        # that is only part of the titles is not a duplicate unless flyer,
+        # venue, or lineup agree. These cores are "sunset rave" /
+        # "sunset rave night" at two rooms, with no flyer or lineup, so
+        # the later rule keeps the pair off the review page. The same
+        # whole title at two rooms still flags (Happy Hour above).
         a = self._ev('Sunset Rave at Foro', 'RAV1', venue='Foro Uno',
                      address='Tonalá 23', city='Roma')
         b = self._ev('Sunset Rave Night', 'RAV2', venue='Main Hall Guapa',
                      address='Av. Insurgentes Sur 1391', city='Ciudad de México')
         self._assert_the_old_rule_misses(a, b)
         self._run()
-        self.assertTrue(self._pending(a, b))
-        self.assertEqual(Event.objects.filter(suppressed=True).count(), 0)
+        self.assertFalse(self._pending(a, b))
+        self.assertEqual(EventMatch.objects.count(), 0)
 
     def test_word_order_titles_at_one_place_auto_merge(self):
         # Title cores ("cumbia night" / "noche cumbia") sort ~75 — may
