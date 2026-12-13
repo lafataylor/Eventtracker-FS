@@ -576,6 +576,11 @@ def _title_tokens(core):
     return set((core or '').split())
 
 
+def _shared_title_tokens(a, b):
+    ca, cb = title_cores(a, b)
+    return _title_tokens(ca) & _title_tokens(cb)
+
+
 def partial_title_overlap(a, b):
     """True when the titles share words, but those words are not the whole title.
 
@@ -591,6 +596,17 @@ def partial_title_overlap(a, b):
     if not (ta and tb) or ta == tb:
         return False
     return bool(ta & tb)
+
+
+def real_partial_title(a, b):
+    """Partial overlap that is more than one shared core word.
+
+    Owner 2026-12-13: a weak shared word such as Sundays or Brunch is not
+    enough, even with a somewhat similar flyer. No phrase list: one shared
+    token is weak. "Sunday Night" / "PULSE Sunday Night" shares two words
+    and is a real partial title. It still needs another similarity to queue.
+    """
+    return partial_title_overlap(a, b) and len(_shared_title_tokens(a, b)) >= 2
 
 
 def some_title_words_match(a, b):
@@ -629,14 +645,15 @@ def mixed_review_evidence(a, b):
     """Partial title plus one other similarity. Review only.
 
     Owner 2026-12-13: do not require title words, a similar flyer, and a
-    shared lineup all at once. Same venue, a somewhat similar flyer, or
-    a shared lineup name is enough other similarity. A partial title
-    with none of those stays unflagged. Whole-title pairs already have
-    same_title. This path never auto-merges.
+    shared lineup all at once. A real partial title (more than one shared
+    core word) plus the same venue, a somewhat similar flyer, or a shared
+    lineup name can go to review. One weak shared word is not enough.
+    A partial title with no other similarity stays unflagged. This path
+    never auto-merges.
     """
     if distinctive_titles(a, b):
         return False
-    if not partial_title_overlap(a, b):
+    if not real_partial_title(a, b):
         return False
     return (same_place(a, b)
             or flyers_somewhat_similar(a, b)

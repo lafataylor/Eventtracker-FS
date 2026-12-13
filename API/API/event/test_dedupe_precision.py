@@ -395,6 +395,32 @@ class PrimaryEvidenceUnitTests(TestCase):
             image_dhash=_flip_bits(base, 14))
         self.assertIsNone(candidate_pair_score(flyer_lineup_a, flyer_lineup_b))
 
+    def test_weak_shared_word_is_not_a_real_partial_title(self):
+        # Owner 2026-12-13: Sundays / Brunch alone must not queue, even
+        # with a somewhat similar flyer. No phrase list: one shared core
+        # word is not a real partial title. Sunday Night / PULSE still
+        # shares two words, and stays unflagged when nothing else agrees.
+        from event.ingest import normalize_text
+        base = '0123456789abcdef'
+        pairs = [
+            ('Bossa Nova Sundays', 'Cafe One',
+             'Reggae Love Sundays', 'Cafe Two', 22),
+            ('Mamma Ricotta Bloody Mary Brunch', 'Mamma Ricotta',
+             'Hot Cakes Brunch', 'Hot Cakes', 20),
+        ]
+        for na, va, nb, vb, bits in pairs:
+            with self.subTest(pair='%s vs %s' % (na, nb)):
+                a = self._sig(
+                    id=1, name=normalize_text(na),
+                    venue_name=normalize_text(va), venue=normalize_text(va),
+                    image_dhash=base)
+                b = self._sig(
+                    id=2, name=normalize_text(nb),
+                    venue_name=normalize_text(vb), venue=normalize_text(vb),
+                    image_dhash=_flip_bits(base, bits), poster=8)
+                self.assertIsNone(wide_net_reason(a, b))
+                self.assertIsNone(candidate_pair_score(a, b))
+
 
 class PrecisionWideNetIntegrationTests(TestCase):
     def setUp(self):
@@ -493,10 +519,10 @@ class PrecisionWideNetIntegrationTests(TestCase):
                 self._run()
                 self.assertEqual(EventMatch.objects.count(), 0)
 
-    def test_partial_title_with_midband_flyer_queues_without_merge(self):
-        # Owner 2026-12-13 looser review: a shared title word plus a
-        # somewhat similar flyer can go to review. These two 2026-12-02
-        # flyer falses share "sundays" or "brunch". Review only.
+    def test_weak_shared_title_word_with_midband_flyer_stays_unflagged(self):
+        # Owner 2026-12-13: a shared word like Sundays or Brunch is not a
+        # real partial title. Even with a somewhat similar flyer these
+        # pairs stay off the review page.
         cases = [
             ('Bossa Nova Sundays', 'Cafe One', 'Reggae Love Sundays',
              'Cafe Two', 'BOS1', 'REG1', 22),
@@ -515,10 +541,7 @@ class PrecisionWideNetIntegrationTests(TestCase):
                              address='%s %s' % (vb, i + 50),
                              image_dhash=_flip_bits(base, bits))
                 self._run()
-                self.assertTrue(
-                    EventMatch.objects.filter(
-                        event_a__in=[a, b], event_b__in=[a, b],
-                        status='pending').exists())
+                self.assertEqual(EventMatch.objects.count(), 0)
                 self.assertEqual(
                     Event.objects.filter(suppressed=True).count(), 0)
 
