@@ -8,11 +8,12 @@ import GeneralFeedbackDialog from './GeneralFeedbackDialog';
 import { FaBars, FaChevronRight } from 'react-icons/fa';
 import {
   HiOutlineChatBubbleLeft,
+  HiOutlineGlobeAlt,
   HiOutlineHeart,
   HiOutlineHome,
   HiOutlineInformationCircle,
 } from 'react-icons/hi2';
-import { FiLogOut } from 'react-icons/fi';
+import { FiLogIn, FiLogOut } from 'react-icons/fi';
 import { cityPath, citySlugFromPath, DEFAULT_CITY_NAME } from '../../utils/utils';
 import {
   readUserDefaultCity,
@@ -166,6 +167,11 @@ const UserDropdown: React.FC<UserDropdownProps> = ({ isHomeSelected = false, isF
         : 'font-normal text-white hover:bg-gunmetal-gray'
     }`;
 
+  // 2026-12-13: public logged-out menu restyle. Same destinations; rows
+  // stay 44px so they remain easy to tap after the extra padding came off.
+  const loggedOutRowClass =
+    'flex min-h-[44px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[15px] hover:bg-white/5';
+
   if (hideDropdown) {
     return null;
   }
@@ -180,10 +186,8 @@ const UserDropdown: React.FC<UserDropdownProps> = ({ isHomeSelected = false, isF
           {initials}
         </button>}
         {true && <button
-            className={`ml-[-5px] md:ml-[0px] flex items-center justify-center w-10 h-10 text-beaming-orange ${
-              isOpen
-                ? 'rounded-lg border-2 border-beaming-orange'
-                : 'rounded-full'
+            className={`ml-[-5px] md:ml-[0px] flex items-center justify-center w-10 h-10 rounded-lg text-beaming-orange ${
+              isOpen ? 'bg-white/10' : ''
             }`}
             onClick={toggleDropdown}
             aria-expanded={isOpen}
@@ -193,7 +197,7 @@ const UserDropdown: React.FC<UserDropdownProps> = ({ isHomeSelected = false, isF
       </div>
 
       {isOpen && !isLoggedOut && (
-        <div className="absolute right-0 z-10 mt-3 w-[min(335px,72vw)] rounded-[20px] border border-[#3a3936] bg-slate-black shadow-lg">
+        <div className="absolute right-0 z-10 mt-3 w-[min(335px,72vw)] rounded-[20px] bg-[#303030] shadow-[0_10px_28px_rgba(0,0,0,0.38)]">
           <div className="px-2 pb-2 pt-1" role="menu" aria-orientation="vertical" aria-labelledby="options-menu">
             <div className="flex items-center gap-4 px-3 pb-3 pt-4">
               <div className="flex h-[62px] w-[62px] shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-beaming-orange-light to-beaming-orange text-xl font-bold uppercase text-white">
@@ -255,8 +259,10 @@ const UserDropdown: React.FC<UserDropdownProps> = ({ isHomeSelected = false, isF
                 }}
                 className={menuRowClass(isAboutSelected)}
               >
-                <HiOutlineInformationCircle className={`h-6 w-6 ${isAboutSelected ? 'text-beaming-orange' : 'text-white'}`} />
-                {language === 'es' ? 'Acerca de' : 'About / FAQ'}
+                <HiOutlineInformationCircle className={`h-6 w-6 ${isAboutSelected ? 'text-beaming-orange' : 'text-off-white'}`} />
+                <span className={isAboutSelected ? '' : 'text-off-white'}>
+                  {language === 'es' ? 'Acerca de' : 'About / FAQ'}
+                </span>
               </a>
             </div>
             <div className="mx-3 my-1 border-t border-[#3a3936]" />
@@ -280,35 +286,49 @@ const UserDropdown: React.FC<UserDropdownProps> = ({ isHomeSelected = false, isF
               </button>
             </div>
             <div className="mx-3 my-1 border-t border-[#3a3936]" />
-            <div className="flex flex-col items-center px-4 py-3 text-sm text-white">
-              {language != 'es' && <span className="text-xs text-white hover:cursor-pointer" onClick={() => handleLanguageChange('es')}>Switch to 🇲🇽 Español</span>}
-              {language == 'es' && <span className="text-xs text-white hover:cursor-pointer" onClick={() => handleLanguageChange('en')}>Switch to 🇺🇸 English</span>}
+            <div className="px-1">
+              <button
+                type="button"
+                onClick={() => handleLanguageChange(language === 'es' ? 'en' : 'es')}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-[15px] text-off-white hover:bg-gunmetal-gray"
+              >
+                <HiOutlineGlobeAlt className="h-6 w-6 text-off-white" />
+                {language === 'es' ? 'English' : 'Español'}
+              </button>
             </div>
           </div>
         </div>
       )}
 
       {isOpen && isLoggedOut && (
-        <div className="absolute right-0 z-10 mt-2 w-56 rounded-md shadow-lg bg-slate-black ring-1 ring-black ring-opacity-5 border border-2 border-midnight-transparent">
-          <div className="py-1" role="menu" aria-orientation="vertical" aria-labelledby="options-menu">
-            <div className="px-4 flex flex-col justify-between items-center py-2 pb-4 text-sm text-white">
+        <div className="absolute right-0 z-10 mt-2 w-[min(18.5rem,88vw)] rounded-xl bg-[#303030] shadow-[0_10px_28px_rgba(0,0,0,0.38)]">
+          <div className="px-1.5 py-1.5" role="menu" aria-orientation="vertical" aria-labelledby="options-menu">
+            <div className="flex flex-col items-start">
               <button
                 onClick={() => router.push(language === 'es' ? '/login/es' : '/login')}
-                className="block w-full text-left px-4 pt-2 pb-1 text-[16px] md:text-[16px] md:text-md font-semibold text-beaming-orange-light mx-3 w-[90%] text-center hover:bg-gray-100 mb-4"
+                className={`${loggedOutRowClass} min-h-[44px] whitespace-nowrap font-semibold text-beaming-orange`}
               >
+                <FiLogIn className="h-5 w-5 shrink-0 text-beaming-orange" />
                 {language === 'es' ? 'Iniciar sesión o registrarse' : 'Login or Sign Up'}
               </button>
-              
+              <div className="mx-2 my-0.5 w-[calc(100%-1rem)] border-t border-white/10" />
               <button
                 onClick={() => handleNavigation('/about')}
-                className={`block rounded-lg w-full text-left px-4  text-[14px] md:text-md font-semibold text-beaming-orange mx-3 w-[90%] text-center mb-5 ${isAboutSelected ? 'bg-gunmetal-gray mx-2 rounded-lg border border-2 border-midnight-transparent' : ''}`}
+                className={`${loggedOutRowClass} min-h-[44px] font-normal text-off-white ${
+                  isAboutSelected ? 'bg-white/5' : ''
+                }`}
               >
-                {language === 'es' ? 'Acerca de' : 'About/FAQ'}
+                <HiOutlineInformationCircle className="h-5 w-5 shrink-0 text-off-white" />
+                {language === 'es' ? 'Acerca de' : 'About / FAQ'}
               </button>
-
-              {language != 'es' && <span className="text-xs text-white text-beaming-orange-light hover:cursor-pointer" onClick={() => handleLanguageChange('es')}>Switch to 🇲🇽 Español</span>}
-              {language == 'es' && <span className="text-xs text-white text-beaming-orange-light hover:cursor-pointer" onClick={() => handleLanguageChange('en')}>Switch to 🇺🇸 English</span>}
-
+              <button
+                type="button"
+                onClick={() => handleLanguageChange(language === 'es' ? 'en' : 'es')}
+                className={`${loggedOutRowClass} min-h-[44px] font-normal text-off-white`}
+              >
+                <HiOutlineGlobeAlt className="h-5 w-5 shrink-0 text-off-white" />
+                {language === 'es' ? 'English' : 'Español'}
+              </button>
             </div>
           </div>
         </div>
