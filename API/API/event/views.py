@@ -11,6 +11,7 @@ from .visibility import (hide_pending_duplicate_extras,
                          pending_duplicate_loser_ids, reviewable_matches)
 from .management.commands.detect_duplicates import completeness
 from .dedupe import event_signature, pair_reason_payload
+from .fingerprint import fingerprint_flyer_change
 from .ingest import (build_source_key, coerce_int, normalize_poster_name,
                      normalize_text, resolve_venue, upsert_event)
 from django.db import transaction
@@ -810,6 +811,8 @@ class AdminEvent(APIView):
             if not updated_event:
                 return EventNotFound()
 
+            previous_thumb = updated_event.orig_thumb
+
             if "name" in event:
                 updated_event.name = event.get("name")
             if "venue" in event:
@@ -887,6 +890,9 @@ class AdminEvent(APIView):
                     updated_event.poster.user = "unknown"
 
             updated_event.save()
+            # Replacing the flyer must replace the fingerprint too. Matching
+            # reads image_dhash only (2026-12-13).
+            fingerprint_flyer_change(updated_event, previous_thumb)
 
             return Success()
         except:

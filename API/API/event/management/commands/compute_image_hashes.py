@@ -1,8 +1,9 @@
 """Fingerprint flyers so the wide net can match same artwork, same day.
 
-Does not touch the scraper. Default is upcoming rows only: past and undated
-flyers wait for --all. Expired image URLs and undecodable files are left
-NULL and retried on a later run.
+New saves hash on ingest (2026-12-13). This command still fills rows that
+are already empty: upcoming by default, past and undated with --all.
+Expired image URLs and undecodable files are left NULL and retried on a
+later run.
 
 The first production backfill (2026-11-08) died mid-run with no summary:
 an SSH session drop sends SIGHUP, and a flyer URL that dribbled bytes

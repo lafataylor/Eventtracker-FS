@@ -43,6 +43,8 @@ import unicodedata
 
 from django.db import IntegrityError, transaction
 
+from event.fingerprint import fingerprint_flyer_change
+
 
 def normalize_text(value):
     """Casefold, strip accents, collapse whitespace — for comparison only.
@@ -221,7 +223,9 @@ def upsert_event(event_model, source_key, shortcode, slide_index, defaults,
     aborting the whole batch with IntegrityError.
     """
     if not source_key:
-        return event_model.objects.create(**defaults), 'created'
+        obj = event_model.objects.create(**defaults)
+        fingerprint_flyer_change(obj, None)
+        return obj, 'created'
 
     create_defaults = dict(
         defaults,
@@ -240,8 +244,12 @@ def upsert_event(event_model, source_key, shortcode, slide_index, defaults,
         created = False
 
     if created:
+        # New flyer URL just landed. Hash it now so matching can see the
+        # picture on the next duplicate pass (2026-12-13).
+        fingerprint_flyer_change(obj, None)
         return obj, 'created'
 
+    previous_thumb = obj.orig_thumb
     if overwrite:
         # Human-initiated refresh (manual re-paste): the new extraction wins
         # over stale scraped values. Owner-resolution fields stay protected.
@@ -254,6 +262,7 @@ def upsert_event(event_model, source_key, shortcode, slide_index, defaults,
                 changed = True
         if changed:
             obj.save()
+        fingerprint_flyer_change(obj, previous_thumb)
         return obj, 'updated'
 
     # Only fill identity fields, never blank them: a re-ingest that omits the
@@ -264,4 +273,7 @@ def upsert_event(event_model, source_key, shortcode, slide_index, defaults,
         obj.source_slide_index = coerce_slide(slide_index)
     _coalesce_into(obj, defaults)
     obj.save()
+    # Nightly fill-empty: hash only when this pass actually wrote the flyer.
+    # An already-saved URL with a NULL hash stays for compute_image_hashes.
+    fingerprint_flyer_change(obj, previous_thumb)
     return obj, 'updated'
