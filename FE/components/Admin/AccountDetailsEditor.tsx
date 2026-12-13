@@ -30,6 +30,7 @@ const FIELD_LABELS: Record<string, string> = {
   ticket_link: 'Ticket Link',
   forLocation: 'For Location',
   genres: 'Genres',
+  offering: 'Offerings',
 };
 
 export function normalizeAccountDetail(
