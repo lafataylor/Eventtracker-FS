@@ -49,7 +49,8 @@ class Event(models.Model):
     orig_thumb = models.CharField(max_length=255, null=True)
     # 64-bit dhash of the flyer (16 hex chars). NULL = never hashed (backlog,
     # missing image, or decode failure). Compared by Hamming distance in the
-    # wide net: same local day + <=6 bits -> flag for review, never auto-merge.
+    # wide net: same local day + <=6 bits -> review. 2026-12-13: <=1 bit
+    # (98% of the 64 stored bits) auto-merges when the room and clock agree.
     # Same image on another day is a series, not a duplicate. Filled when
     # the flyer is saved or replaced (2026-12-13: ingest used to leave this
     # NULL, and matching never opened orig_thumb). compute_image_hashes

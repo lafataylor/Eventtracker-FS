@@ -471,9 +471,19 @@ WIDE_NET_SCORE = 85.0
 WIDE_MERGE_SCORE = 96.0
 # Same flyer, same local day. 6 bits is the JPEG/resize ceiling from
 # test_imagehash (2026-09-19: recompress/resize 0-1 bits, different flyers
-# 24-33). Sits in the wide net as FLAG only: a shared template at two
-# venues is a human decision, and the same image a week later is a series.
+# 24-33). 2-6 bits still FLAG only: a shared template at two venues is a
+# human decision, and the same image a week later is a series.
 DHASH_MATCH_BITS = 6
+# Owner 2026-12-13: auto-merge when the flyers are 98% similar or closer.
+# Flyer similarity is already Hamming distance on the stored 64-bit dhash
+# (matching reads image_dhash only). Map that onto a percent as agreeing
+# bits / 64: 0 bits = 100%, 1 bit = 63/64 = 98.4375%, 2 bits = 62/64 =
+# 96.875%. So 98% or closer is Hamming <= 1. Empty / unusable hashes stay
+# neutral (_flyer_hamming is None) and never auto-merge. 2 bits and looser
+# stay on the existing review path. Same room and aligned times still
+# gate the merge: a shared template at two venues, or two shows whose
+# clocks disagree, stays a human decision.
+DHASH_AUTO_MERGE_BITS = 1
 # Mid-band Hamming (MATCH < d ≤ MID). Synthetic obvious crops ~10–20 bits
 # (2026-11-17). Kept as a label for measurements / comments; mid no longer
 # shortcuts similar_flyer alone (owner 2026-12-02 / LAF-140).
@@ -538,6 +548,33 @@ def same_flyer(a, b):
     """
     d = _flyer_hamming(a, b)
     return d is not None and d <= DHASH_MATCH_BITS
+
+
+def near_identical_flyer(a, b):
+    """True when usable stored dhashes are 98% similar or closer.
+
+    See DHASH_AUTO_MERGE_BITS. Empty hashes return False.
+    """
+    d = _flyer_hamming(a, b)
+    return d is not None and d <= DHASH_AUTO_MERGE_BITS
+
+
+def flyer_auto_merge(a, b):
+    """True when a near-identical flyer may hide one listing unattended.
+
+    Owner 2026-12-13. The Lodge Room pair (103378 / 104491) has the same
+    stored hash, the same room, and the same clock, while titles and
+    stored lineups miss the older merge bars. Looser flyers stay on
+    review. Other duplicate rules stay: different rooms, clashing times,
+    a missing title, or an empty hash do not auto-merge from the flyer.
+    """
+    if not (a.get('name') and b.get('name')):
+        return False
+    if not a.get('local_date') or a.get('local_date') != b.get('local_date'):
+        return False
+    if not same_place(a, b) or not _times_aligned(a, b):
+        return False
+    return near_identical_flyer(a, b)
 
 
 def similar_flyer(a, b):
@@ -1033,12 +1070,19 @@ def candidate_pair_score(a, b):
         return None
     s = score_pair(a, b)
     if s >= FUZZY_THRESHOLD:
-        return round(s, 1)
-    reason = wide_net_reason(a, b)
-    if not reason:
-        return None
-    return (wide_net_merge_score(reason, a, b)
-            or wide_net_flag_score(reason, a, b))
+        score = round(s, 1)
+    else:
+        reason = wide_net_reason(a, b)
+        if not reason:
+            return None
+        score = (wide_net_merge_score(reason, a, b)
+                 or wide_net_flag_score(reason, a, b))
+    # 98% flyer (owner 2026-12-13) sits just over the nightly 95 bar.
+    # The pair may already be queued under another reason (Lodge Room
+    # leftover titles), so this bump is not tied to the same_flyer code.
+    if flyer_auto_merge(a, b):
+        return max(score, WIDE_MERGE_SCORE)
+    return score
 
 
 def find_fuzzy_pairs(signatures):
