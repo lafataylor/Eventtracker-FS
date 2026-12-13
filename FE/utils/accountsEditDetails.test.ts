@@ -83,6 +83,10 @@ test('phone details list stacks Mode and delete instead of hiding them off-scree
   assert.match(editorSrc, /sm:hidden/);
   assert.match(editorSrc, /hidden sm:/);
   assert.doesNotMatch(editorSrc, /min-w-\[32rem\]/);
+  // 2026-12-13: three list-field modes plus Save clipped Overwrite to "Ove"
+  // when Mode sat on the same phone row as the actions.
+  assert.match(editorSrc, /flex flex-col gap-2/);
+  assert.match(editorSrc, /whitespace-nowrap/);
 });
 
 test('Edit details dialog uses the opaque admin panel color', () => {
@@ -94,21 +98,24 @@ test('Edit details dialog uses the opaque admin panel color', () => {
   assert.doesNotMatch(editorSrc, /bg-slate-900 border border-stone-gray\/40/);
 });
 
-test('opened editor keeps field, value, Fallback/Enforce, Save, add, and delete', () => {
+test('opened editor keeps field, value, Fallback/Add/Overwrite, Save, add, and delete', () => {
+  // 2026-12-13: list fields split Enforce into Add and Overwrite. Saved
+  // Enforce rows still overwrite; the editor labels that mode Overwrite.
   assert.equal(existsSync(editorPath), true, 'missing shared details editor');
   const editorSrc = readFileSync(editorPath, 'utf8');
   assert.match(editorSrc, /Field/);
   assert.match(editorSrc, /Value/);
   assert.match(editorSrc, /Fallback/);
-  assert.match(editorSrc, /Enforce/);
+  assert.match(editorSrc, /Add/);
+  assert.match(editorSrc, /Overwrite/);
   assert.match(editorSrc, /Save/);
   assert.match(editorSrc, /Cancel/);
   assert.match(editorSrc, /Add detail/);
   assert.match(editorSrc, /Delete the "/);
   assert.match(editorSrc, /No details configured yet/);
   assert.match(editorSrc, /All fields have been configured for this account/);
-  assert.match(editorSrc, /always overwrites the AI value/);
   assert.match(editorSrc, /used only when AI extracts nothing/);
+  assert.doesNotMatch(editorSrc, /always overwrites the AI value/);
   assert.match(editorSrc, /createAccountDetail/);
   assert.match(editorSrc, /updateAccountDetail/);
   assert.match(editorSrc, /deleteAccountDetail/);

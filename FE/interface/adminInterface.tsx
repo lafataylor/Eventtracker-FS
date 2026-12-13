@@ -72,7 +72,8 @@ export interface RunScraperRequest {
 }
 
 // Account Details
-export type DetailMode = 'enforce' | 'fallback';
+// Stored `enforce` is Overwrite. `add` is list fields only (2026-12-13).
+export type DetailMode = 'enforce' | 'fallback' | 'add';
 
 export type DetailFieldName =
   | 'venue_name'

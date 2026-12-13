@@ -139,6 +139,8 @@ class AdminEventOfferingOverrideTests(TestCase):
         self.assertEqual(event.offering, 'Open Bar, Food')
 
     def test_enforce_overwrites_extracted_offering(self):
+        # Existing saved Enforce rows must keep replacing the flyer value.
+        # 2026-12-13: Add is a new mode; Enforce stays overwrite.
         AccountDetail.objects.create(
             account=self.acct, field_name='offering',
             value='Open Bar, Food', mode='enforce')
@@ -146,6 +148,61 @@ class AdminEventOfferingOverrideTests(TestCase):
         self.assertEqual(res.status_code, 200)
         event = Event.objects.get(shortcode='DgOfferEn1')
         self.assertEqual(event.offering, 'Open Bar, Food')
+
+    def test_add_appends_offering_and_keeps_flyer_values(self):
+        AccountDetail.objects.create(
+            account=self.acct, field_name='offering',
+            value='Open Bar, Food', mode='add')
+        res = self._post(self._base('DgOfferAdd1', offering='DJ Set'))
+        self.assertEqual(res.status_code, 200)
+        event = Event.objects.get(shortcode='DgOfferAdd1')
+        self.assertEqual(event.offering, 'DJ Set, Open Bar, Food')
+
+    def test_add_skips_offering_already_on_the_flyer(self):
+        AccountDetail.objects.create(
+            account=self.acct, field_name='offering',
+            value='Open Bar, Food', mode='add')
+        res = self._post(self._base(
+            'DgOfferAdd2', offering='DJ Set, Open Bar'))
+        self.assertEqual(res.status_code, 200)
+        event = Event.objects.get(shortcode='DgOfferAdd2')
+        self.assertEqual(event.offering, 'DJ Set, Open Bar, Food')
+
+    def test_add_does_not_duplicate_a_flyer_offering_case_insensitively(self):
+        AccountDetail.objects.create(
+            account=self.acct, field_name='offering',
+            value='open bar', mode='add')
+        res = self._post(self._base('DgOfferAdd3', offering='Open Bar'))
+        self.assertEqual(res.status_code, 200)
+        event = Event.objects.get(shortcode='DgOfferAdd3')
+        self.assertEqual(event.offering, 'Open Bar')
+
+    def test_add_fills_empty_offering_like_fallback(self):
+        AccountDetail.objects.create(
+            account=self.acct, field_name='offering',
+            value='Open Bar, Food', mode='add')
+        res = self._post(self._base('DgOfferAdd4', offering=None))
+        self.assertEqual(res.status_code, 200)
+        event = Event.objects.get(shortcode='DgOfferAdd4')
+        self.assertEqual(event.offering, 'Open Bar, Food')
+
+    def test_genres_enforce_still_overwrites(self):
+        AccountDetail.objects.create(
+            account=self.acct, field_name='genres',
+            value='house', mode='enforce')
+        res = self._post(self._base('DgGenreEn1', genres='techno'))
+        self.assertEqual(res.status_code, 200)
+        event = Event.objects.get(shortcode='DgGenreEn1')
+        self.assertEqual(event.genres, 'house')
+
+    def test_genres_add_appends_without_dropping_flyer_genres(self):
+        AccountDetail.objects.create(
+            account=self.acct, field_name='genres',
+            value='house', mode='add')
+        res = self._post(self._base('DgGenreAdd1', genres='techno'))
+        self.assertEqual(res.status_code, 200)
+        event = Event.objects.get(shortcode='DgGenreAdd1')
+        self.assertEqual(event.genres, 'techno, house')
 
     def test_genres_fallback_still_keeps_extracted_genres(self):
         AccountDetail.objects.create(
@@ -157,3 +214,84 @@ class AdminEventOfferingOverrideTests(TestCase):
         event = Event.objects.get(shortcode='DgGenreFb1')
         self.assertEqual(event.genres, 'techno')
         self.assertEqual(event.offering, 'DJ Set')
+
+    def test_single_value_enforce_still_overwrites_artist(self):
+        AccountDetail.objects.create(
+            account=self.acct, field_name='artist',
+            value='Resident DJ', mode='enforce')
+        res = self._post(self._base('DgArtistEn1', artist='Guest DJ'))
+        self.assertEqual(res.status_code, 200)
+        event = Event.objects.get(shortcode='DgArtistEn1')
+        self.assertEqual(event.artist, 'Resident DJ')
+
+
+class AccountDetailAddModeApiTests(TestCase):
+    def setUp(self):
+        u = User.objects.create(email='details-add@test.dev',
+                                usertype='admin')
+        self.tok = jwt.encode({'id': u.id}, 'secret', algorithm='HS256')
+        self.acct = Account.objects.create(user='clubteegee', is_personal=True)
+
+    def test_admin_can_save_add_on_offering(self):
+        res = self.client.post(
+            '/v1/admin/details/',
+            data={
+                'account_id': self.acct.id,
+                'field_name': 'offering',
+                'value': 'Open Bar',
+                'mode': 'add',
+            },
+            content_type='application/json',
+            HTTP_AUTHORIZATION='Token ' + self.tok,
+        )
+        self.assertEqual(res.status_code, 200)
+        detail = AccountDetail.objects.get(account=self.acct, field_name='offering')
+        self.assertEqual(detail.mode, 'add')
+        self.assertEqual(detail.value, 'Open Bar')
+
+    def test_admin_can_save_add_on_genres(self):
+        res = self.client.post(
+            '/v1/admin/details/',
+            data={
+                'account_id': self.acct.id,
+                'field_name': 'genres',
+                'value': 'house',
+                'mode': 'add',
+            },
+            content_type='application/json',
+            HTTP_AUTHORIZATION='Token ' + self.tok,
+        )
+        self.assertEqual(res.status_code, 200)
+        detail = AccountDetail.objects.get(account=self.acct, field_name='genres')
+        self.assertEqual(detail.mode, 'add')
+
+    def test_add_is_rejected_on_a_single_value_field(self):
+        res = self.client.post(
+            '/v1/admin/details/',
+            data={
+                'account_id': self.acct.id,
+                'field_name': 'artist',
+                'value': 'Resident DJ',
+                'mode': 'add',
+            },
+            content_type='application/json',
+            HTTP_AUTHORIZATION='Token ' + self.tok,
+        )
+        self.assertNotEqual(res.status_code, 200)
+        self.assertFalse(
+            AccountDetail.objects.filter(account=self.acct, field_name='artist').exists())
+
+    def test_existing_enforce_row_can_still_be_updated_as_enforce(self):
+        detail = AccountDetail.objects.create(
+            account=self.acct, field_name='offering',
+            value='Open Bar', mode='enforce')
+        res = self.client.put(
+            '/v1/admin/details/',
+            data={'id': detail.id, 'value': 'Open Bar, Food', 'mode': 'enforce'},
+            content_type='application/json',
+            HTTP_AUTHORIZATION='Token ' + self.tok,
+        )
+        self.assertEqual(res.status_code, 200)
+        detail.refresh_from_db()
+        self.assertEqual(detail.mode, 'enforce')
+        self.assertEqual(detail.value, 'Open Bar, Food')

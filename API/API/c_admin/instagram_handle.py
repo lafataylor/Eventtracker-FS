@@ -44,7 +44,7 @@ _NOT_A_HANDLE = frozenset({
     'tracking', 'retired', 'active', 'paused', 'inactive',
     'true', 'false', 'none', 'null',
     'id', 'user', 'username', 'handle', 'status',
-    'forlocation', 'created_by', 'enforce', 'fallback',
+    'forlocation', 'created_by', 'enforce', 'fallback', 'add', 'overwrite',
     'personal',
     'berlin', 'bali', 'mexico', 'angeles', 'los', 'city',
     'mexico city', 'los angeles',

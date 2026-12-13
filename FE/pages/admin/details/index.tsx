@@ -129,9 +129,14 @@ export default function AdminDetailsPage() {
         </nav>
 
         <p className="text-sm text-gray-400 mb-5 px-1 max-w-2xl">
-          Store field overrides per account. <span className="text-beaming-orange font-medium">Enforce</span> always
-          overwrites what the AI extracts. <span className="text-blue-400 font-medium">Fallback</span> is only used
-          when the AI returns nothing for that field.
+          Store field overrides per account.{' '}
+          <span className="text-blue-400 font-medium">Fallback</span> is only used
+          when the AI returns nothing for that field.{' '}
+          <span className="text-beaming-orange font-medium">Overwrite</span> replaces
+          what the AI extracted.{' '}
+          <span className="text-beaming-orange font-medium">Add</span> is only for
+          Genres and Offerings: it keeps the flyer values and appends the account
+          value if it is not already there.
         </p>
 
         {loadError && (
