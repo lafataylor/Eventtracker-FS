@@ -10,6 +10,7 @@ import {
   authBackDestination,
   authCopy,
   destinationLanguageLabel,
+  publicLoginPath,
   rememberAuthReturnPath,
   signupPayload,
   validateSignup,
@@ -166,4 +167,53 @@ test('AuthManager records the page a signed-out visitor left before login', () =
   );
   assert.match(authManagerSrc, /rememberAuthReturnPath/);
   assert.match(authManagerSrc, /AUTH_RETURN_STORAGE_KEY/);
+});
+
+test('Spanish pages send signed-out visitors to Spanish login', () => {
+  // 2026-12-13: a heart tap on /es/losangeles opened English /login.
+  assert.equal(publicLoginPath('es'), '/login/es');
+  assert.equal(publicLoginPath('en'), '/login');
+  assert.equal(publicLoginPath(undefined, '/es/losangeles/'), '/login/es');
+  assert.equal(publicLoginPath(undefined, '/favorites/es/'), '/login/es');
+  assert.equal(publicLoginPath(undefined, '/losangeles/'), '/login');
+});
+
+test('Spanish heart tap stores the Spanish city page for the back arrow', () => {
+  assert.equal(
+    rememberAuthReturnPath('/es/losangeles/', '/login/es'),
+    '/es/losangeles/'
+  );
+  assert.equal(
+    authBackDestination('/es/losangeles/', 'es'),
+    '/es/losangeles/'
+  );
+});
+
+test('hearts and event details open login in the page language', () => {
+  const eventCardSrc = readFileSync(
+    join(here, '../components/Dashboard/EventCard.tsx'),
+    'utf8'
+  );
+  const eventDetailsSrc = readFileSync(
+    join(here, '../components/Dashboard/EventDetails.tsx'),
+    'utf8'
+  );
+  assert.match(eventCardSrc, /publicLoginPath/);
+  assert.match(eventDetailsSrc, /publicLoginPath/);
+  assert.doesNotMatch(eventCardSrc, /router\.push\('\/login'\)/);
+  assert.doesNotMatch(eventDetailsSrc, /router\.push\('\/login'\)/);
+});
+
+test('Spanish hamburger Login or Sign Up still opens Spanish login', () => {
+  const userDropdownSrc = readFileSync(
+    join(here, '../components/Dashboard/UserDropdown.tsx'),
+    'utf8'
+  );
+  const spanishCitySrc = readFileSync(
+    join(here, '../pages/es/[location-name]/index.tsx'),
+    'utf8'
+  );
+  assert.match(userDropdownSrc, /language === 'es' \? '\/login\/es' : '\/login'/);
+  assert.match(spanishCitySrc, /language="es"/);
+  assert.match(spanishCitySrc, /isLoggedOut=\{true\}/);
 });

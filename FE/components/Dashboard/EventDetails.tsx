@@ -38,6 +38,7 @@ import {
 } from '../../store/actions/loadingState';
 import { SHOW_INFO_OVERLAY, SHOW_SPINNER } from '../../store/actions/type';
 import { useStore } from '../../store/store';
+import { publicLoginPath } from '../../utils/authScreens';
 import {
   adminDeleteConfirmCopy,
   adminEventDetailsDeleteCtaClass,
@@ -522,7 +523,7 @@ function EventDetails({
   async function handleFavoriteClick(id: number): Promise<void> {
     pop();
     if (!auth.isUserLoggedIn) {
-      router.push('/login');
+      router.push(publicLoginPath(lang, router.asPath));
       return;
     }
 
@@ -545,7 +546,7 @@ function EventDetails({
   async function handleUnfavoriteClick(id: number): Promise<void> {
     pop();
     if (!auth.isUserLoggedIn) {
-      router.push('/login');
+      router.push(publicLoginPath(lang, router.asPath));
       return;
     }
     setFavoriteStatusJustEdited(true);
