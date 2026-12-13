@@ -61,6 +61,11 @@ import {
   isMapMarkerFlyerPriority,
 } from '../../utils/flyerThumb';
 import FlyerThumb from './FlyerThumb';
+import {
+  nextBrowseOrder,
+  registerBrowseSection,
+  unregisterBrowseSection,
+} from '../../utils/eventDetailsSwipe';
 
 interface EventsSectionProps {
   title: string;
@@ -373,6 +378,14 @@ const EventsSection = ({
     ? 'masonry'
     : 'cards';
   const [isExpanded, setIsExpanded] = useState(defaultIsExpanded ?? false);
+  // Stable id/order so swipe navigation follows the painted section order
+  // even when several sections share a city page (2026-12-13).
+  const browseSectionIdRef = useRef<string | null>(null);
+  const browseSectionOrderRef = useRef<number>(0);
+  if (browseSectionIdRef.current == null) {
+    browseSectionOrderRef.current = nextBrowseOrder();
+    browseSectionIdRef.current = `${title}:${browseSectionOrderRef.current}`;
+  }
   const [userEmail, setUserEmail] = useState('');
   const [userFirstName, setUserFirstName] = useState('');
   const [favoritedEvents, setFavoritedEvents] = useState<number[]>([]);
@@ -706,6 +719,23 @@ const EventsSection = ({
     }
     return sortInRegionFirst(list, resolveOutside);
   })();
+
+  useEffect(() => {
+    const id = browseSectionIdRef.current;
+    if (!id) return;
+    if (!isExpanded) {
+      unregisterBrowseSection(id);
+      return;
+    }
+    registerBrowseSection(id, browseSectionOrderRef.current, orderedEvents);
+  }, [isExpanded, orderedEvents, title]);
+
+  useEffect(() => {
+    const id = browseSectionIdRef.current;
+    return () => {
+      if (id) unregisterBrowseSection(id);
+    };
+  }, []);
 
   // Draw out-of-region markers first so in-region pins sit on top.
   const mapMarkerEvents = (() => {
