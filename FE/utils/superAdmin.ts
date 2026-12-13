@@ -1,6 +1,7 @@
-// Who sees the full admin menu (Accounts, Users, Runs, Feedback, Details,
-// Settings). Every other admin is a venue-level admin and sees only Events,
-// Errors and Duplicates.
+// Who sees the full admin menu (Accounts, Users, Runs, Feedback, Settings).
+// Account field overrides live on Manage Accounts → … → Edit details
+// (2026-12-12); Details is no longer a sidebar item. Every other admin is a
+// venue-level admin and sees only Events, Errors and Duplicates.
 //
 // The list comes from NEXT_PUBLIC_SUPERADMIN_EMAILS (comma separated, set in
 // the site's .env.local on the server) so a real person's address never

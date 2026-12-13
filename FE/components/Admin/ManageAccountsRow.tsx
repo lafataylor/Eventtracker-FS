@@ -22,6 +22,7 @@ interface ManageAccountsRowProps {
       track_stories?: boolean | null;
     }
   ) => void;
+  onEditDetails: (account: Account) => void;
   onRequestDelete: (account: Account) => void;
 }
 
@@ -64,6 +65,7 @@ const ManageAccountsRow = ({
   account,
   isLast,
   onTrackFlagsChange,
+  onEditDetails,
   onRequestDelete,
 }: ManageAccountsRowProps) => {
   const [, dispatch] = useStore();
@@ -199,6 +201,17 @@ const ManageAccountsRow = ({
             >
               View on Instagram
             </a>
+            <button
+              type="button"
+              role="menuitem"
+              className="w-full text-left px-3.5 py-2.5 text-sm text-off-white hover:bg-midnight"
+              onClick={() => {
+                setMenuOpen(false);
+                onEditDetails(account);
+              }}
+            >
+              Edit details
+            </button>
             <button
               type="button"
               role="menuitem"

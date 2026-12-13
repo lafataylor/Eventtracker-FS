@@ -5,6 +5,7 @@ import { FiFilter, FiSearch } from 'react-icons/fi';
 
 import AdminSideBar from '../../components/Admin/AdminSideBar';
 import FollowingListFetchModal from '../../components/Admin/FollowingListFetchModal';
+import { AccountDetailsDialog } from '../../components/Admin/AccountDetailsEditor';
 import ManageAccountsCitySelect from '../../components/Admin/ManageAccountsCitySelect';
 import ManageAccountsRow from '../../components/Admin/ManageAccountsRow';
 import NewCityDialog, {
@@ -113,6 +114,7 @@ const Index = () => {
   const addInputValueRef = useRef('');
 
   const [deleteTarget, setDeleteTarget] = useState<Account | null>(null);
+  const [detailsTarget, setDetailsTarget] = useState<Account | null>(null);
   const [deletionResult, setDeletionResult] = useState({
     success: false,
     count: 0,
@@ -741,6 +743,7 @@ const Index = () => {
                     account={account}
                     isLast={index === visibleAccounts.length - 1}
                     onTrackFlagsChange={onTrackFlagsChange}
+                    onEditDetails={setDetailsTarget}
                     onRequestDelete={setDeleteTarget}
                   />
                 ))}
@@ -749,6 +752,13 @@ const Index = () => {
           </div>
         </div>
       </div>
+
+      {detailsTarget ? (
+        <AccountDetailsDialog
+          account={detailsTarget}
+          onClose={() => setDetailsTarget(null)}
+        />
+      ) : null}
 
       {deleteTarget ? (
         <div
