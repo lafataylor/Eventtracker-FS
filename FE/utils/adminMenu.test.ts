@@ -11,6 +11,8 @@ import {
   ADMIN_ACCOUNTS_PATH,
   ADMIN_LANDING_PATH,
   adminNavItemsForAccess,
+  adminNavRowClass,
+  adminNavSelectedPillClass,
 } from './adminMenu.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -113,3 +115,60 @@ test('other admin pages stay reachable from their routes', () => {
     assert.equal(existsSync(join(here, rel)), true, `missing ${rel}`);
   }
 });
+
+// Owner 2026-12-13: the orange selected box was a full-width bar with the
+// label tight against the orange. The orange should hug the label with
+// comfortable padding, on phone and desktop. Menu order and destinations
+// stay as they are.
+test('selected admin menu item uses a padded label-sized orange pill, not a full-width bar', () => {
+  assert.match(sidebarSrc, /adminNavRowClass/);
+  assert.match(
+    sidebarSrc,
+    /adminNavSelectedPillClass\(/,
+    'selected label should sit in a content-sized orange pill'
+  );
+  const selected = adminNavRowClass(true);
+  assert.doesNotMatch(selected, /bg-beaming-orange-dark/);
+  assert.match(selected, /\bw-full\b/);
+});
+
+test('selected orange pill has comfortable padding around the label and is not full width', () => {
+  const pill = adminNavSelectedPillClass();
+  assert.match(pill, /bg-beaming-orange-dark/);
+  assert.match(pill, /rounded-lg/);
+  assert.match(pill, /px-4/);
+  assert.match(pill, /py-2/);
+  assert.doesNotMatch(pill, /\bw-full\b/);
+  assert.match(pill, /inline-flex/);
+  assert.match(pill, /w-fit/);
+  assert.doesNotMatch(adminNavRowClass(true), /bg-beaming-orange-dark/);
+  assert.match(adminNavRowClass(true), /\bw-full\b/);
+  assert.match(adminNavRowClass(false), /hover:bg-beaming-orange-dark/);
+  assert.match(adminNavRowClass(false), /\bw-full\b/);
+});
+
+test('unselected admin menu rows stay full-width click targets with the existing hover', () => {
+  const idle = adminNavRowClass(false);
+  assert.match(idle, /\bw-full\b/);
+  assert.match(idle, /hover:bg-beaming-orange-dark/);
+  assert.match(idle, /pl-10/);
+});
+
+test('menu labels and destinations stay unchanged while the selected pill is padded', () => {
+  assert.deepEqual(
+    adminNavItemsForAccess(true).map((item) => [item.label, item.href]),
+    [
+      ['Events', '/admin/events'],
+      ['Duplicates', '/admin/duplicates'],
+      ['Accounts', '/admin/accounts'],
+      ['Users', '/admin/users'],
+      ['Errors', '/admin/errors'],
+      ['Runs', '/admin/runs'],
+      ['Feedback', '/admin/feedback'],
+      ['Settings', '/admin/settings'],
+    ]
+  );
+  assert.match(sidebarSrc, /adminNavItemsForAccess/);
+  assert.match(sidebarSrc, />\s*Logout\s*</);
+});
+

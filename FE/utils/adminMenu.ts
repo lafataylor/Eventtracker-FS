@@ -57,3 +57,19 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
 export function adminNavItemsForAccess(isSuperAdmin: boolean): AdminNavItem[] {
   return ADMIN_NAV_ITEMS.filter((item) => isSuperAdmin || !item.superAdminOnly);
 }
+
+// Selected admin menu item (owner 2026-12-13). The orange used to fill the
+// whole row with almost no space around the word. Keep the row a full-width
+// click target, but paint only a label-sized orange pill with comfortable
+// padding. pl-6 on the row plus px-4 on the pill keeps the label at the
+// same left inset as unselected items (pl-10).
+export function adminNavRowClass(selected: boolean): string {
+  if (selected) {
+    return 'py-2 w-full flex items-center pl-6 hover:cursor-pointer';
+  }
+  return 'hover:bg-beaming-orange-dark py-4 rounded-lg w-full flex pl-10 hover:cursor-pointer';
+}
+
+export function adminNavSelectedPillClass(): string {
+  return 'inline-flex items-center w-fit bg-beaming-orange-dark rounded-lg px-4 py-2';
+}
