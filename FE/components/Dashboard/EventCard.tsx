@@ -34,6 +34,7 @@ import { favoriteEvent } from '../../store/actions/event';
 import { useRouter } from 'next/router';
 import { isMexicoCity } from '../../utils/utils';
 import { HEART_POP_MS, useHeartPop } from '../../utils/heartPop';
+import { publicLoginPath } from '../../utils/authScreens';
 import {
   desktopListThumbFrameClass,
   flyerCardImageFrameClass,
@@ -523,7 +524,7 @@ function EventCard({
   async function handleFavoriteClick(id: number): Promise<void> {
     pop();
     if (!auth.isUserLoggedIn) {
-      router.push('/login'); // Redirect to login if not logged in
+      router.push(publicLoginPath(language, router.asPath));
       return;
     }
     setJustEdited(true);
@@ -541,7 +542,7 @@ function EventCard({
   async function handleUnfavoriteClick(id: number): Promise<void> {
     pop();
     if (!auth.isUserLoggedIn) {
-      router.push('/login'); // Redirect to login if not logged in
+      router.push(publicLoginPath(language, router.asPath));
       return;
     }
     setJustEdited(true);

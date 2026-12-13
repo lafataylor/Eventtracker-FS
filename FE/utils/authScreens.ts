@@ -68,6 +68,29 @@ export function destinationLanguageLabel(language: AuthLanguage): 'Español' | '
   return language === 'es' ? 'English' : 'Español';
 }
 
+function isSpanishPublicPath(path?: string): boolean {
+  const bare = (path || '').split('?')[0];
+  return (
+    bare === '/es' ||
+    bare.startsWith('/es/') ||
+    bare === '/favorites/es' ||
+    bare.startsWith('/favorites/es/') ||
+    bare === '/about/es' ||
+    bare.startsWith('/about/es/') ||
+    bare === '/account/es' ||
+    bare.startsWith('/account/es/')
+  );
+}
+
+// 2026-12-13: signed-out hearts on Spanish city pages opened English /login.
+export function publicLoginPath(
+  language?: string | null,
+  pagePath?: string
+): '/login' | '/login/es' {
+  if (language === 'es' || isSpanishPublicPath(pagePath)) return '/login/es';
+  return '/login';
+}
+
 export type SignupFields = {
   email: string;
   password: string;
