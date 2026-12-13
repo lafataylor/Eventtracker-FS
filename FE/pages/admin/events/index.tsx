@@ -65,6 +65,10 @@ import {
   readRememberedAdminEventsCity,
   writeRememberedAdminEventsCity,
 } from '../../../utils/adminEventsCity';
+import {
+  adminEventIdsToDelete,
+  adminInboxAfterSwipeDelete,
+} from '../../../utils/adminEventSwipeDelete';
 
 const formatFilterDate = (dateToFormat: Date) => {
   const month = (dateToFormat.getMonth() + 1).toString().padStart(2, '0');
@@ -251,6 +255,21 @@ const Index = () => {
     await refreshCitySummary();
     await fetchEventsPage({ offset: 0, append: false });
   }, [refreshCitySummary, fetchEventsPage]);
+
+  // 2026-12-12 LAF-251: swipe delete used reloadInbox, which refetched the
+  // first 25 and covered the list with Please Wait. Splice like bulk Delete.
+  const onSwipeDeleted = useCallback(
+    (event: Event) => {
+      setInboxEvents(
+        (prev) => adminInboxAfterSwipeDelete(prev, event).events
+      );
+      setListTotal((n) =>
+        Math.max(0, n - adminEventIdsToDelete(event).length)
+      );
+      refreshCitySummary();
+    },
+    [refreshCitySummary]
+  );
 
   const fetchLinkedAccounts = async () => {
     if (await requestMiddleware(dispatch)) {
@@ -759,6 +778,7 @@ const Index = () => {
               isAlt={false}
               onClick={() => {}}
               onEventUpdate={reloadInbox}
+              onSwipeDeleted={onSwipeDeleted}
               selectionMode={selectionMode}
             />
             {loadingMore ? (

@@ -24,6 +24,26 @@ export function adminEventIdsToDelete(event: {
   return Array.from(new Set(series.map(String)));
 }
 
+/**
+ * After a phone swipe delete, drop that card from the already-loaded
+ * Events window. 2026-12-12 LAF-251: refetching the first 25 replaced a
+ * scrolled list and covered it with Please Wait.
+ * removedCount matches bulk Delete: series_ids length, not one card.
+ */
+export function adminInboxAfterSwipeDelete<
+  T extends { id: number | string; series_ids?: number[] | null },
+>(
+  events: T[],
+  deleted: { id: number | string; series_ids?: number[] | null }
+): { events: T[]; removedCount: number } {
+  const ids = new Set(adminEventIdsToDelete(deleted));
+  ids.add(String(deleted.id));
+  return {
+    events: events.filter((row) => !ids.has(String(row.id))),
+    removedCount: adminEventIdsToDelete(deleted).length,
+  };
+}
+
 export function adminDeleteConfirmCopy(opts: {
   seriesCount: number;
 }): { title: string; body: string } {
