@@ -689,7 +689,10 @@ class AdminEvent(APIView):
                 end_date = convert_date_format(event.get("endDate"))
                 end_time = event.get("endTime")
                 promoter = event.get("promoter")
-                offering = event.get("offering")
+                # AccountDetail field_name is `offering`, matching the ingest
+                # payload key (not the extractor's `offerings` list). Fallback
+                # keeps a flyer value; enforce always writes the account value.
+                offering = _ev("offering")
                 price = _ev("price")
                 ticket_link = _ev("ticket_link")
                 is_age_restricted = event.get("is_age_restricted")

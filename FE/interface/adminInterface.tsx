@@ -86,7 +86,8 @@ export type DetailFieldName =
   | 'age_barrier'
   | 'ticket_link'
   | 'forLocation'
-  | 'genres';
+  | 'genres'
+  | 'offering';
 
 export interface AccountDetail {
   id: number;

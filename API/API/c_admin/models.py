@@ -13,6 +13,9 @@ DETAIL_FIELD_CHOICES = [
     ('ticket_link', 'Ticket Link'),
     ('forLocation', 'For Location'),
     ('genres', 'Genres'),
+    # Ingest JSON and Event.offering use `offering`, not `offerings`.
+    # AccountDetail must use that key or fallback always looks empty.
+    ('offering', 'Offerings'),
 ]
 
 DETAIL_MODE_CHOICES = [
