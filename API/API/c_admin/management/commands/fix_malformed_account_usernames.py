@@ -5,7 +5,10 @@ Dry-run by default. `--apply` writes.
     manage.py fix_malformed_account_usernames
     manage.py fix_malformed_account_usernames --apply
 
-The innermost real handle is extracted from the string. When a Tracking
+The handle is read from the innermost record's username or handle field,
+or from an instagram.com/<handle> profile URL. A status word such as
+Tracking is never used. A plain instagram_<name> value is reported and
+left unchanged. When a Tracking
 row with that handle already exists, events (and non-conflicting account
 details) move onto it and the bad row is set to Retired. Deleting it
 would cascade through Event.poster. When no good row exists, the username
@@ -14,7 +17,11 @@ is replaced with the handle.
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from c_admin.instagram_handle import extract_innermost_handle, is_instagram_handle
+from c_admin.instagram_handle import (
+    extract_innermost_handle,
+    is_instagram_handle,
+    is_plain_instagram_prefix,
+)
 from c_admin.models import Account, AccountDetail, LastRun
 from event.models import BlacklistedLink, Event
 
@@ -85,8 +92,17 @@ class Command(BaseCommand):
         renamed = 0
         merged = 0
         unparsed = 0
+        prefix = 0
 
         for row in bad_rows:
+            # Typed names such as instagram_hardlystrictlybluegrass are too
+            # long to be handles, but they are not dumped records.
+            if is_plain_instagram_prefix(row.user):
+                prefix += 1
+                self.stdout.write(
+                    'id=%s SKIP_PREFIX user=%r' % (row.id, row.user)
+                )
+                continue
             handle = extract_innermost_handle(row.user)
             if not handle:
                 unparsed += 1
@@ -143,6 +159,6 @@ class Command(BaseCommand):
             bad_ids.discard(row.id)
 
         self.stdout.write(
-            'malformed=%s rename=%s merge=%s unparsed=%s apply=%s'
-            % (len(bad_rows), renamed, merged, unparsed, apply)
+            'malformed=%s rename=%s merge=%s unparsed=%s prefix=%s apply=%s'
+            % (len(bad_rows), renamed, merged, unparsed, prefix, apply)
         )
