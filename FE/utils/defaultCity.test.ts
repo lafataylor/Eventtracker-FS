@@ -18,9 +18,8 @@ const userDropdownSrc = readFileSync(
   join(here, '../components/Dashboard/UserDropdown.tsx'),
   'utf8'
 );
-const loginSrc = readFileSync(join(here, '../pages/login/index.tsx'), 'utf8');
-const loginEsSrc = readFileSync(
-  join(here, '../pages/login/es/index.tsx'),
+const authScreenSrc = readFileSync(
+  join(here, '../components/Auth/AuthScreen.tsx'),
   'utf8'
 );
 const locationDropdownSrc = readFileSync(
@@ -76,8 +75,10 @@ test('AuthManager sends a just-logged-in visitor to the default city', () => {
 });
 
 test('login pages keep the wordmark going to Mexico City for signed-out visitors', () => {
-  assert.match(loginSrc, /cityPath\(DEFAULT_CITY_NAME\)/);
-  assert.match(loginEsSrc, /cityPath\(DEFAULT_CITY_NAME, 'es'\)/);
+  // 2026-12-13: public login/signup share AuthScreen; the wordmark still
+  // opens the default city for people who typed the login URL.
+  assert.match(authScreenSrc, /cityPath\(DEFAULT_CITY_NAME, language === 'es' \? 'es' : undefined\)/);
+  assert.match(authScreenSrc, /language === 'es' \? 'es' : undefined/);
 });
 
 test('UserDropdown Home uses the saved default city; cities are not listed in the menu', () => {

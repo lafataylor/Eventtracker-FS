@@ -10,6 +10,10 @@ import {
   rememberUserDefaultCity,
   signedInLandingPath,
 } from '../utils/defaultCity';
+import {
+  AUTH_RETURN_STORAGE_KEY,
+  rememberAuthReturnPath,
+} from '../utils/authScreens';
 
 interface AuthManagerProps {
   children?: ReactNode;
@@ -133,6 +137,22 @@ const AuthManager = ({ children }: AuthManagerProps) => {
     dispatch,
     router.isReady,
   ]);
+
+  useEffect(() => {
+    const onStart = (url: string) => {
+      const next = rememberAuthReturnPath(router.asPath, url);
+      if (!next) return;
+      try {
+        sessionStorage.setItem(AUTH_RETURN_STORAGE_KEY, next);
+      } catch {
+        // Back still has a city fallback if storage is blocked.
+      }
+    };
+    router.events.on('routeChangeStart', onStart);
+    return () => {
+      router.events.off('routeChangeStart', onStart);
+    };
+  }, [router.asPath, router.events]);
 
   useEffect(() => {
     checkAuthStatus();
