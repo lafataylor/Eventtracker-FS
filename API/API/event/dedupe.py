@@ -576,6 +576,11 @@ def _title_tokens(core):
     return set((core or '').split())
 
 
+def _shared_title_tokens(a, b):
+    ca, cb = title_cores(a, b)
+    return _title_tokens(ca) & _title_tokens(cb)
+
+
 def partial_title_overlap(a, b):
     """True when the titles share words, but those words are not the whole title.
 
@@ -591,6 +596,17 @@ def partial_title_overlap(a, b):
     if not (ta and tb) or ta == tb:
         return False
     return bool(ta & tb)
+
+
+def real_partial_title(a, b):
+    """Partial overlap that is more than one shared core word.
+
+    Owner 2026-12-13: a weak shared word such as Sundays or Brunch is not
+    enough, even with a somewhat similar flyer. No phrase list: one shared
+    token is weak. "Sunday Night" / "PULSE Sunday Night" shares two words
+    and is a real partial title. It still needs another similarity to queue.
+    """
+    return partial_title_overlap(a, b) and len(_shared_title_tokens(a, b)) >= 2
 
 
 def some_title_words_match(a, b):
@@ -626,16 +642,22 @@ def flyers_somewhat_similar(a, b):
 
 
 def mixed_review_evidence(a, b):
-    """Some shared title words + somewhat similar flyer + shared lineup names.
+    """Partial title plus one other similarity. Review only.
 
-    Owner 2026-12-13: queue for review even at different venues. Any one
-    clue alone is not enough. Whole-title pairs already have same_title.
+    Owner 2026-12-13: do not require title words, a similar flyer, and a
+    shared lineup all at once. A real partial title (more than one shared
+    core word) plus the same venue, a somewhat similar flyer, or a shared
+    lineup name can go to review. One weak shared word is not enough.
+    A partial title with no other similarity stays unflagged. This path
+    never auto-merges.
     """
     if distinctive_titles(a, b):
         return False
-    return (some_title_words_match(a, b)
-            and flyers_somewhat_similar(a, b)
-            and lineups_share_some_names(a, b))
+    if not real_partial_title(a, b):
+        return False
+    return (same_place(a, b)
+            or flyers_somewhat_similar(a, b)
+            or lineups_share_some_names(a, b))
 
 
 def distinctive_titles(a, b):
@@ -761,7 +783,7 @@ def wide_net_reason(a, b):
     if similar_flyer(a, b):
         return 'similar_flyer'
     if mixed_review_evidence(a, b):
-        return 'mixed_title_flyer_lineup'
+        return 'partial_title_review'
     # same_place_day / same_place_untitled / same_place_same_time without
     # title or lineup agreement removed 2026-12-02: multiple weak signals
     # alone never qualify.
@@ -799,7 +821,7 @@ def wide_net_flag_score(reason, a, b):
         # Lineup primary + place support: under auto-merge when merge_score
         # is blocked (e.g. times conflict), still a strong review signal.
         return VENUE_ANCHOR_SCORE
-    if reason == 'mixed_title_flyer_lineup':
+    if reason in ('mixed_title_flyer_lineup', 'partial_title_review'):
         return MIXED_EVIDENCE_REVIEW_SCORE
     return WIDE_NET_SCORE
 
@@ -841,6 +863,7 @@ REASON_TO_CHIPS = {
     'same_flyer': ('flyer',),
     'similar_flyer': ('flyer',),
     'mixed_title_flyer_lineup': ('title', 'flyer'),
+    'partial_title_review': ('title',),
     'same_place_day': ('place', 'time'),
     'phash': ('flyer',),
     'fuzzy': ('title',),
@@ -916,6 +939,9 @@ def pair_reason_chips(match_type, a, b):
     if code in ('same_flyer', 'similar_flyer', 'phash',
                 'mixed_title_flyer_lineup'):
         ids = _driver_chip_ids(a, b, include_flyer=True) or ['flyer']
+    elif code == 'partial_title_review':
+        ids = _driver_chip_ids(
+            a, b, include_flyer=flyers_somewhat_similar(a, b)) or ['title']
     elif code == 'fused':
         ids = _driver_chip_ids(a, b, include_flyer=bool(
             same_flyer(a, b) or similar_flyer(a, b)))

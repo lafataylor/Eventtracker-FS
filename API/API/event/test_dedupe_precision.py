@@ -285,42 +285,80 @@ class PrimaryEvidenceUnitTests(TestCase):
         self.assertEqual(wide_net_reason(a, b), 'same_title')
         self.assertIsNotNone(candidate_pair_score(a, b))
 
-    def test_mixed_partial_title_flyer_and_lineup_queues_across_venues(self):
-        # Owner follow-up 2026-12-13: some shared title words, somewhat
-        # similar flyers, and lineups that share some names are enough
-        # for review even at different rooms. Review only.
+    def test_partial_title_plus_similar_flyer_queues_without_merge(self):
+        # Owner 2026-12-13: a partial title plus one other similarity can
+        # go to review. Flyer, lineup, and venue are not all required.
         from event.ingest import normalize_text
         base = '0123456789abcdef'
         a = self._sig(
-            id=1,
-            name=normalize_text('Sunday Night Session'),
-            artist=normalize_text('Diplo'),
+            id=1, name=normalize_text('Sunday Night Session'),
             venue_name=normalize_text('Il Salotto'),
             venue=normalize_text('Il Salotto'),
-            image_dhash=base,
-            city_metros=frozenset({'Bali'}),
+            image_dhash=base, city_metros=frozenset({'Bali'}),
         )
         b = self._sig(
-            id=2,
-            name=normalize_text('PULSE Sunday Session'),
-            artist=normalize_text('Diplo, Four Tet'),
+            id=2, name=normalize_text('PULSE Sunday Session'),
             venue_name=normalize_text('Vault Bali'),
             venue=normalize_text('Vault Bali'),
-            image_dhash=_flip_bits(base, 14),
-            poster=8,
+            image_dhash=_flip_bits(base, 14), poster=8,
             city_metros=frozenset({'Bali'}),
         )
         self.assertFalse(distinctive_titles(a, b))
-        self.assertFalse(matching_artists(a, b))
-        self.assertEqual(
-            wide_net_reason(a, b), 'mixed_title_flyer_lineup')
-        self.assertIsNone(wide_net_merge_score(
-            'mixed_title_flyer_lineup', a, b))
+        self.assertEqual(wide_net_reason(a, b), 'partial_title_review')
+        self.assertIsNone(wide_net_merge_score('partial_title_review', a, b))
         score = candidate_pair_score(a, b)
         self.assertIsNotNone(score)
         self.assertLess(score, FUZZY_THRESHOLD)
 
-    def test_mixed_clues_alone_are_not_enough(self):
+    def test_partial_title_plus_shared_lineup_queues_without_merge(self):
+        from event.ingest import normalize_text
+        a = self._sig(
+            id=1, name=normalize_text('Sunday Night Session'),
+            artist=normalize_text('Diplo'),
+            venue_name=normalize_text('Il Salotto'),
+            venue=normalize_text('Il Salotto'),
+            city_metros=frozenset({'Bali'}),
+        )
+        b = self._sig(
+            id=2, name=normalize_text('PULSE Sunday Session'),
+            artist=normalize_text('Diplo, Four Tet'),
+            venue_name=normalize_text('Vault Bali'),
+            venue=normalize_text('Vault Bali'),
+            poster=8, city_metros=frozenset({'Bali'}),
+        )
+        self.assertFalse(distinctive_titles(a, b))
+        self.assertFalse(matching_artists(a, b))
+        self.assertEqual(wide_net_reason(a, b), 'partial_title_review')
+        self.assertIsNone(wide_net_merge_score('partial_title_review', a, b))
+        score = candidate_pair_score(a, b)
+        self.assertIsNotNone(score)
+        self.assertLess(score, FUZZY_THRESHOLD)
+
+    def test_partial_title_plus_same_venue_queues_without_merge(self):
+        # Same venue is another similarity. Leftover sort here is under
+        # the existing same-place similar-title bar, so this pair is the
+        # looser review path, not an auto-merge.
+        from event.ingest import normalize_text
+        a = self._sig(
+            id=1, name=normalize_text('Open Mic'),
+            venue_name=normalize_text('Room'),
+            venue=normalize_text('Room'),
+            city_metros=frozenset({'Bali'}),
+        )
+        b = self._sig(
+            id=2, name=normalize_text('Open Mic Mondays Late Show Special'),
+            venue_name=normalize_text('Room'),
+            venue=normalize_text('Room'),
+            poster=8, city_metros=frozenset({'Bali'}),
+        )
+        self.assertFalse(distinctive_titles(a, b))
+        self.assertEqual(wide_net_reason(a, b), 'partial_title_review')
+        self.assertIsNone(wide_net_merge_score('partial_title_review', a, b))
+        score = candidate_pair_score(a, b)
+        self.assertIsNotNone(score)
+        self.assertLess(score, FUZZY_THRESHOLD)
+
+    def test_partial_title_with_no_other_similarity_stays_unflagged(self):
         from event.ingest import normalize_text
         base = '0123456789abcdef'
         partial_a = self._sig(
@@ -348,14 +386,6 @@ class PrimaryEvidenceUnitTests(TestCase):
                         name=normalize_text('Beta Party'))
         self.assertIsNone(candidate_pair_score(lineup_a, lineup_b))
 
-        title_flyer_a = dict(partial_a, image_dhash=base)
-        title_flyer_b = dict(partial_b, image_dhash=_flip_bits(base, 14))
-        self.assertIsNone(candidate_pair_score(title_flyer_a, title_flyer_b))
-
-        title_lineup_a = dict(partial_a, artist=normalize_text('Diplo'))
-        title_lineup_b = dict(partial_b, artist=normalize_text('Diplo, Four Tet'))
-        self.assertIsNone(candidate_pair_score(title_lineup_a, title_lineup_b))
-
         flyer_lineup_a = dict(
             partial_a, name=normalize_text('Alpha Night'),
             artist=normalize_text('Diplo'), image_dhash=base)
@@ -364,6 +394,32 @@ class PrimaryEvidenceUnitTests(TestCase):
             artist=normalize_text('Diplo, Four Tet'),
             image_dhash=_flip_bits(base, 14))
         self.assertIsNone(candidate_pair_score(flyer_lineup_a, flyer_lineup_b))
+
+    def test_weak_shared_word_is_not_a_real_partial_title(self):
+        # Owner 2026-12-13: Sundays / Brunch alone must not queue, even
+        # with a somewhat similar flyer. No phrase list: one shared core
+        # word is not a real partial title. Sunday Night / PULSE still
+        # shares two words, and stays unflagged when nothing else agrees.
+        from event.ingest import normalize_text
+        base = '0123456789abcdef'
+        pairs = [
+            ('Bossa Nova Sundays', 'Cafe One',
+             'Reggae Love Sundays', 'Cafe Two', 22),
+            ('Mamma Ricotta Bloody Mary Brunch', 'Mamma Ricotta',
+             'Hot Cakes Brunch', 'Hot Cakes', 20),
+        ]
+        for na, va, nb, vb, bits in pairs:
+            with self.subTest(pair='%s vs %s' % (na, nb)):
+                a = self._sig(
+                    id=1, name=normalize_text(na),
+                    venue_name=normalize_text(va), venue=normalize_text(va),
+                    image_dhash=base)
+                b = self._sig(
+                    id=2, name=normalize_text(nb),
+                    venue_name=normalize_text(vb), venue=normalize_text(vb),
+                    image_dhash=_flip_bits(base, bits), poster=8)
+                self.assertIsNone(wide_net_reason(a, b))
+                self.assertIsNone(candidate_pair_score(a, b))
 
 
 class PrecisionWideNetIntegrationTests(TestCase):
@@ -441,12 +497,8 @@ class PrecisionWideNetIntegrationTests(TestCase):
         cases = [
             ('Sam Kinison', 'Zebulon', 'Stolen Nova', 'Zebulon Annex',
              'KIN1', 'NOV1', 16),
-            ('Bossa Nova Sundays', 'Cafe One', 'Reggae Love Sundays',
-             'Cafe Two', 'BOS1', 'REG1', 22),
             ('Reggae Love Sundays', 'Cafe One', 'Two Step Tuesday',
              'Club Tee Gee', 'REG2', 'TST1', 18),
-            ('Mamma Ricotta Bloody Mary Brunch', 'Mamma Ricotta',
-             'Hot Cakes Brunch', 'Hot Cakes', 'MAM1', 'HOT1', 20),
             # Owner follow-up 2026-12-02 ("sooo obvious"):
             ('OLOLO Vinyl Night', 'OLOLO', 'Sunset Music Session',
              'Sunset Club', 'OLO1', 'SUN1', 15),
@@ -466,6 +518,32 @@ class PrecisionWideNetIntegrationTests(TestCase):
                              image_dhash=_flip_bits(base, bits))
                 self._run()
                 self.assertEqual(EventMatch.objects.count(), 0)
+
+    def test_weak_shared_title_word_with_midband_flyer_stays_unflagged(self):
+        # Owner 2026-12-13: a shared word like Sundays or Brunch is not a
+        # real partial title. Even with a somewhat similar flyer these
+        # pairs stay off the review page.
+        cases = [
+            ('Bossa Nova Sundays', 'Cafe One', 'Reggae Love Sundays',
+             'Cafe Two', 'BOS1', 'REG1', 22),
+            ('Mamma Ricotta Bloody Mary Brunch', 'Mamma Ricotta',
+             'Hot Cakes Brunch', 'Hot Cakes', 'MAM1', 'HOT1', 20),
+        ]
+        base = '0123456789abcdef'
+        for i, (na, va, nb, vb, pa, pb, bits) in enumerate(cases):
+            with self.subTest(pair='%s vs %s' % (na, nb)):
+                EventMatch.objects.all().delete()
+                Event.objects.all().delete()
+                Venue.objects.all().delete()
+                a = self._ev(na, pa, venue=va, address='%s %s' % (va, i + 1),
+                             image_dhash=base)
+                b = self._ev(nb, pb, venue=vb,
+                             address='%s %s' % (vb, i + 50),
+                             image_dhash=_flip_bits(base, bits))
+                self._run()
+                self.assertEqual(EventMatch.objects.count(), 0)
+                self.assertEqual(
+                    Event.objects.filter(suppressed=True).count(), 0)
 
     def test_midband_flyer_with_matching_lineup_still_queues(self):
         base = '0123456789abcdef'
@@ -594,15 +672,25 @@ class PrecisionWideNetIntegrationTests(TestCase):
             EventMatch.objects.filter(
                 event_a__in=[a, b], event_b__in=[a, b]).exists())
 
-    def test_mixed_partial_title_flyer_lineup_queues_without_merge(self):
+    def test_partial_title_plus_similar_flyer_queues_without_merge(self):
         base = '0123456789abcdef'
         a = self._ev(
             'Sunday Night Session', 'MIX1', venue='Il Salotto',
-            artist='Diplo', image_dhash=base)
+            image_dhash=base)
         b = self._ev(
             'PULSE Sunday Session', 'MIX2', venue='Vault Bali',
-            address='Vault 9', artist='Diplo, Four Tet',
-            image_dhash=_flip_bits(base, 14))
+            address='Vault 9', image_dhash=_flip_bits(base, 14))
+        self._run()
+        self.assertTrue(
+            EventMatch.objects.filter(
+                event_a__in=[a, b], event_b__in=[a, b],
+                status='pending').exists())
+        self.assertEqual(Event.objects.filter(suppressed=True).count(), 0)
+
+    def test_partial_title_plus_same_venue_queues_without_merge(self):
+        a = self._ev('Open Mic', 'MIC1', venue='The Room')
+        b = self._ev('Open Mic Mondays Late Show Special', 'MIC2',
+                     venue='The Room')
         self._run()
         self.assertTrue(
             EventMatch.objects.filter(
