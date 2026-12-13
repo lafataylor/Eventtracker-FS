@@ -62,6 +62,7 @@ class PairReasonTests(TestCase):
             'same_title_same_place', 'same_title', 'same_artists_same_place',
             'same_place_near_title', 'same_place_similar_title',
             'same_flyer', 'similar_flyer', 'mixed_title_flyer_lineup',
+            'partial_title_review',
             'exact_link', 'fused',
         }
         legacy = {

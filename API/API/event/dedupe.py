@@ -626,16 +626,21 @@ def flyers_somewhat_similar(a, b):
 
 
 def mixed_review_evidence(a, b):
-    """Some shared title words + somewhat similar flyer + shared lineup names.
+    """Partial title plus one other similarity. Review only.
 
-    Owner 2026-12-13: queue for review even at different venues. Any one
-    clue alone is not enough. Whole-title pairs already have same_title.
+    Owner 2026-12-13: do not require title words, a similar flyer, and a
+    shared lineup all at once. Same venue, a somewhat similar flyer, or
+    a shared lineup name is enough other similarity. A partial title
+    with none of those stays unflagged. Whole-title pairs already have
+    same_title. This path never auto-merges.
     """
     if distinctive_titles(a, b):
         return False
-    return (some_title_words_match(a, b)
-            and flyers_somewhat_similar(a, b)
-            and lineups_share_some_names(a, b))
+    if not partial_title_overlap(a, b):
+        return False
+    return (same_place(a, b)
+            or flyers_somewhat_similar(a, b)
+            or lineups_share_some_names(a, b))
 
 
 def distinctive_titles(a, b):
@@ -761,7 +766,7 @@ def wide_net_reason(a, b):
     if similar_flyer(a, b):
         return 'similar_flyer'
     if mixed_review_evidence(a, b):
-        return 'mixed_title_flyer_lineup'
+        return 'partial_title_review'
     # same_place_day / same_place_untitled / same_place_same_time without
     # title or lineup agreement removed 2026-12-02: multiple weak signals
     # alone never qualify.
@@ -799,7 +804,7 @@ def wide_net_flag_score(reason, a, b):
         # Lineup primary + place support: under auto-merge when merge_score
         # is blocked (e.g. times conflict), still a strong review signal.
         return VENUE_ANCHOR_SCORE
-    if reason == 'mixed_title_flyer_lineup':
+    if reason in ('mixed_title_flyer_lineup', 'partial_title_review'):
         return MIXED_EVIDENCE_REVIEW_SCORE
     return WIDE_NET_SCORE
 
@@ -841,6 +846,7 @@ REASON_TO_CHIPS = {
     'same_flyer': ('flyer',),
     'similar_flyer': ('flyer',),
     'mixed_title_flyer_lineup': ('title', 'flyer'),
+    'partial_title_review': ('title',),
     'same_place_day': ('place', 'time'),
     'phash': ('flyer',),
     'fuzzy': ('title',),
@@ -916,6 +922,9 @@ def pair_reason_chips(match_type, a, b):
     if code in ('same_flyer', 'similar_flyer', 'phash',
                 'mixed_title_flyer_lineup'):
         ids = _driver_chip_ids(a, b, include_flyer=True) or ['flyer']
+    elif code == 'partial_title_review':
+        ids = _driver_chip_ids(
+            a, b, include_flyer=flyers_somewhat_similar(a, b)) or ['title']
     elif code == 'fused':
         ids = _driver_chip_ids(a, b, include_flyer=bool(
             same_flyer(a, b) or similar_flyer(a, b)))
