@@ -16,7 +16,11 @@ import { useStore } from '../../store/store';
 import { IoIosInformationCircle } from 'react-icons/io';
 import { HiOutlineMenu, HiOutlineX } from 'react-icons/hi';
 import { isSuperAdminEmail } from '../../utils/superAdmin';
-import { adminNavItemsForAccess } from '../../utils/adminMenu';
+import {
+  adminNavItemsForAccess,
+  adminNavRowClass,
+  adminNavSelectedPillClass,
+} from '../../utils/adminMenu';
 
 interface AdminSideBarProps {
   currentPage: string;
@@ -116,9 +120,14 @@ function AdminSideBar({
   };
 
   const navItemClass = (page: string) =>
-    currentPage == page
-      ? 'bg-beaming-orange-dark py-4 rounded-lg w-full flex pl-10 '
-      : 'hover:bg-beaming-orange-dark py-4 rounded-lg w-full flex pl-10 hover:cursor-pointer';
+    adminNavRowClass(currentPage == page);
+
+  const renderNavLabel = (page: string, children: React.ReactNode) =>
+    currentPage == page ? (
+      <span className={adminNavSelectedPillClass()}>{children}</span>
+    ) : (
+      children
+    );
 
   const renderNavPanel = () => (
     <div className="bg-slate-black flex flex-col justify-between pb-8 w-full text-lg text-mist-white h-full">
@@ -133,11 +142,16 @@ function AdminSideBar({
                 'flex items-center flex-row gap-4 ' + navItemClass(item.page)
               }
             >
-              {item.label}{' '}
-              {haveUnseenErrors ? (
-                <IoIosInformationCircle className="text-beaming-orange w-6 h-6" />
-              ) : (
-                <></>
+              {renderNavLabel(
+                item.page,
+                <>
+                  {item.label}{' '}
+                  {haveUnseenErrors ? (
+                    <IoIosInformationCircle className="text-beaming-orange w-6 h-6" />
+                  ) : (
+                    <></>
+                  )}
+                </>
               )}
             </div>
           ) : (
@@ -146,7 +160,7 @@ function AdminSideBar({
               onClick={() => onTabClickedHandler(item.page, item.href)}
               className={navItemClass(item.page)}
             >
-              {item.label}
+              {renderNavLabel(item.page, item.label)}
             </div>
           )
         )}
