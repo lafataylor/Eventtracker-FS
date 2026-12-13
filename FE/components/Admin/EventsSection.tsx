@@ -50,6 +50,11 @@ interface EventsSectionProps {
   setSortBy: Function;
   setSortOrder: Function;
   onEventUpdate: Function;
+  /**
+   * Phone swipe Delete (LAF-251, 2026-12-12): splice the row in place.
+   * Desktop cell edits still use onEventUpdate to reload the inbox.
+   */
+  onSwipeDeleted?: (event: Event) => void;
   sortBy: Option;
   /** Phone Select mode — checkboxes beside public list rows. */
   selectionMode?: boolean;
@@ -81,6 +86,7 @@ const EventsSection = ({
   setSortOrder,
   setSortBy,
   onEventUpdate,
+  onSwipeDeleted,
   selectionMode = false,
   onSelectionModeToggle,
   flatList = false,
@@ -370,7 +376,14 @@ const EventsSection = ({
                       key={`swipe_${event.id}`}
                       event={event}
                       disabled={selectionMode}
-                      onDeleted={() => onEventUpdate()}
+                      onDeleted={() => {
+                        // Keep the loaded window and scroll (LAF-251).
+                        if (onSwipeDeleted) {
+                          onSwipeDeleted(event);
+                          return;
+                        }
+                        onEventUpdate();
+                      }}
                     >
                       <EventCard
                         event={event}

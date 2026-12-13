@@ -9,6 +9,7 @@ import {
   adminDeleteConfirmCopy,
   adminEventDetailsDeleteCtaClass,
   adminEventIdsToDelete,
+  adminInboxAfterSwipeDelete,
   adminSwipeActionVisible,
   adminSwipeDeleteActionClass,
   adminSwipeForegroundClass,
@@ -33,6 +34,38 @@ const swipeRowSrc = readFileSync(
   join(here, '../components/Admin/AdminSwipeDeleteRow.tsx'),
   'utf8'
 );
+const eventsPageSrc = readFileSync(
+  join(here, '../pages/admin/events/index.tsx'),
+  'utf8'
+);
+
+test('adminInboxAfterSwipeDelete drops one card and leaves neighbors in order', () => {
+  // 2026-12-12 LAF-251: swipe must splice the loaded window, not rebuild page 1.
+  const rows = [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }];
+  const next = adminInboxAfterSwipeDelete(rows, { id: 2, series_ids: null });
+  assert.deepEqual(
+    next.events.map((row) => row.id),
+    [1, 3, 4]
+  );
+  assert.equal(next.removedCount, 1);
+});
+
+test('adminInboxAfterSwipeDelete removes a series card and counts its dates', () => {
+  const rows = [
+    { id: 10, series_ids: [10, 11, 12] },
+    { id: 20, series_ids: [20] },
+  ];
+  const next = adminInboxAfterSwipeDelete(rows, {
+    id: 10,
+    series_ids: [10, 11, 12],
+  });
+  assert.deepEqual(
+    next.events.map((row) => row.id),
+    [20]
+  );
+  // Same decrement as bulk Delete: series_ids length, not one card.
+  assert.equal(next.removedCount, 3);
+});
 
 test('adminEventIdsToDelete expands series_ids and dedupes', () => {
   assert.deepEqual(adminEventIdsToDelete({ id: 10, series_ids: null }), [
@@ -130,6 +163,33 @@ test('mobile EventsSection wraps rows in AdminSwipeDeleteRow', () => {
   assert.match(eventsSectionSrc, /AdminSwipeDeleteRow/);
   assert.match(eventsSectionSrc, /md:hidden/);
   assert.match(eventsSectionSrc, /key=\{`swipe_\$\{event\.id\}`\}/);
+});
+
+test('phone swipe delete splices the loaded Events list instead of reloading page 1', () => {
+  // 2026-12-12 LAF-251: reloadInbox refetches 25 rows and covers the list
+  // with Please Wait, which loses place after scrolling past the first page.
+  assert.match(eventsSectionSrc, /onSwipeDeleted/);
+  assert.match(
+    eventsSectionSrc,
+    /onDeleted=\{\(\) =>[\s\S]*?onSwipeDeleted\(event\)/
+  );
+  assert.doesNotMatch(
+    eventsSectionSrc,
+    /onDeleted=\{\(\) => onEventUpdate\(\)\}/
+  );
+
+  assert.match(eventsPageSrc, /onSwipeDeleted=\{/);
+  assert.match(eventsPageSrc, /adminInboxAfterSwipeDelete/);
+  assert.match(eventsPageSrc, /refreshCitySummary/);
+  assert.match(eventsPageSrc, /setListTotal/);
+  // Desktop cell edits may still reload; the swipe path must not.
+  const swipeHandler = eventsPageSrc.match(
+    /const onSwipeDeleted[\s\S]*?^\s*\}, \[/m
+  )?.[0];
+  assert.ok(swipeHandler, 'Events page needs an onSwipeDeleted handler');
+  assert.doesNotMatch(swipeHandler!, /reloadInbox|fetchEventsPage|showLoadingDialog/);
+  assert.match(swipeHandler!, /setInboxEvents/);
+  assert.match(swipeHandler!, /refreshCitySummary/);
 });
 
 test('admin EventDetails wires Delete CTA with confirm', () => {
