@@ -182,14 +182,6 @@ function AdminSideBar({
         )}
         {isSuperAdmin && (
           <div
-            onClick={() => onTabClickedHandler('details', '/admin/details')}
-            className={navItemClass('details')}
-          >
-            Details
-          </div>
-        )}
-        {isSuperAdmin && (
-          <div
             onClick={() => onTabClickedHandler('settings', '/admin/settings')}
             className={navItemClass('settings')}
           >
