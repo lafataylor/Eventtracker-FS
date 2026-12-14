@@ -51,15 +51,17 @@ function imageTileBranch(src: string): string {
   return match![1];
 }
 
-test('EventCard grid and masonry render the short date at the end of the card', () => {
+test('EventCard grid and masonry render the short date on the venue line', () => {
   const tile = imageTileBranch(eventCardSrc);
   assert.match(eventCardSrc, /from '\.\.\/\.\.\/utils\/imageTileDate'/);
   assert.match(eventCardSrc, /formatImageTileDate\(event\.start_date\)/);
-  // End of the card: after title, venue line, and outside-region cue.
+  // Title on its own line; venue and muted date share the line under it
+  // (LAF-279). Date is no longer a third line at the end of the card.
   assert.match(
     tile,
-    /\{eventTitle\}[\s\S]*\{imageTileMeta\}[\s\S]*\{imageTileDate\}/
+    /\{imageTileTitle\}[\s\S]*\{imageTileMeta\}[\s\S]*\{imageTileDate\}/
   );
+  assert.match(tile, /flex items-baseline/);
 });
 
 test('EventCard image-tile date is muted, quieter than the title', () => {
