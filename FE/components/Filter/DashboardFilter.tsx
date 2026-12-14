@@ -10,6 +10,7 @@ import {
   FaList,
   FaTimes,
   FaFilter,
+  FaMusic,
 } from 'react-icons/fa';
 import { BiSortAlt2 } from 'react-icons/bi';
 import SortOverlay from '../SortOverlay';
@@ -17,6 +18,13 @@ import { Constants } from '../../utils/constants';
 import { Option } from '../../interface/filterInterface';
 import { isMexicoCity } from '../../utils/utils';
 import { mobileSafeInputTextClass } from '../../utils/mobileSafeInputText';
+import {
+  filterRankedSections,
+  rankedFilterSections,
+  RankedFilterTags,
+} from '../../utils/filterTagOrder';
+
+const emptyRanked: RankedFilterTags = { top: [], rest: [], showDivider: false };
 
 interface DashboardFilterProps {
   onFilterChange: (filters: any) => void;
@@ -68,6 +76,7 @@ const DashboardFilter: React.FC<DashboardFilterProps> = ({
   const [showPriceFilter, setShowPriceFilter] = useState(false);
   const [showLocationFilter, setShowLocationFilter] = useState(false);
   const [showOfferingsFilter, setShowOfferingsFilter] = useState(false);
+  const [showGenresFilter, setShowGenresFilter] = useState(false);
   const [showSortOverlay, setShowSortOverlay] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [tempMobileSort, setTempMobileSort] = useState<Option>({
@@ -82,10 +91,12 @@ const DashboardFilter: React.FC<DashboardFilterProps> = ({
   const [priceRange, setPriceRange] = useState<[number, number]>([0, priceMax]);
   const [stateOptions, setStateOptions] = useState<string[]>([]);
   const [cityOptions, setCityOptions] = useState<string[]>([]);
-  const [offeringOptions, setOfferingOptions] = useState<string[]>([]);
+  const [offeringRanked, setOfferingRanked] = useState<RankedFilterTags>(emptyRanked);
+  const [genreRanked, setGenreRanked] = useState<RankedFilterTags>(emptyRanked);
   const [filters, setFilters] = useState<any>({});
   const [locationSearch, setLocationSearch] = useState('');
   const [offeringSearch, setOfferingSearch] = useState('');
+  const [genreSearch, setGenreSearch] = useState('');
   const [mobileFilters, setMobileFilters] = useState<any>({});
 
   const initialPriceRange = useRef<[number, number]>([0, priceMax]);
@@ -95,6 +106,8 @@ const DashboardFilter: React.FC<DashboardFilterProps> = ({
   const priceButtonRef = useRef<HTMLButtonElement>(null);
   const offeringsFilterRef = useRef<HTMLDivElement>(null);
   const offeringsButtonRef = useRef<HTMLButtonElement>(null);
+  const genresFilterRef = useRef<HTMLDivElement>(null);
+  const genresButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     // Every event field here is nullable in the API. venue can be missing,
@@ -115,14 +128,13 @@ const DashboardFilter: React.FC<DashboardFilterProps> = ({
     )
       .filter((city): city is string => !!city)
       .sort();
-    const offerings = Array.from(
-      new Set(events.flatMap((event) => event.offering?.toLowerCase()?.split(',') ?? []))
-    )
-      .filter((offering) => offering && offering.trim() !== '')
-      .sort();
+    // 2026-12-14: offerings and genres lists pin the five tags that appear on
+    // the most events in `events` (the city page's loaded set), then a divider,
+    // then the remaining tags A–Z. Frequency is from those loaded events only.
     setStateOptions(states);
     setCityOptions(cities);
-    setOfferingOptions(offerings);
+    setOfferingRanked(rankedFilterSections(events, 'offering'));
+    setGenreRanked(rankedFilterSections(events, 'genres'));
   }, [events]);
 
   useEffect(() => {
@@ -131,6 +143,7 @@ const DashboardFilter: React.FC<DashboardFilterProps> = ({
       setShowPriceFilter(false);
       setShowLocationFilter(false);
       setShowOfferingsFilter(false);
+      setShowGenresFilter(false);
       setShowMobileMenu(false);
     }
   }, [resetDropdowns]);
@@ -140,6 +153,7 @@ const DashboardFilter: React.FC<DashboardFilterProps> = ({
     setShowPriceFilter(false);
     setShowLocationFilter(false);
     setShowOfferingsFilter(false);
+    setShowGenresFilter(false);
     setActiveDropdown('filter');
   };
 
@@ -148,6 +162,7 @@ const DashboardFilter: React.FC<DashboardFilterProps> = ({
     setShowDateFilter(false);
     setShowLocationFilter(false);
     setShowOfferingsFilter(false);
+    setShowGenresFilter(false);
     initialPriceRange.current = priceRange;
     setActiveDropdown('filter');
   };
@@ -157,6 +172,7 @@ const DashboardFilter: React.FC<DashboardFilterProps> = ({
     setShowDateFilter(false);
     setShowPriceFilter(false);
     setShowOfferingsFilter(false);
+    setShowGenresFilter(false);
     setActiveDropdown('filter');
   };
 
@@ -165,6 +181,16 @@ const DashboardFilter: React.FC<DashboardFilterProps> = ({
     setShowDateFilter(false);
     setShowPriceFilter(false);
     setShowLocationFilter(false);
+    setShowGenresFilter(false);
+    setActiveDropdown('filter');
+  };
+
+  const handleGenresFilterClick = () => {
+    setShowGenresFilter((prev) => !prev);
+    setShowDateFilter(false);
+    setShowPriceFilter(false);
+    setShowLocationFilter(false);
+    setShowOfferingsFilter(false);
     setActiveDropdown('filter');
   };
 
@@ -178,6 +204,7 @@ const DashboardFilter: React.FC<DashboardFilterProps> = ({
     setShowPriceFilter(false);
     setShowLocationFilter(false);
     setShowOfferingsFilter(false);
+    setShowGenresFilter(false);
     setActiveDropdown('filter');
   };
 
@@ -193,9 +220,11 @@ const DashboardFilter: React.FC<DashboardFilterProps> = ({
     city?.toLowerCase().includes(locationSearch.toLowerCase())
   );
 
-  const filteredOfferingOptions = offeringOptions.filter((offering) =>
-    offering.toLowerCase().includes(offeringSearch.toLowerCase())
+  const filteredOfferingSections = filterRankedSections(
+    offeringRanked,
+    offeringSearch
   );
+  const filteredGenreSections = filterRankedSections(genreRanked, genreSearch);
 
   const handleDateChange = (range: Date[], isMobile: boolean) => {
     const [from, to] = range;
@@ -353,11 +382,29 @@ const DashboardFilter: React.FC<DashboardFilterProps> = ({
     ) {
       setShowOfferingsFilter(false);
     }
+
+    if (
+      genresFilterRef.current &&
+      !genresFilterRef.current.contains(event.target as Node) &&
+      genresButtonRef.current &&
+      !genresButtonRef.current.contains(event.target as Node)
+    ) {
+      setShowGenresFilter(false);
+    }
   };
 
   useEffect(() => {
-    if (window.innerWidth >= 768) {
-      if (showPriceFilter || showDateFilter || showOfferingsFilter) {
+    // Desktop filter dropdowns (and their outside-click refs) only render at
+    // the `ex` breakpoint (1380px). Below that the funnel menu is the UI, so
+    // a 768px listener treated every funnel click as outside and dropped the
+    // pick before it applied (2026-12-14).
+    if (window.innerWidth >= 1380) {
+      if (
+        showPriceFilter ||
+        showDateFilter ||
+        showOfferingsFilter ||
+        showGenresFilter
+      ) {
         document.addEventListener('mousedown', handleOutsideClick);
       } else {
         document.removeEventListener('mousedown', handleOutsideClick);
@@ -366,7 +413,14 @@ const DashboardFilter: React.FC<DashboardFilterProps> = ({
     return () => {
       document.removeEventListener('mousedown', handleOutsideClick);
     };
-  }, [showPriceFilter, showDateFilter, showOfferingsFilter, dateRange, priceRange]);
+  }, [
+    showPriceFilter,
+    showDateFilter,
+    showOfferingsFilter,
+    showGenresFilter,
+    dateRange,
+    priceRange,
+  ]);
 
   const buttonClass = (isSelected: boolean) =>
     `group flex items-center gap-2 border px-3 py-2 ex:py-1 rounded-lg text-mist-white border-slate-black ${
@@ -447,6 +501,7 @@ const DashboardFilter: React.FC<DashboardFilterProps> = ({
     setPriceRange([0, priceMax]);
     setLocationSearch('');
     setOfferingSearch('');
+    setGenreSearch('');
     setTempMobileSort({
       value: '',
       label: 'None',
@@ -481,6 +536,50 @@ const DashboardFilter: React.FC<DashboardFilterProps> = ({
       setShowOfferingsFilter(false);
     }
   };
+
+  const handleGenresKeyPress = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      setShowGenresFilter(false);
+    }
+  };
+
+  const renderRankedTagList = (
+    ranked: RankedFilterTags,
+    selected: string | undefined,
+    onPick: (tag: string) => void
+  ) => (
+    <>
+      {ranked.top.map((tag) => (
+        <div
+          key={`top-${tag}`}
+          onClick={() => onPick(tag)}
+          className={`p-2 rounded-lg cursor-pointer text-white ${
+            selected === tag ? 'bg-beaming-orange' : 'hover:bg-beaming-orange'
+          }`}
+        >
+          {capitalizeFirstLetter(tag)}
+        </div>
+      ))}
+      {ranked.showDivider && (
+        <div
+          role="separator"
+          data-filter-divider="true"
+          className="my-1 border-t border-mist-white/30"
+        />
+      )}
+      {ranked.rest.map((tag) => (
+        <div
+          key={`rest-${tag}`}
+          onClick={() => onPick(tag)}
+          className={`p-2 rounded-lg cursor-pointer text-white ${
+            selected === tag ? 'bg-beaming-orange' : 'hover:bg-beaming-orange'
+          }`}
+        >
+          {capitalizeFirstLetter(tag)}
+        </div>
+      ))}
+    </>
+  );
 
   if (isHidden) {
     return null;
@@ -833,26 +932,80 @@ const DashboardFilter: React.FC<DashboardFilterProps> = ({
                     />
                   </div>
                   <div className="overflow-y-auto max-h-60">
-                    {filteredOfferingOptions.map((offering) => (
-                      <div
-                        key={offering}
-                        onClick={() => {
-                          const newFilters = {
-                            ...mobileFilters,
-                            offerings: offering,
-                          };
-                          handleMobileFilterChange(newFilters);
-                          setShowOfferingsFilter(false);
-                        }}
-                        className={`p-2 rounded-lg cursor-pointer text-white ${
-                          mobileFilters.offerings === offering
-                            ? 'bg-beaming-orange'
-                            : 'hover:bg-beaming-orange'
-                        }`}
-                      >
-                        {capitalizeFirstLetter(offering)}
-                      </div>
-                    ))}
+                    {renderRankedTagList(
+                      filteredOfferingSections,
+                      mobileFilters.offerings,
+                      (offering) => {
+                        const newFilters = {
+                          ...mobileFilters,
+                          offerings: offering,
+                        };
+                        handleMobileFilterChange(newFilters);
+                        setShowOfferingsFilter(false);
+                      }
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                handleGenresFilterClick();
+              }}
+              className={buttonClass(
+                showGenresFilter || !!mobileFilters.genres
+              )}
+            >
+              <FaMusic className="text-mist-white " />
+              <span className="z-[1] text-mist-white ">{language == "es" ? "Géneros" : "Genres"} </span>
+              {mobileFilters.genres && (
+                <FaTimes
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const newFilters = { ...mobileFilters };
+                    delete newFilters.genres;
+                    handleMobileFilterChange(newFilters);
+                    setFilters(newFilters);
+                    setGenreSearch('');
+                  }}
+                  className={closeButtonClass}
+                />
+              )}
+            </button>
+            {showGenresFilter && (
+              <div className="w-full bg-slate-black shadow-lg rounded-lg p-4 z-10">
+                <div className="relative">
+                  <div className="relative flex items-center">
+                    <input
+                      type="text"
+                      placeholder={language === 'es' ? 'Buscar un género' : 'Find a genre'}
+                      value={genreSearch}
+                      onChange={(e) => {
+                        setGenreSearch(e.target.value);
+                        const newFilters = {
+                          ...mobileFilters,
+                          genres: e.target.value,
+                        };
+                        handleMobileFilterChange(newFilters);
+                      }}
+                      onKeyPress={handleGenresKeyPress}
+                      className="w-full p-2 border bg-midnight text-mist-white border-slate-black rounded-lg mb-2"
+                    />
+                  </div>
+                  <div className="overflow-y-auto max-h-60">
+                    {renderRankedTagList(
+                      filteredGenreSections,
+                      mobileFilters.genres,
+                      (genre) => {
+                        const newFilters = {
+                          ...mobileFilters,
+                          genres: genre,
+                        };
+                        handleMobileFilterChange(newFilters);
+                        setShowGenresFilter(false);
+                      }
+                    )}
                   </div>
                 </div>
               </div>
@@ -1242,23 +1395,74 @@ const DashboardFilter: React.FC<DashboardFilterProps> = ({
                   className="w-full p-2 border bg-midnight text-mist-white border-slate-black rounded-lg mb-2"
                 />
               </div>
-              <div className="overflow-y-auto max-h-60">
-                {filteredOfferingOptions.map((offering) => (
-                  <div
-                    key={offering}
-                    onClick={() => {
-                      setFilters({ ...filters, offerings: offering });
-                      setShowOfferingsFilter(false);
-                    }}
-                    className={`p-2 rounded-lg cursor-pointer text-white ${
-                      filters.offerings === offering
-                        ? 'bg-beaming-orange'
-                        : 'hover:bg-beaming-orange'
-                    }`}
-                  >
-                    {capitalizeFirstLetter(offering)}
-                  </div>
-                ))}
+              <div className="overflow-y-auto max-h-60 min-w-[12rem]">
+                {renderRankedTagList(
+                  filteredOfferingSections,
+                  filters.offerings,
+                  (offering) => {
+                    setFilters({ ...filters, offerings: offering });
+                    setShowOfferingsFilter(false);
+                  }
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+        <button
+          ref={genresButtonRef}
+          onClick={(e) => {
+            e.stopPropagation();
+            handleGenresFilterClick();
+            hideSortOverlay();
+          }}
+          className={buttonClass(showGenresFilter || !!filters.genres)}
+        >
+          <FaMusic className="text-mist-white group-hover:brightness-0" />
+          <span className="z-[1] text-mist-white group-hover:brightness-0">
+            {language === 'es' ? 'Géneros' : 'Genres'}
+          </span>
+          {filters.genres && (
+            <FaTimes
+              onClick={(e) => {
+                e.stopPropagation();
+                const newFilters = { ...filters };
+                delete newFilters.genres;
+                setFilters(newFilters);
+                setGenreSearch('');
+                setShowGenresFilter(false);
+              }}
+              className={closeButtonClass}
+            />
+          )}
+        </button>
+        {showGenresFilter && (
+          <div
+            ref={genresFilterRef}
+            className="absolute top-12 right-0 bg-slate-black shadow-lg rounded-lg p-4 z-10"
+          >
+            <div className="relative">
+              <div className="relative flex items-center">
+                <input
+                  type="text"
+                  placeholder={language === 'es' ? 'Buscar un género' : 'Find a genre'}
+                  value={genreSearch}
+                  onChange={(e) => {
+                    setGenreSearch(e.target.value);
+                    setFilters({ ...filters, genres: e.target.value });
+                  }}
+                  onKeyPress={handleGenresKeyPress}
+                  className="w-full p-2 border bg-midnight text-mist-white border-slate-black rounded-lg mb-2"
+                />
+              </div>
+              <div className="overflow-y-auto max-h-60 min-w-[12rem]">
+                {renderRankedTagList(
+                  filteredGenreSections,
+                  filters.genres,
+                  (genre) => {
+                    setFilters({ ...filters, genres: genre });
+                    setShowGenresFilter(false);
+                  }
+                )}
               </div>
             </div>
           </div>
