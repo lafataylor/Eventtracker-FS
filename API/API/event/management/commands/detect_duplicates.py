@@ -32,8 +32,8 @@ from rapidfuzz import fuzz
 
 from event.dedupe import (FUZZY_THRESHOLD, MIN_TITLE_SIM, VENUE_ANCHOR_SCORE,
                           _times_aligned, cities_compatible, event_signature,
-                          find_fuzzy_pairs, matching_artists, same_flyer,
-                          same_place, same_post_is_redundant,
+                          find_fuzzy_pairs, matching_artists, normalize_clock,
+                          same_flyer, same_place, same_post_is_redundant,
                           venue_anchor_applies, venue_text)
 
 COMPLETENESS_FIELDS = ('name', 'artist', 'start_date', 'start_time', 'price',
@@ -489,7 +489,7 @@ class Command(BaseCommand):
             # with different start times are two events, whatever else they
             # share: measured on production, 14 of 115 merges an earlier rule
             # allowed paired a 5pm listing with a 10pm one.
-            times = {sig_by_id[i]['start_time'] for i in group
+            times = {normalize_clock(sig_by_id[i]['start_time']) for i in group
                      if sig_by_id[i].get('start_time')}
             if len(times) > 1:
                 continue
