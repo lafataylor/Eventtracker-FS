@@ -94,7 +94,7 @@ const MAX_GROUPS_PER_REQUEST = 100;
 
 const Index = () => {
   const [state, dispatch] = useStore();
-  const { loader, actionDialog, auth } = state;
+  const { loader, actionDialog, auth, eventDetailsDialog } = state;
   const { overlay } = auth;
 
   const [view, setView] = useState<ViewMode>('pairs');
@@ -140,6 +140,7 @@ const Index = () => {
     keepPicks: [] as number[],
     pinningExtras: false,
     busy: false,
+    detailsOpen: false,
   });
 
   const notify = (message: unknown, isError = false) =>
@@ -407,6 +408,7 @@ const Index = () => {
     keepPicks,
     pinningExtras,
     busy: busyIds.size > 0 || bulkBusy,
+    detailsOpen: eventDetailsDialog.event != null,
   };
 
   useEffect(() => {
@@ -465,7 +467,8 @@ const Index = () => {
       if (!action) return;
       const live = reviewRef.current;
       const list = groupsRef.current;
-      if (live.busy || list.length === 0) return;
+      // An open public sheet owns the keyboard (Escape closes it).
+      if (live.busy || live.detailsOpen || list.length === 0) return;
       const g = list.find((x) => x.key === live.activeGroupKey) || list[0];
       if (!g) return;
       e.preventDefault();
@@ -926,7 +929,15 @@ const Index = () => {
           )}
         </div>
 
-        <EventDetails isEdit={true} />
+        <EventDetails
+          isEdit={false}
+          adminActions
+          locationName={
+            eventDetailsDialog.event?.forLocation ||
+            eventDetailsDialog.event?.venue?.city ||
+            undefined
+          }
+        />
       </div>
 
       {loader.isVisible && <LoadingDialog />}

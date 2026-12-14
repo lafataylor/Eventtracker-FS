@@ -260,6 +260,19 @@ test('in-flow spacer clears mobile header+chrome without layout jump', () => {
   assert.match(spacer, /\bpointer-events-none\b/);
 });
 
+test('clicking a duplicate event opens the public sheet with Save and Delete', () => {
+  // LAF-271: the flyer click already opens EventDetails via EventCard.
+  // Duplicates must show the same public detail as the city page, plus
+  // Save and Delete at the bottom — not the Manage Events edit form.
+  assert.match(duplicatesPageSrc, /<EventCard/);
+  assert.match(
+    duplicatesPageSrc,
+    /<EventDetails[\s\S]*?isEdit=\{false\}[\s\S]*?adminActions[\s\S]*?locationName=/
+  );
+  assert.doesNotMatch(duplicatesPageSrc, /<EventDetails\s+isEdit=\{true\}/);
+  assert.match(duplicatesPageSrc, /live\.detailsOpen/);
+});
+
 test('select-all lives in header chrome, not a list row (LAF-208)', () => {
   assert.match(adminDupesSelectAllRowClass(), /\bflex\b/);
   assert.match(duplicatesPageSrc, /adminDupesChromeClass\(/);

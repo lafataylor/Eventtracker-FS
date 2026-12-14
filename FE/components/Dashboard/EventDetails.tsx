@@ -143,12 +143,19 @@ interface EventDetailsProps {
   locationName?: string;
   /** Clear fixed Manage Events header+search toolbar on mobile. */
   denseAdminChrome?: boolean;
+  /**
+   * Duplicates review (LAF-271): keep the public sheet (Copy Event Link,
+   * posted-by account, other public actions) and put Save / Delete at the
+   * bottom. Manage Events stays on the isEdit form.
+   */
+  adminActions?: boolean;
 }
 
 function EventDetails({
   isEdit,
   locationName,
   denseAdminChrome = false,
+  adminActions = false,
 }: EventDetailsProps) {
   const router = useRouter();
   const [state, dispatch] = useStore();
@@ -1691,6 +1698,27 @@ function EventDetails({
                     className="z-[10] flex bg-gradient-to-r from-beaming-orange-dark to-beaming-orange-light"
                     style={{ backgroundColor: '#DA702C', color: '#282726' }}
                   />
+                </div>
+              )}
+
+              {/* Duplicates: public actions stay above; Save / Delete last. */}
+              {!isEdit && adminActions && (
+                <div className="flex flex-col items-center gap-3 mt-2 w-full">
+                  <button
+                    type="button"
+                    className={EVENT_DETAILS_COPY_CTA_CLASS}
+                    onClick={() => onSaveEventHandler()}
+                  >
+                    <span className="font-semibold">Save Event</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={adminEventDetailsDeleteCtaClass()}
+                    onClick={() => onDeleteEventHandler()}
+                  >
+                    <RiDeleteBin6Line className="w-5 h-5 shrink-0" />
+                    <span className="font-semibold">Delete Event</span>
+                  </button>
                 </div>
               )}
 

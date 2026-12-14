@@ -236,6 +236,28 @@ test('eventVisitOriginalLabel matches public copy when orig_link exists', () => 
   );
 });
 
+test('Duplicates review reuses the public sheet and adds Save and Delete at the bottom', () => {
+  // LAF-271: public CTAs (Copy Event Link, Posted by, Suggest an edit)
+  // stay on the !isEdit path. Save/Delete sit after that footer when
+  // adminActions is set, so the sheet still looks like the city-page detail.
+  assert.match(eventDetailsSrc, /adminActions/);
+  assert.match(
+    eventDetailsSrc,
+    /!isEdit\s*&&\s*adminActions\s*&&\s*\([\s\S]*?Save Event[\s\S]*?Delete Event/
+  );
+  const publicFooter = eventDetailsSrc.search(/postedByLabel/);
+  const reviewActions = eventDetailsSrc.search(
+    /!isEdit\s*&&\s*adminActions\s*&&/
+  );
+  assert.ok(publicFooter >= 0, 'expected public posted-by footer');
+  assert.ok(
+    reviewActions > publicFooter,
+    'Save and Delete must sit after the public footer'
+  );
+  assert.match(eventDetailsSrc, /copyEventLinkLabel/);
+  assert.match(eventDetailsSrc, /postedByLabel/);
+});
+
 test('admin edit mode wires visit-original CTA; public still gates on orig_link', () => {
   assert.match(eventDetailsSrc, /eventVisitOriginalUrl/);
   assert.match(eventDetailsSrc, /eventVisitOriginalLabel/);
