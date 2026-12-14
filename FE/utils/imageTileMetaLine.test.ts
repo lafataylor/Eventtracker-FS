@@ -49,7 +49,7 @@ test('EventCard image tiles render title then meta line helper', () => {
   assert.match(eventCardSrc, /from '\.\.\/\.\.\/utils\/imageTileMetaLine'/);
   assert.match(eventCardSrc, /imageTileMetaLine\(/);
   // Meta sits under the title in the image-tile branch.
-  assert.match(eventCardSrc, /\{eventTitle\}[\s\S]*?\{imageTileMeta\}/);
+  assert.match(eventCardSrc, /\{imageTileTitle\}[\s\S]*?\{imageTileMeta\}/);
   assert.match(
     eventCardSrc,
     /isImageTileView && \([\s\S]*?\{imageTileMeta\}/

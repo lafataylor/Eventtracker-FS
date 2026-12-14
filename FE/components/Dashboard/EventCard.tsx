@@ -30,6 +30,7 @@ import {
 } from '../../utils/eventDateSpan';
 import { listDateStack } from '../../utils/listDateStack';
 import { formatImageTileDate } from '../../utils/imageTileDate';
+import { trimVenueFromImageTileTitle } from '../../utils/imageTileTitle';
 import { formatMobileListStartTime } from '../../utils/listStartTime';
 import { favoriteEvent } from '../../store/actions/event';
 import { useRouter } from 'next/router';
@@ -342,8 +343,12 @@ function EventCard({
   const imageTileMeta = imageTileMetaLine(
     imageTileLocation(venue.name, venue.address)
   );
-  // Grid + masonry only: short M/D at the end of the card. Owner 2026-12-13.
+  // Grid + masonry only: short M/D on the venue line. Owner 2026-12-13.
   const imageTileDate = formatImageTileDate(event.start_date);
+  // Same venue string as the line below. Strip it from the tile title
+  // when it is repeated there (LAF-279, owner 2026-12-13). List/detail
+  // still render eventTitle.
+  const imageTileTitle = trimVenueFromImageTileTitle(eventTitle, imageTileMeta);
   const genreOrOfferingStyle = (searchQuery != null && searchQuery?.trim() !== '' && event.genres?.toLowerCase().includes(searchQuery?.toLowerCase().trim() ?? '')) || (searchQuery != null && searchQuery?.trim() !== '' && event.offering?.toLowerCase().includes(searchQuery?.toLowerCase().trim() ?? ''))
     ? 'font-bold underline'
     : '';
@@ -639,41 +644,40 @@ function EventCard({
             </div>
           )}
         </div>
+        {/* Title on its own line; venue + muted date share the line
+            below. Owner 2026-12-13 / LAF-279: two text lines only. */}
         <p
           className={
-            'text-[10px] md:text-[11px] font-normal uppercase tracking-wide leading-tight text-mist-white/90 overflow-hidden ' +
+            'text-[10px] md:text-[11px] font-normal uppercase tracking-wide leading-tight text-mist-white/90 overflow-hidden truncate ' +
             nameStyle
           }
-          style={{
-            display: '-webkit-box',
-            WebkitBoxOrient: 'vertical',
-            WebkitLineClamp: 2,
-          }}
         >
-          {eventTitle}
+          {imageTileTitle}
         </p>
         {/* 2026-12-06 / LAF-194: no px-2 — title above has none, so
             horizontal padding made the venue look indented. Keep
-            font-bold from #170 / LAF-192. */}
-        {imageTileMeta ? (
-          <p
-            className="text-[10px] md:text-[11px] font-bold uppercase tracking-wide leading-tight text-mist-white/90 overflow-hidden truncate"
-          >
-            {imageTileMeta}
-          </p>
+            font-bold from #170 / LAF-192. Date is quieter than the
+            title (text-mist-white/50), same short M/D as PR #230. */}
+        {imageTileMeta || imageTileDate ? (
+          <div className="flex items-baseline gap-1.5 min-w-0">
+            {imageTileMeta ? (
+              <p
+                className="text-[10px] md:text-[11px] font-bold uppercase tracking-wide leading-tight text-mist-white/90 overflow-hidden truncate min-w-0 flex-1"
+              >
+                {imageTileMeta}
+              </p>
+            ) : null}
+            {imageTileDate ? (
+              <p className="text-[10px] md:text-[11px] font-normal tracking-wide leading-tight text-mist-white/50 shrink-0">
+                {imageTileDate}
+              </p>
+            ) : null}
+          </div>
         ) : null}
         {outsideRegion ? (
           <div className="px-2">
             <OutsideRegionLabel language={language} />
           </div>
-        ) : null}
-        {/* End of the tile, quieter than the title (text-mist-white/90)
-            so the date is readable without competing with the flyer name.
-            Owner 2026-12-13: muted, not hidden. */}
-        {imageTileDate ? (
-          <p className="text-[10px] md:text-[11px] font-normal tracking-wide leading-tight text-mist-white/50">
-            {imageTileDate}
-          </p>
         ) : null}
       </div>
     )}
