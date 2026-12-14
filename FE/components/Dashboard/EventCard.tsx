@@ -29,6 +29,7 @@ import {
   formatEventDateSpan,
 } from '../../utils/eventDateSpan';
 import { listDateStack } from '../../utils/listDateStack';
+import { formatImageTileDate } from '../../utils/imageTileDate';
 import { formatMobileListStartTime } from '../../utils/listStartTime';
 import { favoriteEvent } from '../../store/actions/event';
 import { useRouter } from 'next/router';
@@ -341,6 +342,8 @@ function EventCard({
   const imageTileMeta = imageTileMetaLine(
     imageTileLocation(venue.name, venue.address)
   );
+  // Grid + masonry only: short M/D at the end of the card. Owner 2026-12-13.
+  const imageTileDate = formatImageTileDate(event.start_date);
   const genreOrOfferingStyle = (searchQuery != null && searchQuery?.trim() !== '' && event.genres?.toLowerCase().includes(searchQuery?.toLowerCase().trim() ?? '')) || (searchQuery != null && searchQuery?.trim() !== '' && event.offering?.toLowerCase().includes(searchQuery?.toLowerCase().trim() ?? ''))
     ? 'font-bold underline'
     : '';
@@ -663,6 +666,14 @@ function EventCard({
           <div className="px-2">
             <OutsideRegionLabel language={language} />
           </div>
+        ) : null}
+        {/* End of the tile, quieter than the title (text-mist-white/90)
+            so the date is readable without competing with the flyer name.
+            Owner 2026-12-13: muted, not hidden. */}
+        {imageTileDate ? (
+          <p className="text-[10px] md:text-[11px] font-normal tracking-wide leading-tight text-mist-white/50">
+            {imageTileDate}
+          </p>
         ) : null}
       </div>
     )}
