@@ -63,6 +63,61 @@ test('drops leftover at / @ / similar connectors that only attached the venue', 
   );
 });
 
+test('drops leftover Spanish en that only attached the shown venue', () => {
+  // Live CDMX tiles 2026-12-14: venue was stripped, leftover "en"/"EN"
+  // stayed on the card while the venue sat on the line below.
+  assert.equal(
+    trimVenueFromImageTileTitle('Las Potrancas en Baldío', 'Baldío'),
+    'Las Potrancas'
+  );
+  assert.equal(
+    trimVenueFromImageTileTitle("NEW YEAR'S EVE EN CANA", 'CANA'),
+    "NEW YEAR'S EVE"
+  );
+  assert.equal(
+    trimVenueFromImageTileTitle('Nixta en Baldío', 'Baldío'),
+    'Nixta'
+  );
+  assert.equal(
+    trimVenueFromImageTileTitle('2manydjs DJ Set en Mesones 72', 'Mesones 72'),
+    '2manydjs DJ Set'
+  );
+  assert.equal(
+    trimVenueFromImageTileTitle(
+      'Cuadros de una exposición - Año Nuevo 2027 en Filigrana',
+      'Filigrana'
+    ),
+    'Cuadros de una exposición - Año Nuevo 2027'
+  );
+  assert.equal(
+    trimVenueFromImageTileTitle('Festín de Año Nuevo en Lina', 'Lina'),
+    'Festín de Año Nuevo'
+  );
+});
+
+test('keeps en when it is part of the event name, not a leftover venue connector', () => {
+  // "en México" names the country, which is not the venue shown below.
+  assert.equal(
+    trimVenueFromImageTileTitle('Navidades en México', 'Castillo de Chapultepec'),
+    'Navidades en México'
+  );
+  // After the venue gap is gone, an earlier "en" that belongs to the
+  // name stays: only the attaching "en" next to Baldío is dropped.
+  assert.equal(
+    trimVenueFromImageTileTitle('Concierto en Vivo en Baldío', 'Baldío'),
+    'Concierto en Vivo'
+  );
+  // A word that merely ends in "en" is not a leftover connector.
+  assert.equal(
+    trimVenueFromImageTileTitle('Open Baldío', 'Baldío'),
+    'Open'
+  );
+  assert.equal(
+    trimVenueFromImageTileTitle('Bien Baldío', 'Baldío'),
+    'Bien'
+  );
+});
+
 test('keeps the title when it is only the venue name, so the card is not blank', () => {
   assert.equal(
     trimVenueFromImageTileTitle('Lodge Room', 'Lodge Room'),

@@ -5,7 +5,12 @@
 //
 // If the title is only the venue, keep it so the card is not blank.
 
-const CONNECTOR = '(?:@|at\\b|in\\b|·|\\||:|–|—|-)';
+// 2026-12-14: live CDMX tiles kept a leftover Spanish "en" after the
+// venue was stripped ("Las Potrancas en" / Baldío). Drop whole-word
+// "en" the same way as leftover "at" / "in". Leading \\b so a name
+// that merely ends in "en" (Open, Bien) is not chewed. aroundGap is
+// case-insensitive, so leftover "EN" is dropped too.
+const CONNECTOR = '(?:@|at\\b|in\\b|\\ben\\b|·|\\||:|–|—|-)';
 const VENUE_GAP = '\u0000';
 
 function escapeRegExp(value: string): string {
