@@ -413,6 +413,12 @@ const Home: NextPage = () => {
       );
     }
 
+    if (filters.genres) {
+      filteredEvents = filteredEvents.filter((event) =>
+        (event.genres ?? '').toLowerCase().includes(filters.genres.toLowerCase())
+      );
+    }
+
     return filteredEvents;
   };
 

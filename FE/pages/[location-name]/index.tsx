@@ -619,6 +619,12 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
       );
     }
 
+    if (filters.genres) {
+      filteredEvents = filteredEvents.filter((event) =>
+        (event.genres ?? '').toLowerCase().includes(filters.genres.toLowerCase())
+      );
+    }
+
     return filteredEvents;
   };
 
