@@ -421,6 +421,69 @@ class PrimaryEvidenceUnitTests(TestCase):
                 self.assertIsNone(wide_net_reason(a, b))
                 self.assertIsNone(candidate_pair_score(a, b))
 
+    def test_boxing_day_holiday_name_is_not_a_title_match(self):
+        # Owner 2026-12-13: Boxing Day Bash (101664, Red Ruby) vs ELATION
+        # 4th Anniversary Boxing Day Edition (104284, Desa Kitsune). The
+        # titles share only the holiday name boxing + day, and the stored
+        # flyers are 30 bits apart, inside the somewhat-similar band.
+        # A holiday name is weak title evidence, like Sundays or Brunch,
+        # so this pair must not queue. Sunday Night Session vs PULSE
+        # Sunday Session still shares a real partial title and still queues.
+        from event.ingest import normalize_text
+        a = self._sig(
+            id=101664,
+            name=normalize_text('Boxing Day Bash - Resident Rumble Back to Back'),
+            artist=normalize_text('Resident Rumble'),
+            venue_name=normalize_text('Red Ruby'),
+            venue=normalize_text(
+                'Red Ruby Jl. Petitenget No. 919 Seminyak, Bali, Indonesia'),
+            image_dhash='0d8e96cc9e273326',
+            city_metros=frozenset({'Bali'}),
+            date=date(2026, 12, 26), local_date=date(2026, 12, 26),
+        )
+        b = self._sig(
+            id=104284,
+            name=normalize_text('ELATION 4th Anniversary Boxing Day Edition'),
+            artist=normalize_text('Elation'),
+            venue_name=normalize_text('Desa Kitsune'),
+            venue=normalize_text('Desa Kitsune'),
+            poster=8,
+            image_dhash='cdcd319487a448c3',
+            city_metros=frozenset({'Bali'}),
+            date=date(2026, 12, 26), local_date=date(2026, 12, 26),
+        )
+        self.assertEqual(
+            title_cores(a, b),
+            ('boxing day bash - resident rumble back to back',
+             'elation 4th anniversary boxing day edition'))
+        self.assertFalse(distinctive_titles(a, b))
+        self.assertIsNone(wide_net_reason(a, b))
+        self.assertIsNone(candidate_pair_score(a, b))
+
+        # Act name plus a real event name, with Boxing Day also on one
+        # side, is still a real partial title.
+        base = '0123456789abcdef'
+        real_a = self._sig(
+            id=1,
+            name=normalize_text('Resident Rumble Late Session Boxing Day'),
+            venue_name=normalize_text('Red Ruby'),
+            venue=normalize_text('Red Ruby'),
+            image_dhash=base,
+            city_metros=frozenset({'Bali'}),
+        )
+        real_b = self._sig(
+            id=2,
+            name=normalize_text('PULSE Resident Rumble Session'),
+            venue_name=normalize_text('Desa Kitsune'),
+            venue=normalize_text('Desa Kitsune'),
+            poster=8,
+            image_dhash=_flip_bits(base, 14),
+            city_metros=frozenset({'Bali'}),
+        )
+        self.assertFalse(distinctive_titles(real_a, real_b))
+        self.assertEqual(wide_net_reason(real_a, real_b), 'partial_title_review')
+        self.assertIsNotNone(candidate_pair_score(real_a, real_b))
+
 
 class PrecisionWideNetIntegrationTests(TestCase):
     def setUp(self):
@@ -671,6 +734,33 @@ class PrecisionWideNetIntegrationTests(TestCase):
         self.assertFalse(
             EventMatch.objects.filter(
                 event_a__in=[a, b], event_b__in=[a, b]).exists())
+
+    def test_boxing_day_pair_is_not_queued(self):
+        # Same owner pair as the unit test, through detect_duplicates.
+        # Shared holiday name plus a 30-bit flyer distance must not queue.
+        when = timezone.make_aware(datetime.combine(self.day, time(21, 0)))
+        a = Event.objects.create(
+            name='Boxing Day Bash - Resident Rumble Back to Back',
+            shortcode='DgbsWNZk2g9', start_date=when,
+            artist='Resident Rumble', image_dhash='0d8e96cc9e273326',
+            orig_link='https://www.instagram.com/p/DgbsWNZk2g9/',
+            poster=self.acct, is_event=True, is_duplicate=False,
+            suppressed=False, forLocation='Bali',
+            venue=Venue.objects.create(
+                name='Red Ruby',
+                address='Jl. Petitenget No. 919 Seminyak, Bali, Indonesia',
+                city='Bali'))
+        b = Event.objects.create(
+            name='ELATION 4th Anniversary Boxing Day Edition',
+            shortcode='Dgy0vksPwnW', start_date=when,
+            artist='Elation', image_dhash='cdcd319487a448c3',
+            orig_link='https://www.instagram.com/p/Dgy0vksPwnW/',
+            poster=self.acct, is_event=True, is_duplicate=False,
+            suppressed=False, forLocation='Bali',
+            venue=Venue.objects.create(name='Desa Kitsune', city='Bali'))
+        self._run()
+        self.assertEqual(EventMatch.objects.count(), 0)
+        self.assertEqual(Event.objects.filter(suppressed=True).count(), 0)
 
     def test_partial_title_plus_similar_flyer_queues_without_merge(self):
         base = '0123456789abcdef'

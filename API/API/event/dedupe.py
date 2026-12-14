@@ -635,15 +635,94 @@ def partial_title_overlap(a, b):
     return bool(ta & tb)
 
 
+# Multi-word holiday names. One shared core word is already weak, so
+# Halloween and Thanksgiving need no entry. Compared on title cores after
+# venue / filler strip, so "Cinco de Mayo" is "cinco mayo" and "Day of
+# the Dead" is "day of dead". Apostrophes are ignored: "New Year's Eve"
+# matches "new years eve". Longest phrase first so "new years eve" is
+# not left as a leftover "eve" after "new years".
+# Owner 2026-12-13: Boxing Day is a holiday name, not a title match.
+# Measured on 101664 / 104284: titles shared only boxing + day, flyers
+# 30 bits apart, and the pair queued at 80 as partial_title_review.
+_HOLIDAY_PHRASES = tuple(sorted((
+    ('boxing', 'day'),
+    ('christmas', 'eve'),
+    ('christmas', 'day'),
+    ('new', 'year'),
+    ('new', 'years'),
+    ('new', 'years', 'eve'),
+    ('new', 'years', 'day'),
+    ('valentine', 'day'),
+    ('valentines', 'day'),
+    ('independence', 'day'),
+    ('labor', 'day'),
+    ('labour', 'day'),
+    ('memorial', 'day'),
+    ('mother', 'day'),
+    ('mothers', 'day'),
+    ('father', 'day'),
+    ('fathers', 'day'),
+    ('st', 'patricks', 'day'),
+    ('saint', 'patricks', 'day'),
+    ('good', 'friday'),
+    ('easter', 'sunday'),
+    ('easter', 'monday'),
+    ('cinco', 'mayo'),
+    ('dia', 'los', 'muertos'),
+    ('dia', 'muertos'),
+    ('day', 'of', 'dead'),
+    ('presidents', 'day'),
+    ('martin', 'luther', 'king', 'day'),
+    ('bank', 'holiday'),
+), key=len, reverse=True))
+
+
+def _holiday_token(word):
+    return ''.join(ch for ch in (word or '') if ch.isalnum())
+
+
+def _core_holiday_tokens(core):
+    return [_holiday_token(w) for w in (core or '').split() if _holiday_token(w)]
+
+
+def _core_has_phrase(tokens, phrase):
+    n = len(phrase)
+    if n == 0 or len(tokens) < n:
+        return False
+    return any(tuple(tokens[i:i + n]) == phrase
+               for i in range(len(tokens) - n + 1))
+
+
+def _shared_non_holiday_title_tokens(a, b):
+    """Shared core words after dropping a holiday name both titles use.
+
+    A holiday phrase counts only when those words sit next to each other
+    in both cores. Shared "boxing" and "day" that are not the name Boxing
+    Day stay in the overlap.
+    """
+    ca, cb = title_cores(a, b)
+    shared = _title_tokens(ca) & _title_tokens(cb)
+    ta, tb = _core_holiday_tokens(ca), _core_holiday_tokens(cb)
+    holiday = set()
+    for phrase in _HOLIDAY_PHRASES:
+        if _core_has_phrase(ta, phrase) and _core_has_phrase(tb, phrase):
+            holiday.update(phrase)
+    return {tok for tok in shared if _holiday_token(tok) not in holiday}
+
+
 def real_partial_title(a, b):
-    """Partial overlap that is more than one shared core word.
+    """Partial overlap that is more than weak shared title evidence.
 
     Owner 2026-12-13: a weak shared word such as Sundays or Brunch is not
-    enough, even with a somewhat similar flyer. No phrase list: one shared
-    token is weak. "Sunday Night" / "PULSE Sunday Night" shares two words
-    and is a real partial title. It still needs another similarity to queue.
+    enough, even with a somewhat similar flyer. One shared token is weak.
+    A holiday name such as Boxing Day is weak the same way, even though
+    the name is two words. "Sunday Night" / "PULSE Sunday Night" shares
+    two non-holiday words and is a real partial title. An act name plus
+    a real event name still counts. A real partial title still needs
+    another similarity to queue.
     """
-    return partial_title_overlap(a, b) and len(_shared_title_tokens(a, b)) >= 2
+    return (partial_title_overlap(a, b)
+            and len(_shared_non_holiday_title_tokens(a, b)) >= 2)
 
 
 def some_title_words_match(a, b):
@@ -683,10 +762,11 @@ def mixed_review_evidence(a, b):
 
     Owner 2026-12-13: do not require title words, a similar flyer, and a
     shared lineup all at once. A real partial title (more than one shared
-    core word) plus the same venue, a somewhat similar flyer, or a shared
-    lineup name can go to review. One weak shared word is not enough.
-    A partial title with no other similarity stays unflagged. This path
-    never auto-merges.
+    core word, and not only a holiday name such as Boxing Day) plus the
+    same venue, a somewhat similar flyer, or a shared lineup name can go
+    to review. One weak shared word, or a shared holiday name, is not
+    enough. A partial title with no other similarity stays unflagged.
+    This path never auto-merges.
     """
     if distinctive_titles(a, b):
         return False
