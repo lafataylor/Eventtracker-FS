@@ -761,14 +761,30 @@ def same_place(a, b):
                 and fuzz.token_set_ratio(a['venue'], b['venue']) >= WIDE_PLACE_ADDRESS_SIM)
 
 
+def normalize_clock(value):
+    """Clock string for duplicate comparison.
+
+    Owner 2026-12-13: 7:00 PM and 07:00 PM are the same start time. The
+    Little Lions Elf pair (102273 / 104503) stored those two spellings,
+    the same flyer, and the same room; `_times_aligned` kept them apart
+    because `normalize_text` does not drop a leading hour zero. A real
+    hour difference stays unequal. Blank stays blank.
+    """
+    text = normalize_text(value)
+    if not text:
+        return ''
+    return re.sub(r'^0+(\d)', r'\1', text)
+
+
 def _times_aligned(a, b):
     """True when start times agree, or neither row has one.
 
     One side timed and the other blank is NOT aligned: a 5pm listing next
     to an untimed row at the same room is how a matinee and an evening
     show used to collapse (measured 2026-09-01, 14 of 115 merges).
+    Leading hour zeros are ignored (owner 2026-12-13).
     """
-    ta, tb = a.get('start_time') or '', b.get('start_time') or ''
+    ta, tb = normalize_clock(a.get('start_time')), normalize_clock(b.get('start_time'))
     if ta and tb:
         return ta == tb
     return not ta and not tb
