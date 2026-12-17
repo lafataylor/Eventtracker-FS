@@ -560,6 +560,31 @@ when there is no upcoming night, clock, or ticket CTA — still \
 is_event=false. Do not invent a start_date from the scrape day. A promo \
 photo of a night still to attend, with an upcoming date or ticket line, \
 still lists.
+   Rich past-show recap carousels (2026-12-17, sofarsoundsla / \
+DhCBAQ7nsUY, run 580, events 105299 and 105300): a post OR an individual \
+carousel slide that looks back at a show that already happened is not a \
+listing, even when the slide names the artists, the title, and the venue \
+of that past night. The Winter Series caption was "Forever on replay. \
+Thanks to everyone to sent it on a Thursday to our Winter series with \
+Visa. An absolute dream lineup… Captured by…". Past-tense / recap wording \
+includes "forever on replay", "thanks to everyone", "sent it on a \
+Thursday", "last Thursday", "thank you for coming", "what a night", \
+"was magic", "captured by", "recap of", "throwback to", "lookback", and \
+"photo dump from". A weekday word inside that past tense ("on a Thursday", \
+"last Thursday") is the night that already happened — do NOT turn it into \
+start_date on the publish day or the next same weekday, and do NOT set \
+post_type "roundup" just because several slides recap one past night. \
+Set is_event=false and start_date null on every recap slide.
+   Mixed carousels: only the recap slides are is_event=false. A slide that \
+is a real upcoming flyer (its own future date, time, or ticket line) is \
+still an event. A mixed caption that recaps last night AND announces a \
+specific upcoming show with a future date, time, and lineup still lists \
+that upcoming show (is_event=true, with its clock or ticket link). A soft \
+aside with no date, time, or lineup ("Our NYE show… hope to see you \
+there") does not keep the recap slides, and it is not itself an event \
+unless a slide actually prints that upcoming night.
+   Do NOT treat a recurring series title as a recap. "Throwback Thursdays", \
+"every Thursday", and "Thursdays" are cadence, not a lookback.
 
 2) source_slide_index (critical for carousels — 2026-12-05 / LAF-187, \
 la_freebies DgWEe8mI4Ez Santa Cruise 13→14 and Holiday Nights↔Concert 8↔9):
