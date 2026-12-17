@@ -1077,3 +1077,195 @@ class OneshotDatedFalseSeriesTests(SimpleTestCase):
             post_type="recurring")
         self.assertEqual(len(p), 1)
         self.assertEqual(p[0]["startDate"], "10-09-2026")
+
+
+class PastShowRecapCarouselTests(SimpleTestCase):
+    """Run 580 (2026-12-17), sofarsoundsla DhCBAQ7nsUY.
+
+    A 12-slide carousel recapping the Dec 10 Winter Series (The Aces,
+    Saburnia / Saburniaaa, DJ Merbear, Hollywood Distillery, presented
+    with Visa). The model called it post_type roundup and invented Thu
+    Dec 17 from the word "Thursday", saving two upcoming rows (105299,
+    105300) with artists, title, and venue but no clock. Unlike the
+    hollow leftovers case, the lineup is real — it is just the lineup of
+    a night that already happened.
+
+    Past-tense wording hides those rows. A mixed carousel keeps the
+    upcoming slide. "Throwback Thursdays" and a caption that also
+    announces a timed show stay listed.
+    """
+
+    # Public caption of https://www.instagram.com/p/DhCBAQ7nsUY/ on
+    # 2026-12-17. "on a Thursday" is the night that already happened.
+    # The NYE sentence has no date, time, or lineup.
+    WINTER_SERIES_CAPTION = (
+        "Forever on replay 🔂 Thanks to everyone to sent it on a Thursday "
+        "to our Winter series with Visa. An absolute dream lineup: "
+        "@saburniaaa @djmerbear @theaces\n\n"
+        "Captured by: @benjamin.saprid\n\n"
+        "🌟 Fomo got you down? Our NYE show at @hollywooddistillery will "
+        "lift those spirits (pun intended). Hope to see you there! 🥂 🥃"
+    )
+
+    def _payloads(self, events, *, caption="", post_type="roundup",
+                  n_slides=12):
+        return build_payloads(
+            PostExtraction(post_type=post_type, events=events),
+            shortcode="DhCBAQ7nsUY",
+            post_link="https://www.instagram.com/p/DhCBAQ7nsUY/",
+            slide_urls=["s%d" % i for i in range(n_slides)],
+            caption=caption)
+
+    def _recap_events(self):
+        # The two rows run 580 actually saved. Both are the same past show.
+        return [
+            mk_event(
+                event_name="Thursday Winter Series with Visa",
+                artists=["Saburnia", "Dj Merbear", "The Aces"],
+                venue="Hollywood Distillery",
+                start_date="12-17-2026", start_time=None,
+                source_slide_index=3),
+            mk_event(
+                event_name="Winter Series with Visa",
+                artists=["Saburniaaa", "Djmerbear", "The Aces"],
+                venue=None,
+                start_date="12-17-2026", start_time=None,
+                source_slide_index=7),
+        ]
+
+    def test_dhcbaq7nsuy_winter_series_recap_does_not_list(self):
+        p = self._payloads(
+            self._recap_events(), caption=self.WINTER_SERIES_CAPTION)
+        self.assertEqual(len(p), 2)
+        self.assertFalse(p[0]["isEvent"])
+        self.assertFalse(p[1]["isEvent"])
+        self.assertEqual(p[0]["name"], "Thursday Winter Series with Visa")
+        self.assertEqual(p[1]["name"], "Winter Series with Visa")
+        self.assertTrue(p[0].get("shortcode"))
+        self.assertTrue(p[1].get("shortcode"))
+
+    def test_nye_plug_without_a_clock_does_not_keep_the_recap_rows(self):
+        # The real caption mentions an NYE show with no date, time, or
+        # lineup. That aside is not the two Thursday rows, and it does
+        # not save them. A dated NYE flyer with a doors time still lists.
+        recap_a, recap_b = self._recap_events()
+        nye = mk_event(
+            event_name="NYE at Hollywood Distillery",
+            artists=["House Band"],
+            venue="Hollywood Distillery",
+            start_date="12-31-2026", start_time="9:00 PM",
+            source_slide_index=10)
+        p = self._payloads(
+            [recap_a, recap_b, nye], caption=self.WINTER_SERIES_CAPTION)
+        by_name = {row["name"]: row for row in p}
+        self.assertFalse(by_name["Thursday Winter Series with Visa"]["isEvent"])
+        self.assertFalse(by_name["Winter Series with Visa"]["isEvent"])
+        self.assertTrue(by_name["NYE at Hollywood Distillery"]["isEvent"])
+
+    def test_weekday_in_the_title_without_past_tense_still_lists(self):
+        # "Thursday" alone is not a recap. A quiet upcoming night that
+        # happens to be titled for a weekday still lists.
+        p = self._payloads([mk_event(
+            event_name="Thursday Winter Series with Visa",
+            artists=["Saburnia", "Dj Merbear", "The Aces"],
+            venue="Hollywood Distillery",
+            start_date="12-17-2026", start_time=None,
+            source_slide_index=0)],
+            caption="Thursday Winter Series with Visa at Hollywood Distillery",
+            post_type="single", n_slides=1)
+        self.assertTrue(p[0]["isEvent"])
+
+    def test_false_weekly_from_a_weekday_mention_is_still_hidden(self):
+        # The model can treat "Thursday" as weekly cadence. The caption is
+        # still a finished show, so the seed must not list.
+        p = self._payloads([mk_event(
+            event_name="Thursday Winter Series with Visa",
+            artists=["Saburnia", "Dj Merbear", "The Aces"],
+            venue="Hollywood Distillery",
+            start_date="12-17-2026", start_time=None,
+            recurrence="weekly", source_slide_index=0)],
+            caption=self.WINTER_SERIES_CAPTION,
+            post_type="recurring", n_slides=1)
+        self.assertEqual(len(p), 1)
+        self.assertFalse(p[0]["isEvent"])
+
+    def test_mixed_carousel_keeps_the_upcoming_slide(self):
+        # Same post: one slide recaps last Thursday, the next is a real
+        # flyer with its own date and doors time.
+        recap, _other = self._recap_events()
+        upcoming = mk_event(
+            event_name="Winter Series",
+            artists=["The Aces"],
+            venue="Hollywood Distillery",
+            start_date="12-19-2026", start_time="8:00 PM",
+            source_slide_index=9)
+        p = self._payloads(
+            [recap, upcoming],
+            caption=(
+                "Forever on replay. Thanks to everyone who sent it on a "
+                "Thursday. This Friday 12/19 the next Winter Series "
+                "returns — doors 8:00 PM."
+            ))
+        self.assertEqual(len(p), 2)
+        by_name = {row["name"]: row for row in p}
+        self.assertFalse(by_name["Thursday Winter Series with Visa"]["isEvent"])
+        self.assertTrue(by_name["Winter Series"]["isEvent"])
+        self.assertEqual(by_name["Winter Series"]["startDate"], "12-19-2026")
+        self.assertEqual(by_name["Winter Series"]["startTime"], "8:00 PM")
+
+    def test_recap_slide_text_does_not_hide_the_upcoming_slide(self):
+        # Caption is neutral. The recap wording lives on the recap slide's
+        # title; the upcoming flyer in the same post still lists.
+        p = self._payloads([
+            mk_event(
+                event_name="Last Thursday was magic",
+                artists=["Saburnia", "Dj Merbear", "The Aces"],
+                venue="Hollywood Distillery",
+                start_date="12-17-2026", start_time=None,
+                source_slide_index=2),
+            mk_event(
+                event_name="Winter Series",
+                artists=["The Aces"],
+                venue="Hollywood Distillery",
+                start_date="12-24-2026", start_time="8:00 PM",
+                source_slide_index=8),
+        ], caption="Sofar Sounds LA")
+        by_name = {row["name"]: row for row in p}
+        self.assertFalse(by_name["Last Thursday was magic"]["isEvent"])
+        self.assertTrue(by_name["Winter Series"]["isEvent"])
+
+    def test_mixed_caption_with_upcoming_time_and_lineup_still_lists(self):
+        p = self._payloads([mk_event(
+            event_name="Winter Series",
+            artists=["The Aces"],
+            venue="Hollywood Distillery",
+            start_date="12-19-2026", start_time="8:00 PM",
+            source_slide_index=0)],
+            caption=(
+                "Forever on replay — thanks to everyone who sent it on a "
+                "Thursday. This Friday 12/19 Winter Series is back with "
+                "The Aces, doors 8:00 PM."
+            ),
+            post_type="single", n_slides=1)
+        self.assertEqual(len(p), 1)
+        self.assertTrue(p[0]["isEvent"])
+
+    def test_throwback_thursdays_series_still_lists(self):
+        p = self._payloads([mk_event(
+            event_name="Throwback Thursdays",
+            artists=["DJ Nostalgia"],
+            start_date="12-17-2026", start_time=None,
+            recurrence="weekly", source_slide_index=0)],
+            caption="Throwback Thursdays every week",
+            post_type="recurring", n_slides=1)
+        self.assertTrue(p[0]["isEvent"])
+
+    def test_last_thursday_of_the_month_series_still_lists(self):
+        p = self._payloads([mk_event(
+            event_name="Last Thursday of the month",
+            artists=["House Band"],
+            start_date="12-31-2026", start_time="9:00 PM",
+            recurrence="monthly", source_slide_index=0)],
+            caption="Last Thursday of the month — every month, doors 9pm",
+            post_type="recurring", n_slides=1)
+        self.assertTrue(p[0]["isEvent"])

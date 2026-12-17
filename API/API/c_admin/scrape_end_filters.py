@@ -28,6 +28,8 @@ from event.views import feed_visibility_floor
 
 from .post_ingest import (
     _text_has_explicit_cadence,
+    _text_has_series_cadence,
+    _text_looks_like_past_show_recap,
     _text_looks_like_photographer_past_night_recap,
     _text_looks_like_recap,
     _text_looks_like_rich_past_lookback,
@@ -182,6 +184,13 @@ def _has_cadence(event, caption=None):
             or _text_has_explicit_cadence(event.offering))
 
 
+def _has_series_cadence(event, caption=None):
+    """Repeating-series language. Bare 'last Thursday' does not count."""
+    return (_text_has_series_cadence(caption)
+            or _text_has_series_cadence(event.name)
+            or _text_has_series_cadence(event.offering))
+
+
 def _still_listed(event, floor):
     if event.is_event is False or event.suppressed or event.is_duplicate:
         return False
@@ -216,9 +225,24 @@ def hide_reason(event, caption=None):
         if not _has_lineup(event) and not _has_clock(event):
             return 'vibe'
 
-    # Recap paths skip a timed night, and skip a row whose caption or stored
-    # text still states cadence (recurrence itself is not a stored field).
-    if _has_clock(event) or _has_cadence(event, caption):
+    # A timed night is a listing. A past-show recap is not, even when the
+    # caption's "last Thursday" also matches the broad cadence regex
+    # (2026-12-17, DhCBAQ7nsUY). Real series language (Throwback Thursdays,
+    # every Friday) still keeps the row.
+    if _has_clock(event):
+        return None
+
+    past_show = (
+        _text_looks_like_past_show_recap(caption)
+        or _text_looks_like_past_show_recap(event.name)
+        or _text_looks_like_past_show_recap(event.offering))
+    if (past_show and not _has_series_cadence(event, caption)
+            and not _has_ticket_cta(event)):
+        return 'past-show-recap'
+
+    # Other recap paths skip a row whose caption or stored text still
+    # states cadence (recurrence itself is not a stored field).
+    if _has_cadence(event, caption):
         return None
 
     if (_text_looks_like_rich_past_lookback(caption)

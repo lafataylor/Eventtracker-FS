@@ -472,6 +472,48 @@ class VenueRecapPromptTests(TestCase):
             msg="prompt must tell the model to set is_event=false",
         )
 
+    def test_prompt_marks_past_show_recap_carousels_as_non_events(self):
+        # 2026-12-17 / run 580, sofarsoundsla DhCBAQ7nsUY: a 12-slide recap
+        # of the Dec 10 Winter Series named the artists, title, and venue,
+        # and "Thursday" became start_date Dec 17. Recap slides are not
+        # listings; a real upcoming slide in the same carousel still is.
+        from c_admin.extraction import PROMPT
+        self.assertRegex(
+            PROMPT,
+            r"forever on replay|thanks to everyone|sent it on a Thursday",
+            msg="prompt should name the Winter Series recap wording",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"last Thursday|thank you for coming|what a night|was magic",
+            msg="prompt should name past-show recap wording",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"DhCBAQ7nsUY|sofarsoundsla",
+            msg="prompt should cite the Winter Series recap carousel",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"is_event\s*=\s*false|is_event=false",
+            msg="prompt must tell the model to set is_event=false",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"do NOT turn it into start_date|not a date|weekday word",
+            msg="prompt must not let a recap weekday become a start date",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"Throwback Thursdays",
+            msg="prompt must keep a Throwback Thursdays series",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"[Mm]ixed carousel",
+            msg="prompt must keep upcoming slides in a mixed carousel",
+        )
+
 
 class VenueVibePromptTests(TestCase):
     """2026-12-02 / jupiter.cdmx: drummer atmosphere photo captioned

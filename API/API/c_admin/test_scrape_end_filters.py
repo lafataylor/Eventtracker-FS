@@ -242,6 +242,40 @@ class ScrapeEndFilterTests(TestCase):
         row.refresh_from_db()
         self.assertFalse(row.is_event)
 
+    def test_winter_series_recap_caption_hides_the_stored_lineup(self):
+        # Run 580 / DhCBAQ7nsUY. The stored title is the past show's name
+        # and the artists are filled. The public caption is what says the
+        # night already happened.
+        row = self._event(
+            name='Thursday Winter Series with Visa',
+            artist='Saburnia, Dj Merbear, The Aces',
+            start_time=None,
+            ticket_link=None,
+            link_in_bio=False,
+            rsvp_required=False,
+            orig_link='https://www.instagram.com/p/DhCBAQ7nsUY/',
+            shortcode='DhCBAQ7nsUY')
+        self._use_caption(
+            "Forever on replay. Thanks to everyone to sent it on a "
+            "Thursday to our Winter series with Visa. An absolute dream "
+            "lineup. Captured by: @benjamin.saprid")
+        from c_admin.scrape_end_filters import apply_stored_ingest_filters
+        apply_stored_ingest_filters()
+        row.refresh_from_db()
+        self.assertFalse(row.is_event)
+        self.assertNotIn(row.id, self._public_ids())
+
+    def test_throwback_thursdays_stored_series_stays(self):
+        row = self._event(
+            name='Throwback Thursdays',
+            artist='DJ Nostalgia',
+            start_time=None,
+            ticket_link=None)
+        from c_admin.scrape_end_filters import apply_stored_ingest_filters
+        apply_stored_ingest_filters()
+        row.refresh_from_db()
+        self.assertTrue(row.is_event)
+
     def test_quiet_dated_night_without_recap_language_stays(self):
         row = self._event(
             name=None, artist=None, start_time=None)

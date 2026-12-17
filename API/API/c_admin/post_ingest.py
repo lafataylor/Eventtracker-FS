@@ -498,6 +498,40 @@ def _text_looks_like_venue_vibe(value):
     return bool(value and _VENUE_VIBE_RE.search(str(value)))
 
 
+# Rich past-show recaps (2026-12-17 / run 580, sofarsoundsla DhCBAQ7nsUY,
+# events 105299 and 105300). The 12-slide Winter Series carousel named The
+# Aces, Saburnia, and DJ Merbear at Hollywood Distillery in past tense, and
+# the model turned "Thursday" into start_date 2026-12-17 with no clock.
+# Hollow leftovers/photo-dump markers stay lineup-gated so "Photo Dump Night"
+# and a bare "recap" party title still list. These phrases are a finished
+# show even when artists, title, and venue are filled.
+_PAST_SHOW_RECAP_RE = re.compile(
+    r"("
+    r"\blast\s+(?:night|weekend)\b|"
+    r"\blast\s+week\b(?!\s+of\b)|"
+    r"\blast\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b"
+    r"(?!\s+of\s+(?:the|each)\s+month)|"
+    r"\bthis\s+past\s+(?:night|weekend|week|" + _WEEKDAY + r")\b|"
+    r"\bthank\s+you\s+for\s+(?:coming|being\s+there|making\s+it(?:\s+out)?)\b|"
+    r"\bthanks\s+for\s+coming\b|"
+    r"\bthanks?\s+to\s+everyone\b|"
+    r"\bforever\s+on\s+replay\b|"
+    r"\bsent\s+it\s+on\s+(?:a\s+)?(?:" + _WEEKDAY + r")\b|"
+    r"\bwhat\s+a\s+(?:night|show|weekend)\b|"
+    r"\bwas\s+magic(?:al)?\b|"
+    r"\b(?:night|show|evening|set)\s+was\s+(?:magic(?:al)?|incredible|"
+    r"unforgettable|amazing|beautiful|everything|insane|wild|perfect|special)\b|"
+    r"\b(?:recap|lookback|throwback)\s+(?:of|from|to)\b|"
+    r"\bphoto\s*dumps?\s+from\b"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _text_looks_like_past_show_recap(value):
+    return bool(value and _PAST_SHOW_RECAP_RE.search(str(value)))
+
+
 # Explicit every/weekly/monthly cadence (shared by next-week + one-shot
 # collapses). Plural weekdays ("Wednesdays") and "every …" count; a lone
 # "next Wednesday" does not.
@@ -533,6 +567,30 @@ _NEXT_WEEK_OCCURRENCE_RE = re.compile(
 
 def _text_has_explicit_cadence(value):
     return bool(value and _EXPLICIT_CADENCE_RE.search(str(value)))
+
+
+# Real repeating-series language. Bare "last Thursday" is a past night
+# (DhCBAQ7nsUY), not "Last Sundays" / "every Thursday" / "Throwback
+# Thursdays". _EXPLICIT_CADENCE_RE still treats "last Thursday" as cadence
+# for the next-week collapse; this narrower check is what decides whether
+# a past-show recap may stay listed.
+_SERIES_CADENCE_RE = re.compile(
+    r"("
+    r"\bevery\s+(?:other\s+)?(?:" + _WEEKDAY + r"|week|month|noche|soir)\b|"
+    r"\b(?:weekly|biweekly|bi-weekly|fortnightly|monthly|semanal)\b|"
+    r"\bcada\s+(?:" + _WEEKDAY + r")\b|"
+    r"\btodos?\s+los\s+(?:" + _WEEKDAY + r")\b|"
+    r"\b(?:mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays)\b|"
+    r"\b(?:first|second|third|fourth)\s+(?:" + _WEEKDAY + r")s?\b|"
+    r"\b(?:first|second|third|fourth|last)\s+(?:" + _WEEKDAY + r")s\b|"
+    r"\blast\s+(?:" + _WEEKDAY + r")\s+of\s+(?:the|each)\s+month\b"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _text_has_series_cadence(value):
+    return bool(value and _SERIES_CADENCE_RE.search(str(value)))
 
 
 def _text_looks_like_next_week_occurrence(value):
@@ -739,20 +797,53 @@ def _hide_recap_lookbacks(payloads, events, shortcode, caption=None):
     not-an-event EVEN when artists are filled. Same scrape-day date
     invention as 103791; the live-band photo is not a flyer.
 
+    Past-show path (2026-12-17 / run 580, sofarsoundsla DhCBAQ7nsUY,
+    events 105299 and 105300): the caption was "Forever on replay…
+    Thanks to everyone to sent it on a Thursday… dream lineup…
+    Captured by…". That, and the same class of past tense ("last
+    Thursday", "thank you for coming", "what a night", "was magic"),
+    hides the row even when artists, title, and venue are filled, and even when the
+    model turned the weekday into a date or a weekly recurrence. Runs
+    before the recurrence/clock skips for that reason. A clock, a ticket
+    CTA, or real series language ("Throwback Thursdays", "every Friday")
+    keeps that row, so a mixed carousel's upcoming slide still lists and
+    a mixed caption that also announces a timed show is not dropped.
+    Per slide: the shared caption marks every row, and an event whose own
+    title is the recap is hidden on its own. The sibling with a clock or
+    ticket line is left alone.
+
     Hidden, not dropped, so the post still counts as processed.
     """
     caption_is_recap = _text_looks_like_recap(caption)
     caption_is_rich = _text_looks_like_rich_past_lookback(caption)
     caption_is_photo_recap = _text_looks_like_photographer_past_night_recap(
         caption)
+    caption_is_past_show = _text_looks_like_past_show_recap(caption)
+    caption_is_series = _text_has_series_cadence(caption)
     for payload, event in zip(payloads, events):
         if not payload.get("isEvent"):
             continue
+        name = getattr(event, "event_name", None)
+        past_show = (
+            caption_is_past_show or _text_looks_like_past_show_recap(name))
+        series = caption_is_series or _text_has_series_cadence(name)
+        if past_show and not series:
+            if (getattr(event, "start_time", None)
+                    or getattr(event, "ticket_link", None)
+                    or getattr(event, "link_in_bio", False)
+                    or getattr(event, "rsvp_required", False)):
+                pass
+            else:
+                logger.info(
+                    "[RECAP] %s: %r looks like a past-show recap "
+                    "(caption_past_show=%s); stored as not an event",
+                    shortcode, name, caption_is_past_show)
+                payload["isEvent"] = False
+                continue
         if getattr(event, "recurrence", None):
             continue
         if getattr(event, "start_time", None):
             continue
-        name = getattr(event, "event_name", None)
         has_lineup = bool(
             getattr(event, "artists", None)
             or getattr(event, "openers", None)
