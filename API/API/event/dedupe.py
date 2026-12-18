@@ -369,15 +369,17 @@ def score_pair(a, b):
     total += WEIGHTS['name']
     for key in ('artist', 'venue'):
         if a[key] and b[key]:
-            weighted += fuzz.token_set_ratio(a[key], b[key]) * WEIGHTS[key]
+            left = normalize_artist(a[key]) if key == 'artist' else a[key]
+            right = normalize_artist(b[key]) if key == 'artist' else b[key]
+            weighted += fuzz.token_set_ratio(left, right) * WEIGHTS[key]
             total += WEIGHTS[key]
     if not total:
         return 0.0
     score = weighted / total
     # Conflicting lineups cut hard (owner 2026-12-02). Missing artist on
     # either side stays neutral — only positive disagreement penalises.
-    aa, bb = a.get('artist') or '', b.get('artist') or ''
-    if aa and bb and fuzz.token_set_ratio(aa, bb) < DISTINCT_ARTIST_SIM:
+    # Same normalize_artist as matching_artists (owner 2026-12-18).
+    if a.get('artist') and b.get('artist') and not matching_artists(a, b):
         score *= 0.7
     return score
 
@@ -596,14 +598,57 @@ def similar_flyer(a, b):
     return matching_artists(a, b) or distinctive_titles(a, b)
 
 
+# Trailing bits Instagram handles add after a stage name. Only strip when
+# the leftover stem is long enough to stay distinctive (see normalize_artist).
+_ARTIST_HANDLE_SUFFIXES = ('music', 'official', 'band')
+
+
+def normalize_artist(value):
+    """Lineup string prepared for act-identity compare.
+
+    Owner 2026-12-18 (Bingewatch @ Sound Nightclub, events 100039 / 104851 /
+    104852 / 103407): two bugs hid one night as four public cards.
+
+    1. Commas. Extracted lineups keep commas ("Bingewatch, Special Guests…").
+       rapidfuzz ``token_set_ratio`` does not treat a comma as a token break
+       unless the string is pre-processed, so a bare subset act scored ~35
+       instead of 100 and failed DISTINCT_ARTIST_SIM (70).
+
+    2. Handle suffixes. An untitled promo stored artist ``Bingewatchmusic``
+       (the IG handle). That token is not the stage name on the flyer titles,
+       so the atmosphere card never matched the titled twins.
+
+    Standing rule: before lineup similarity, turn commas into spaces and
+    strip a trailing music/official/band when the leftover stem is at least
+    five characters. Venue / clock stay supporting only; this only repairs
+    primary artist evidence. Short stems (``dj`` alone) are not invented.
+    """
+    text = (value or '').replace(',', ' ')
+    text = re.sub(r'\s+', ' ', text).strip()
+    if not text:
+        return ''
+    out = []
+    for tok in text.split():
+        stem = tok
+        for suf in _ARTIST_HANDLE_SUFFIXES:
+            if stem.endswith(suf):
+                cand = stem[:-len(suf)]
+                if len(cand) >= 5:
+                    stem = cand
+                break
+        out.append(stem)
+    return ' '.join(out)
+
+
 def matching_artists(a, b):
     """True when both sides name a lineup and the bills agree.
 
     Primary evidence (owner 2026-12-02). Uses the same bar as
     DISTINCT_ARTIST_SIM so a reordered bill still matches and two
-    different acts on one programme post still do not.
+    different acts on one programme post still do not. Artist strings
+    pass through normalize_artist first (owner 2026-12-18).
     """
-    aa, bb = a.get('artist') or '', b.get('artist') or ''
+    aa, bb = normalize_artist(a.get('artist')), normalize_artist(b.get('artist'))
     if not (aa and bb):
         return False
     return fuzz.token_set_ratio(aa, bb) >= DISTINCT_ARTIST_SIM
@@ -739,10 +784,11 @@ def lineups_share_some_names(a, b):
     """True when both bills name at least one of the same tokens.
 
     Weaker than matching_artists (bar 70). "Diplo" vs "Diplo, Four Tet"
-    shares a name and does not clear the matching-lineup bar.
+    shares a name and does not clear the matching-lineup bar. Uses the
+    same act-identity normalize as matching_artists (owner 2026-12-18).
     """
-    aa = set((a.get('artist') or '').replace(',', ' ').split())
-    bb = set((b.get('artist') or '').replace(',', ' ').split())
+    aa = set(normalize_artist(a.get('artist')).split())
+    bb = set(normalize_artist(b.get('artist')).split())
     return bool(aa and bb and (aa & bb))
 
 
