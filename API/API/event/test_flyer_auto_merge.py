@@ -104,15 +104,29 @@ class FlyerAutoMergeTests(TestCase):
 
     def test_looser_flyer_does_not_auto_merge_from_the_flyer_alone(self):
         # 3 bits is 95.3%, inside the old same-flyer review band (<=6) and
-        # under 98%. Titles and lineups still miss the other merge bars.
-        a, b = self._lodge_pair(LODGE_HASH, _flip_bits(LODGE_HASH, 3))
+        # under 98%. Use disagreeing lineups so the same-room artist path
+        # cannot auto-merge once comma-joined bills compare correctly
+        # (owner 2026-12-18); this test is about the flyer bar alone.
+        a = self._ev(
+            'Allah-Las with PayCheque & Sepe', 'Dgqd72bEipJ',
+            'PayCheque, Sepe', _flip_bits(LODGE_HASH, 0))
+        b = self._ev(
+            'Allah-Las at Lodge Room', 'Dg3FN45Rsfz',
+            'Local Support Act', _flip_bits(LODGE_HASH, 3))
         self._run()
         self.assertEqual(len(self._visible(a, b)), 2)
         self.assertTrue(EventMatch.objects.filter(
             event_a__in=[a, b], event_b__in=[a, b], status='pending').exists())
 
     def test_empty_hashes_do_not_auto_merge(self):
-        a, b = self._lodge_pair(None, None)
+        # Disagreeing lineups: empty hashes must stay neutral and must not
+        # fall through to same-room auto-merge on a shared headliner token.
+        a = self._ev(
+            'Allah-Las with PayCheque & Sepe', 'Dgqd72bEipJ',
+            'PayCheque, Sepe', None)
+        b = self._ev(
+            'Allah-Las at Lodge Room', 'Dg3FN45Rsfz',
+            'Local Support Act', None)
         self._run()
         self.assertEqual(len(self._visible(a, b)), 2)
         a.refresh_from_db()

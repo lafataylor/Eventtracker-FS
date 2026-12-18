@@ -100,6 +100,86 @@ class PrimaryEvidenceUnitTests(TestCase):
         self.assertEqual(code, 'same_artists_same_place')
         self.assertEqual([c['id'] for c in chips], ['title', 'place'])
 
+    def test_comma_separated_lineup_still_matches_subset_act(self):
+        # Owner 2026-12-18 Bingewatch: rapidfuzz token_set_ratio on a
+        # comma-joined lineup ("Bingewatch, Special Guests…") scores a
+        # bare subset act around 35, under DISTINCT_ARTIST_SIM 70.
+        from event.ingest import normalize_text
+        a = self._sig(
+            id=1,
+            name=normalize_text('Bingewatch Birthday Party'),
+            artist=normalize_text(
+                'Bingewatch, Special Guests from Blind Tiger Fam'),
+            venue_name=normalize_text('Sound Nightclub'),
+            venue=normalize_text('Sound Nightclub'),
+            start_time=normalize_text('10:00 PM'),
+        )
+        b = self._sig(
+            id=2,
+            name=normalize_text('Bingewatch Open to Close Birthday'),
+            artist=normalize_text('Bingewatch'),
+            venue_name=normalize_text('Sound Nightclub'),
+            venue=normalize_text('Sound Nightclub'),
+            start_time=normalize_text('10:00 PM'),
+            poster=8,
+        )
+        self.assertTrue(matching_artists(a, b))
+        self.assertEqual(wide_net_reason(a, b), 'same_artists_same_place')
+        self.assertIsNotNone(candidate_pair_score(a, b))
+
+    def test_instagram_handle_suffix_matches_stage_name(self):
+        # Fourth public card: untitled row whose artist is the IG-style
+        # handle Bingewatchmusic, same room as titled Bingewatch night.
+        from event.ingest import normalize_text
+        titled = self._sig(
+            id=1,
+            name=normalize_text('Bingewatch Birthday Party'),
+            artist=normalize_text(
+                'Bingewatch, Special Guests from Blind Tiger Fam'),
+            venue_name=normalize_text('Sound Nightclub'),
+            venue=normalize_text('Sound Nightclub'),
+            start_time=normalize_text('10:00 PM'),
+        )
+        handle = self._sig(
+            id=2,
+            name='',
+            artist=normalize_text('Bingewatchmusic'),
+            venue_name=normalize_text('Sound Nightclub'),
+            venue=normalize_text('Sound Nightclub'),
+            start_time='',
+            poster=8,
+            image_dhash='9303ffff73629020',
+        )
+        self.assertTrue(matching_artists(titled, handle))
+        self.assertEqual(
+            wide_net_reason(titled, handle), 'same_artists_same_place')
+        self.assertIsNotNone(candidate_pair_score(titled, handle))
+
+    def test_unrelated_comma_lineups_at_one_place_still_miss(self):
+        # Standing rule must not glue two different bills at one room
+        # just because both use commas.
+        from event.ingest import normalize_text
+        a = self._sig(
+            id=1,
+            name=normalize_text('Friday Social'),
+            artist=normalize_text('Diplo, Four Tet'),
+            venue_name=normalize_text('Sound Nightclub'),
+            venue=normalize_text('Sound Nightclub'),
+            start_time=normalize_text('10:00 PM'),
+        )
+        b = self._sig(
+            id=2,
+            name=normalize_text('Bass Night'),
+            artist=normalize_text('Skrillex, Fred again'),
+            venue_name=normalize_text('Sound Nightclub'),
+            venue=normalize_text('Sound Nightclub'),
+            start_time=normalize_text('10:00 PM'),
+            poster=8,
+        )
+        self.assertFalse(matching_artists(a, b))
+        self.assertIsNone(wide_net_reason(a, b))
+        self.assertIsNone(candidate_pair_score(a, b))
+
     def test_blank_flyer_hashes_do_not_count_as_similar(self):
         a = self._sig(id=1, name='alpha night', venue_name='club uno',
                       venue='club uno', image_dhash='0000000000000000')
@@ -311,17 +391,21 @@ class PrimaryEvidenceUnitTests(TestCase):
         self.assertLess(score, FUZZY_THRESHOLD)
 
     def test_partial_title_plus_shared_lineup_queues_without_merge(self):
+        # Shared act token that is not a subset bill: matching_artists stays
+        # under the 70 bar, lineups_share_some_names still fires. (A bare
+        # "Diplo" vs "Diplo, Four Tet" is a true matching_artists hit once
+        # commas are normalized — owner 2026-12-18.)
         from event.ingest import normalize_text
         a = self._sig(
             id=1, name=normalize_text('Sunday Night Session'),
-            artist=normalize_text('Diplo'),
+            artist=normalize_text('Diplo, Four Tet'),
             venue_name=normalize_text('Il Salotto'),
             venue=normalize_text('Il Salotto'),
             city_metros=frozenset({'Bali'}),
         )
         b = self._sig(
             id=2, name=normalize_text('PULSE Sunday Session'),
-            artist=normalize_text('Diplo, Four Tet'),
+            artist=normalize_text('Diplo, Skrillex'),
             venue_name=normalize_text('Vault Bali'),
             venue=normalize_text('Vault Bali'),
             poster=8, city_metros=frozenset({'Bali'}),
@@ -380,18 +464,20 @@ class PrimaryEvidenceUnitTests(TestCase):
                        name=normalize_text('Beta Party'))
         self.assertIsNone(candidate_pair_score(flyer_a, flyer_b))
 
-        lineup_a = dict(partial_a, artist=normalize_text('Diplo'),
+        # Shared headliner token only — not a subset bill — so this is not
+        # matching_artists / same_artists_same_place after comma normalize.
+        lineup_a = dict(partial_a, artist=normalize_text('Diplo, Four Tet'),
                         name=normalize_text('Alpha Night'))
-        lineup_b = dict(partial_b, artist=normalize_text('Diplo, Four Tet'),
+        lineup_b = dict(partial_b, artist=normalize_text('Diplo, Skrillex'),
                         name=normalize_text('Beta Party'))
         self.assertIsNone(candidate_pair_score(lineup_a, lineup_b))
 
         flyer_lineup_a = dict(
             partial_a, name=normalize_text('Alpha Night'),
-            artist=normalize_text('Diplo'), image_dhash=base)
+            artist=normalize_text('Diplo, Four Tet'), image_dhash=base)
         flyer_lineup_b = dict(
             partial_b, name=normalize_text('Beta Party'),
-            artist=normalize_text('Diplo, Four Tet'),
+            artist=normalize_text('Diplo, Skrillex'),
             image_dhash=_flip_bits(base, 14))
         self.assertIsNone(candidate_pair_score(flyer_lineup_a, flyer_lineup_b))
 
@@ -787,3 +873,74 @@ class PrecisionWideNetIntegrationTests(TestCase):
                 event_a__in=[a, b], event_b__in=[a, b],
                 status='pending').exists())
         self.assertEqual(Event.objects.filter(suppressed=True).count(), 0)
+
+    def test_bingewatch_sound_nightclub_four_cards_are_caught(self):
+        # Owner 2026-12-18: four LA listings for one Sound Nightclub night
+        # (100039 / 104851 / 104852 / 103407). Titles differ (Party /
+        # Celebration / Open to Close), one flyer missing, one untitled
+        # IG-handle artist (Bingewatchmusic). Same room + shared act must
+        # catch them; venue+clock alone must not (see precision guards).
+        acct = Account.objects.create(
+            user='blindtiger.la', forLocation='Los Angeles')
+        when = timezone.make_aware(datetime.combine(self.day, time(22, 0)))
+        v_addr = Venue.objects.create(
+            name='Sound Nightclub',
+            address='1642 N. Las Palmas Ave, Los Angeles, CA 90028',
+            city='Los Angeles')
+        v_holly = Venue.objects.create(
+            name='Sound Nightclub', address='', city='Hollywood')
+        v_plain = Venue.objects.create(
+            name='Sound Nightclub', address='', city='Los Angeles')
+        party = Event.objects.create(
+            name='Bingewatch Birthday Party',
+            artist='Bingewatch, Special Guests from Blind Tiger Fam',
+            shortcode='DgLdWD4ksvI', start_date=when, start_time='10:00 PM',
+            image_dhash='8e0f0f8f1703331b', host='Blind Tiger',
+            promoter='Blind Tiger',
+            orig_link='https://www.instagram.com/p/DgLdWD4ksvI/',
+            poster=acct, is_event=True, is_duplicate=False, suppressed=False,
+            forLocation='Los Angeles', venue=v_addr)
+        celebration = Event.objects.create(
+            name='Bingewatch Birthday Celebration',
+            artist='Blind Tiger, Bingewatch',
+            shortcode='Dg9CmNtG_Tf', start_date=when, start_time='10:00 PM',
+            image_dhash=None, host='Blind Tiger', promoter='Blind Tiger',
+            orig_link='https://www.instagram.com/p/Dg9CmNtG_Tf/',
+            poster=acct, is_event=True, is_duplicate=False, suppressed=False,
+            forLocation='Los Angeles', venue=v_holly)
+        open_close = Event.objects.create(
+            name='Bingewatch Open to Close Birthday',
+            artist='Bingewatch',
+            shortcode='Dg9CmNtG_TfB', start_date=when, start_time='10:00 PM',
+            image_dhash='4130584e0e1a722a', host='Blind Tiger',
+            promoter='Blind Tiger',
+            orig_link='https://www.instagram.com/p/Dg9CmNtG_Tf/',
+            poster=acct, is_event=True, is_duplicate=False, suppressed=False,
+            forLocation='Los Angeles', venue=v_holly)
+        handle = Event.objects.create(
+            name=None, artist='Bingewatchmusic',
+            shortcode='DgqiMnyp0YT', start_date=when, start_time=None,
+            image_dhash='9303ffff73629020',
+            orig_link='https://www.instagram.com/p/DgqiMnyp0YT/',
+            poster=acct, is_event=True, is_duplicate=False, suppressed=False,
+            forLocation='Los Angeles', venue=v_plain)
+        ids = [party.id, celebration.id, open_close.id, handle.id]
+        self._run()
+        # Titled same-room same-clock pairs may auto-merge; the untitled
+        # handle card at least queues against a survivor. Not all four
+        # may stay as separate pending rows.
+        visible = Event.objects.filter(
+            id__in=ids, suppressed=False, is_duplicate=False)
+        self.assertLessEqual(visible.count(), 2)
+        self.assertTrue(
+            visible.count() == 1
+            or EventMatch.objects.filter(
+                status='pending',
+                event_a_id__in=ids, event_b_id__in=ids).exists())
+        # Untitled handle must not be the lone survivor while titled
+        # twins stay public unflagged.
+        if visible.count() > 1:
+            self.assertTrue(
+                EventMatch.objects.filter(
+                    status='pending',
+                    event_a_id__in=ids, event_b_id__in=ids).exists())
