@@ -12,7 +12,8 @@ import { FiX } from 'react-icons/fi';
 import Spinner from '../Spinner';
 import BottomDrawer from './BottomDrawer';
 import { resolveGoogleMapsMapId } from '../../utils/googleMapsMapId';
-import { isPlaceholderCaliforniaCenter } from '../../utils/geocodeConstants';
+import { isFinishedVenuePin } from '../../utils/geocodeConstants';
+import { persistVenueCoords } from '../../utils/persistVenueCoords';
 import { buildExternalMapsUrls } from '../../utils/externalMapsUrls';
 
 interface MapDialogProps {
@@ -38,14 +39,15 @@ const DialogMarker = ({ position }: { position: google.maps.LatLngLiteral }) => 
 const GeocodedMapPane = ({
   location,
   seedCoords,
+  lookupPending,
+  venueId,
 }: {
   location: string;
   seedCoords: LatLng | null;
+  lookupPending: boolean;
+  venueId: number | null;
 }) => {
-  const usableSeed =
-    seedCoords && !isPlaceholderCaliforniaCenter(seedCoords)
-      ? seedCoords
-      : null;
+  const usableSeed = isFinishedVenuePin(seedCoords) ? seedCoords : null;
   const [coords, setCoords] = useState<LatLng | null>(usableSeed);
   const [failed, setFailed] = useState(false);
   const geocoding = useMapsLibrary('geocoding');
@@ -64,7 +66,9 @@ const GeocodedMapPane = ({
   }, [seedLat, seedLng, location]);
 
   useEffect(() => {
-    if (coords || !location || !geocoding) return;
+    // showMap owns the first lookup (backend cache, then client fallback).
+    // Client-geocode here only after that lookup finishes without a pin.
+    if (lookupPending || coords || !location || !geocoding) return;
 
     let cancelled = false;
     const geocoder = new geocoding.Geocoder();
@@ -72,7 +76,20 @@ const GeocodedMapPane = ({
       if (cancelled) return;
       if (status === 'OK' && results?.[0]) {
         const loc = results[0].geometry.location;
-        setCoords({ lat: loc.lat(), lng: loc.lng() });
+        const next = { lat: loc.lat(), lng: loc.lng() };
+        if (!isFinishedVenuePin(next)) {
+          setFailed(true);
+          return;
+        }
+        setCoords(next);
+        if (typeof venueId === 'number') {
+          void persistVenueCoords({
+            venueId,
+            lat: next.lat,
+            lng: next.lng,
+            address: location,
+          });
+        }
       } else {
         console.warn('MapDialog client geocode failed:', status);
         setFailed(true);
@@ -82,9 +99,12 @@ const GeocodedMapPane = ({
     return () => {
       cancelled = true;
     };
-  }, [coords, location, geocoding]);
+  }, [coords, location, geocoding, lookupPending, venueId]);
 
   if (!coords) {
+    if (lookupPending) {
+      return <Spinner size={66} colorClass="text-beaming-orange" />;
+    }
     if (failed) {
       return (
         <p className="text-stone-gray text-center px-4">
@@ -202,6 +222,12 @@ const MapDialog: React.FC<MapDialogProps> = ({ setIsMapDialogOpen }) => {
                 <GeocodedMapPane
                   location={mapDialog.location}
                   seedCoords={mapDialog.coordinates}
+                  lookupPending={!!mapDialog.lookupPending}
+                  venueId={
+                    typeof mapDialog.venueId === 'number'
+                      ? mapDialog.venueId
+                      : null
+                  }
                 />
               )}
             </div>

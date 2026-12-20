@@ -17,6 +17,35 @@ describe('seedCoordsFromEvents', () => {
     ]);
     assert.deepEqual(seeded, { 1: { lat: 34.1, lng: -118.3 } });
   });
+
+  it('does not seed the Los Angeles city geocode pin as a venue pin', () => {
+    const seeded = seedCoordsFromEvents([
+      {
+        id: 105273,
+        venue: {
+          id: 83097,
+          name: 'Love Hour',
+          latitude: 34.0549076,
+          longitude: -118.242643,
+        },
+      },
+      {
+        id: 105097,
+        venue: {
+          id: 83033,
+          name: 'Post Mix Film Lab / Siphonophore',
+          address: '5662 Hollywood Blvd, Los Angeles, CA 90028',
+          latitude: 34.0549076,
+          longitude: -118.242643,
+        },
+      },
+      {
+        id: 1,
+        venue: { id: 10, name: 'Near', latitude: 34.1, longitude: -118.3 },
+      },
+    ]);
+    assert.deepEqual(seeded, { 1: { lat: 34.1, lng: -118.3 } });
+  });
 });
 
 describe('eventsNeedingGeocode', () => {
@@ -42,6 +71,69 @@ describe('eventsNeedingGeocode', () => {
       { 2: { lat: 34, lng: -118 } }
     );
     assert.deepEqual(need, []);
+  });
+
+  it('queues venues whose saved pin is only the Los Angeles city point', () => {
+    const need = eventsNeedingGeocode(
+      [
+        {
+          id: 105273,
+          venue: {
+            id: 83097,
+            name: 'Love Hour',
+            city: 'Los Angeles',
+            latitude: 34.0549076,
+            longitude: -118.242643,
+          },
+        },
+        {
+          id: 105097,
+          venue: {
+            id: 83033,
+            name: 'Post Mix Film Lab / Siphonophore',
+            address: '5662 Hollywood Blvd, Los Angeles, CA 90028',
+            city: 'Los Angeles',
+            latitude: 34.0549076,
+            longitude: -118.242643,
+          },
+        },
+        {
+          id: 1,
+          venue: { id: 10, name: 'Near', latitude: 34.1, longitude: -118.3 },
+        },
+      ],
+      seedCoordsFromEvents([
+        {
+          id: 105273,
+          venue: {
+            id: 83097,
+            name: 'Love Hour',
+            city: 'Los Angeles',
+            latitude: 34.0549076,
+            longitude: -118.242643,
+          },
+        },
+        {
+          id: 105097,
+          venue: {
+            id: 83033,
+            name: 'Post Mix Film Lab / Siphonophore',
+            address: '5662 Hollywood Blvd, Los Angeles, CA 90028',
+            city: 'Los Angeles',
+            latitude: 34.0549076,
+            longitude: -118.242643,
+          },
+        },
+        {
+          id: 1,
+          venue: { id: 10, name: 'Near', latitude: 34.1, longitude: -118.3 },
+        },
+      ])
+    );
+    assert.deepEqual(
+      need.map((event) => event.id),
+      [105273, 105097]
+    );
   });
 });
 

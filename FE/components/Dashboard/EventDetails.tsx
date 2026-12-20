@@ -36,7 +36,7 @@ import {
   showLoadingDialog,
   showSpinner,
 } from '../../store/actions/loadingState';
-import { SHOW_INFO_OVERLAY, SHOW_SPINNER } from '../../store/actions/type';
+import { SHOW_INFO_OVERLAY } from '../../store/actions/type';
 import { useStore } from '../../store/store';
 import { publicLoginPath } from '../../utils/authScreens';
 import {
@@ -61,6 +61,7 @@ import ImageDialog from './ImageDialog';
 import { showMap } from '../../store/actions/mapDialog';
 import MapDialog from './MapDialog';
 import { coordsFromVenue } from '../../utils/cityRegion';
+import { isFinishedVenuePin } from '../../utils/geocodeConstants';
 import {
   venueHasMapLinkDestination,
   venueMapLinkQuery,
@@ -828,10 +829,11 @@ function EventDetails({
     // unlinked (ambiguous). Fresh geocode persists onto the venue (LAF-171).
     const fullAddress = venueMapLinkQuery(venue, hints);
     if (!fullAddress) return;
-    dispatch({ type: SHOW_SPINNER });
     setIsMapDialogOpen(true);
-    // Prefer feed-cached / persisted venue lat/lng when present.
-    showMap(fullAddress, coordsFromVenue(venue), {
+    // Prefer a finished venue pin. The LA city geocode is unfinished, so
+    // showMap looks up the street or name+city and replaces the pin.
+    const seed = coordsFromVenue(venue);
+    showMap(fullAddress, isFinishedVenuePin(seed) ? seed : null, {
       venueId: venue?.id,
     })(dispatch);
   };

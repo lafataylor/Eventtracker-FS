@@ -14,7 +14,7 @@ import {
   useMap,
   RenderingType,
 } from '@vis.gl/react-google-maps';
-import { geocodeLocation } from '../../utils/geocode';
+import { fallbackGeocode, geocodeLocation } from '../../utils/geocode';
 import { mapIdForEventsMap } from '../../utils/googleMapsMapId';
 import { ViewMode } from '../../utils/viewMode';
 import {
@@ -36,8 +36,9 @@ import {
 import {
   mapLocationFooterMessage,
   venueForGeocode,
-  venueGeocodeQueries,
+  venuePinGeocodeQueries,
 } from '../../utils/venueGeocodeQuery';
+import { isFinishedVenuePin } from '../../utils/geocodeConstants';
 import { persistVenueCoords } from '../../utils/persistVenueCoords';
 import { shouldLoadCityFavorites } from '../../utils/favoritesSession';
 import {
@@ -628,7 +629,7 @@ const EventsSection = ({
               return;
             }
 
-            const queries = venueGeocodeQueries(
+            const queries = venuePinGeocodeQueries(
               venueForGeocode(event.venue, [
                 event.forLocation,
                 event.poster?.forLocation,
@@ -641,10 +642,14 @@ const EventsSection = ({
             }
 
             try {
+              let placed = false;
+              let placedQuery = queries[0];
               for (const query of queries) {
                 if (cancelled) return;
                 const coords = await geocodeLocation(query);
-                if (!coords) continue;
+                if (!coords || !isFinishedVenuePin(coords)) continue;
+                placed = true;
+                placedQuery = query;
                 setEventCoordinates((prev) => ({
                   ...prev,
                   [event.id]: coords,
@@ -659,6 +664,27 @@ const EventsSection = ({
                   });
                 }
                 break;
+              }
+              // Cached city-pin hits are unfinished. Ask the browser
+              // Geocoder for the street or name+city before giving up.
+              if (!placed && queries[0]) {
+                const fallback = await fallbackGeocode(queries[0]);
+                if (fallback && isFinishedVenuePin(fallback)) {
+                  placedQuery = queries[0];
+                  setEventCoordinates((prev) => ({
+                    ...prev,
+                    [event.id]: fallback,
+                  }));
+                  const venueId = event.venue?.id;
+                  if (typeof venueId === 'number') {
+                    void persistVenueCoords({
+                      venueId,
+                      lat: fallback.lat,
+                      lng: fallback.lng,
+                      address: placedQuery,
+                    });
+                  }
+                }
               }
             } catch (error) {
               console.error(
