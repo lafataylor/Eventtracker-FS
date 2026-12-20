@@ -36,6 +36,10 @@ import {
   cityPageLogoutClearsAdminSession,
   usertypeStartsAdminSessionOnCityLogin,
 } from '../../utils/cityLoginAdminSession';
+import {
+  USER_ACCESS_COOKIE_DAYS,
+  USER_REFRESH_COOKIE_DAYS,
+} from '../../utils/favoritesSession';
 // Constants for token expiry time
 const TOKEN_EXPIRY_MINUTES = 58;
 
@@ -49,9 +53,14 @@ const setTokenCookies = (tokenRes: AuthSuccessResponse, isAdmin: boolean) => {
   const refreshTokenName = isAdmin ? 'adminRefreshToken' : 'userRefreshToken';
   const expiryName = isAdmin ? 'adminTokenExpiry' : 'userTokenExpiry';
 
-  Cookies.set(tokenName, tokenRes.jwtToken, { expires: 1 });
-  Cookies.set(refreshTokenName, tokenRes.refreshToken, { expires: 7 });
-  Cookies.set(expiryName, expiryTime.toString(), { expires: 1 });
+  // 2026-12-19: keep the short login cookie. Stretch the refresh cookie
+  // to about 30 days so a returning visitor can renew quietly. Admin
+  // cookies keep their previous one-day refresh window.
+  Cookies.set(tokenName, tokenRes.jwtToken, { expires: USER_ACCESS_COOKIE_DAYS });
+  Cookies.set(refreshTokenName, tokenRes.refreshToken, {
+    expires: isAdmin ? 7 : USER_REFRESH_COOKIE_DAYS,
+  });
+  Cookies.set(expiryName, expiryTime.toString(), { expires: USER_ACCESS_COOKIE_DAYS });
 
 };
 

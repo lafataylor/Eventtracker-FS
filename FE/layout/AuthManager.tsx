@@ -1,10 +1,15 @@
 import { useRouter } from 'next/router';
 import React, { ReactNode, useEffect, useCallback } from 'react';
+import Cookies from 'js-cookie';
 import { logout } from '../store/actions/auth';
 import { useStore } from '../store/store';
 import { checkTokenExpiredStatus } from '../utils/utils';
 import { refetchToken } from '../services/lib/admin';
 import { getCurrentUser, refetchUserToken } from '../services/lib/user';
+import {
+  USER_LOGIN_SUCCESS,
+  USER_LOGIN_SUCCESS_ES,
+} from '../store/actions/type';
 import {
   readUserDefaultCity,
   rememberUserDefaultCity,
@@ -93,6 +98,29 @@ const AuthManager = ({ children }: AuthManagerProps) => {
       }
     } else {
       // For other (non-admin) pages
+      // 2026-12-19: the short login cookie lasts one day. If it is gone
+      // but the refresh cookie is still there, renew quietly so the
+      // visitor stays signed in for about 30 days. Leftover email alone
+      // must not count as signed in.
+      const refreshCookie =
+        typeof window !== 'undefined'
+          ? Cookies.get('userRefreshToken')
+          : undefined;
+      if (!isUserLoggedIn && refreshCookie) {
+        try {
+          await refetchUserToken(dispatch, true);
+          dispatch({
+            type:
+              auth.chosenLanguage === 'es'
+                ? USER_LOGIN_SUCCESS_ES
+                : USER_LOGIN_SUCCESS,
+          });
+        } catch {
+          // Refresh failed; stay signed out.
+        }
+        return;
+      }
+
       // Allow access without login if not on login or register pages
       if (
         !isUserLoggedIn &&

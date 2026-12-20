@@ -24,6 +24,7 @@ from .account_detail_modes import apply_detail_override
 
 from event_tracker_api.validator import Validator
 from c_auth.authentication import get_uid_from_token
+from c_auth.models import User as AuthUser
 from event_tracker_api.response import *
 
 from dateutil.parser import parse
@@ -326,18 +327,42 @@ def event(request):
     except:
         return ServerProcessingError()
 
+def _favorites_user(request):
+    """The signed-in account for a favorites call.
+
+    2026-12-19: these endpoints used to key off an email the browser sent,
+    and they sat on the public allow-list. Anyone who knew an address
+    could read or change that person's hearts. The token names the user;
+    a client-supplied email is ignored.
+    """
+    token = request.headers.get("Authorization")
+    if not token:
+        return None
+    uid = get_uid_from_token(token=token)
+    if not uid:
+        return None
+    try:
+        return AuthUser.objects.get(id=uid)
+    except (AuthUser.DoesNotExist, ValueError, TypeError):
+        return None
+
+
 @api_view(["POST"])
 def add_to_favorites(request):
-    email = request.data.get("email")
+    user = _favorites_user(request)
+    if not user:
+        return InvalidToken()
+
     event_ids = request.data.get("event_ids")
 
-    if validator.is_missing([email, event_ids]):
+    if validator.is_missing([event_ids]):
         return MissingInformation()
-    if not validator.is_valid([[email, str], [event_ids, list]]):
+    if not validator.is_valid([[event_ids, list]]):
         return InvalidParameters()
 
-    # Get or create Favorites_Data for the user
-    favorites_data, created = FavoritesData.objects.get_or_create(user_email=email)
+    # Get or create Favorites_Data for the signed-in user. A body email,
+    # if the browser still sends one, is ignored.
+    favorites_data, created = FavoritesData.objects.get_or_create(user_email=user.email)
 
     # Add the events to the favorites list
     try:
@@ -352,17 +377,20 @@ def add_to_favorites(request):
 
 @api_view(["POST"])
 def remove_from_favorites(request):
-    email = request.data.get("email")
+    user = _favorites_user(request)
+    if not user:
+        return InvalidToken()
+
     event_ids = request.data.get("event_ids")
 
-    if validator.is_missing([email, event_ids]):
+    if validator.is_missing([event_ids]):
         return MissingInformation()
-    if not validator.is_valid([[email, str], [event_ids, list]]):
+    if not validator.is_valid([[event_ids, list]]):
         return InvalidParameters()
 
-    # Get Favorites_Data for the user
+    # Get Favorites_Data for the signed-in user.
     try:
-        favorites_data = FavoritesData.objects.filter(user_email=email).first()
+        favorites_data = FavoritesData.objects.filter(user_email=user.email).first()
 
         if not favorites_data:
             return Success({"status": "success", "message": "No favorites found for this user."})
@@ -380,18 +408,15 @@ def remove_from_favorites(request):
 
 @api_view(["GET"])
 def get_favorites(request):
-    email = request.GET.get("email")
-    
+    user = _favorites_user(request)
+    if not user:
+        return InvalidToken()
+
     # Same calendar floor as the public feeds (yesterday until 5 AM Pacific).
     cutoff_time = feed_visibility_floor()
 
-    if validator.is_missing([email]):
-        return MissingInformation()
-    if not validator.is_valid([[email, str]]):
-        return InvalidParameters()
-
     try:
-        favorites_data = FavoritesData.objects.filter(user_email=email).first()
+        favorites_data = FavoritesData.objects.filter(user_email=user.email).first()
 
         if not favorites_data:
             return Success({"status": "success", "favorites": []})

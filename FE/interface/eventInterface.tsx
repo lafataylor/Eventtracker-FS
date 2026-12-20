@@ -31,16 +31,16 @@ export interface AddFeedbackRequest {
 }
 
 export interface GetFavoritedEventsRequest {
-  email: string;
+  email?: string;
 }
 
 export interface AddFavoriteEventRequest {
-  email: string;
+  email?: string;
   event_ids: string[];
 }
 
 export interface RemoveFavoriteEventRequest {
-  email: string;
+  email?: string;
   event_ids: string[];
 }
 

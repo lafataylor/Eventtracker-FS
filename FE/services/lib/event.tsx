@@ -1,4 +1,5 @@
 import axiosClient from '../apiClient';
+import Cookies from 'js-cookie';
 import {
   GetEventByIDRequest,
   GetEventByUserRequest,
@@ -7,10 +8,18 @@ import {
   GetEventByFilterRequest,
   GetEventsBySearchTermRequest,
   AddFeedbackRequest,
-  GetFavoritedEventsRequest,
   AddFavoriteEventRequest,
   RemoveFavoriteEventRequest,
 } from '../../interface/eventInterface';
+
+// Favorites used to travel with only an email. 2026-12-19: the API now
+// names the user from this login token and ignores any email the browser
+// still sends. Admin EventCreate may hold adminToken instead of userToken.
+function favoritesAuthHeaders() {
+  if (typeof window === 'undefined') return {};
+  const token = Cookies.get('userToken') || Cookies.get('adminToken');
+  return token ? { Authorization: 'Token ' + token } : {};
+}
 
 function getEvent(params: GetEventByIDRequest) {
   return axiosClient.get(`event/`, { params: params });
@@ -45,16 +54,22 @@ function addFeedback(data: AddFeedbackRequest) {
   return axiosClient.post('event/feedback/', data);
 }
 
-function getFavoritedEvents(params: GetFavoritedEventsRequest) {
-  return axiosClient.get('event/favorites/', { params: params });
+function getFavoritedEvents() {
+  return axiosClient.get('event/favorites/', {
+    headers: favoritesAuthHeaders(),
+  });
 }
 
 function addFavoriteEvent(data: AddFavoriteEventRequest) {
-  return axiosClient.post('event/favorites/add/', data);
+  return axiosClient.post('event/favorites/add/', data, {
+    headers: favoritesAuthHeaders(),
+  });
 }
 
 function removeFavoriteEvent(data: RemoveFavoriteEventRequest) {
-  return axiosClient.post('event/favorites/remove/', data);
+  return axiosClient.post('event/favorites/remove/', data, {
+    headers: favoritesAuthHeaders(),
+  });
 }
 
 function getLocations() {

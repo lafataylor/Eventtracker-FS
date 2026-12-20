@@ -2,6 +2,10 @@ import { Dispatch } from 'react';
 import Cookies from 'js-cookie';
 import axiosClient from '../apiClient';
 import { SHOW_INFO_OVERLAY } from '../../store/actions/type';
+import {
+  USER_ACCESS_COOKIE_DAYS,
+  USER_REFRESH_COOKIE_DAYS,
+} from '../../utils/favoritesSession';
 
 const getHeader = () => {
   if (typeof window !== 'undefined') {
@@ -16,7 +20,7 @@ const getHeader = () => {
 const TOKEN_EXPIRY_MINUTES = 58;
 
 // Function to refetch the user token
-export async function refetchUserToken(dispatch: Dispatch<any>) {
+export async function refetchUserToken(dispatch: Dispatch<any>, quiet = false) {
   try {
     const refreshToken = Cookies.get('userRefreshToken');
     if (!refreshToken) {
@@ -33,20 +37,27 @@ export async function refetchUserToken(dispatch: Dispatch<any>) {
     const now = new Date();
     const expiryTime = now.getTime() + TOKEN_EXPIRY_MINUTES * 60 * 1000;
 
-    // Set the updated tokens in cookies
-    Cookies.set('userToken', jwtToken, { expires: 1 });
-    Cookies.set('userRefreshToken', newRefreshToken, { expires: 7 });
-    Cookies.set('userTokenExpiry', expiryTime.toString(), { expires: 1 });
+    // Set the updated tokens in cookies. 2026-12-19: refresh lasts about
+    // 30 days so a returning visitor can stay signed in.
+    Cookies.set('userToken', jwtToken, { expires: USER_ACCESS_COOKIE_DAYS });
+    Cookies.set('userRefreshToken', newRefreshToken, {
+      expires: USER_REFRESH_COOKIE_DAYS,
+    });
+    Cookies.set('userTokenExpiry', expiryTime.toString(), {
+      expires: USER_ACCESS_COOKIE_DAYS,
+    });
     // 2026-11-28: same as admin refetchToken — drop success overlay; failure
     // still SHOW_INFO_OVERLAY below.
   } catch (error) {
-    dispatch({
-      type: SHOW_INFO_OVERLAY,
-      payload: {
-        message: 'Session expired. Please log in again.',
-        isError: true,
-      },
-    });
+    if (!quiet) {
+      dispatch({
+        type: SHOW_INFO_OVERLAY,
+        payload: {
+          message: 'Session expired. Please log in again.',
+          isError: true,
+        },
+      });
+    }
     throw new Error('Failed to refresh user token');
   }
 }

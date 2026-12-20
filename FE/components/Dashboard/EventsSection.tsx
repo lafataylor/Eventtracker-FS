@@ -39,6 +39,7 @@ import {
   venueGeocodeQueries,
 } from '../../utils/venueGeocodeQuery';
 import { persistVenueCoords } from '../../utils/persistVenueCoords';
+import { shouldLoadCityFavorites } from '../../utils/favoritesSession';
 import {
   eventsNeedingGeocode,
   seedCoordsFromEvents,
@@ -526,17 +527,25 @@ const EventsSection = ({
 
   useEffect(() => {
     const fetchFavoritedEvents = async () => {
-      const userEmail = localStorage.getItem('userEmail');
-      const response = await EventService.getFavoritedEvents({
-        email: userEmail || '',
-      });
-      setFavoritedEvents(
-        response.data?.favorites.map((event: Event) => event.id) || []
-      );
+      // 2026-12-19: leftover userEmail used to paint filled hearts after
+      // the login cookie was gone. Load favorites only when signed in so
+      // the list agrees with the heart tap, which already requires login.
+      if (!shouldLoadCityFavorites(!!store.auth?.isUserLoggedIn)) {
+        setFavoritedEvents([]);
+        return;
+      }
+      try {
+        const response = await EventService.getFavoritedEvents();
+        setFavoritedEvents(
+          response.data?.favorites.map((event: Event) => event.id) || []
+        );
+      } catch {
+        setFavoritedEvents([]);
+      }
     };
 
     fetchFavoritedEvents();
-  }, [store.event.justFavorited]);
+  }, [store.event.justFavorited, store.auth?.isUserLoggedIn]);
 
   useEffect(() => {
     const userEmailFromSession = localStorage.getItem('userEmail');

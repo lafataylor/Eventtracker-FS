@@ -27,9 +27,6 @@ class CustomAuthenticationMiddleware:
             "event/clientError/",
             "event/locations/",
             "event/served-cities/",
-            "event/favorites/add/",
-            "event/favorites/remove/",
-            "event/favorites/",
             "admin/geocode/",
             "admin/geocode/persist/",
             "admin/geocode/stats/"
