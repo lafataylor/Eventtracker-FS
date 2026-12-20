@@ -58,7 +58,7 @@ test('favorites API calls send the login token and do not need an email', () => 
   assert.match(eventServiceSrc, /userToken/);
   const getFn = eventServiceSrc.slice(
     eventServiceSrc.indexOf('function getFavoritedEvents'),
-    eventServiceSrc.indexOf('function addFavoriteEvent')
+    eventServiceSrc.indexOf('function getSharedFavoritedEvents')
   );
   assert.doesNotMatch(getFn, /params:\s*params/);
 });

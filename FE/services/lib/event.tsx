@@ -60,6 +60,15 @@ function getFavoritedEvents() {
   });
 }
 
+function getSharedFavoritedEvents(params: { email: string }) {
+  // Share links still name the person by email. 2026-12-19: the caller
+  // must be signed in; the email only chooses whose list to read.
+  return axiosClient.get('event/favorites/shared/', {
+    params: params,
+    headers: favoritesAuthHeaders(),
+  });
+}
+
 function addFavoriteEvent(data: AddFavoriteEventRequest) {
   return axiosClient.post('event/favorites/add/', data, {
     headers: favoritesAuthHeaders(),
@@ -85,6 +94,7 @@ export default {
   getEventsBySearchTerm,
   addFeedback,
   getFavoritedEvents,
+  getSharedFavoritedEvents,
   addFavoriteEvent,
   removeFavoriteEvent,
   getLocations,

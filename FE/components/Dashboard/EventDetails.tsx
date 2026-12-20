@@ -40,6 +40,10 @@ import { SHOW_INFO_OVERLAY, SHOW_SPINNER } from '../../store/actions/type';
 import { useStore } from '../../store/store';
 import { publicLoginPath } from '../../utils/authScreens';
 import {
+  parseFavoritesShareQuery,
+  shouldTreatFavoritesAsReadOnly,
+} from '../../utils/favoritesShare';
+import {
   adminDeleteConfirmCopy,
   adminEventDetailsDeleteCtaClass,
   adminEventIdsToDelete,
@@ -178,6 +182,16 @@ function EventDetails({
   const { auth } = state;
 
   const { overlay } = auth;
+  const shareQuery =
+    typeof window !== 'undefined'
+      ? parseFavoritesShareQuery(window.location.search)
+      : null;
+  const signedInEmail =
+    typeof window !== 'undefined' ? localStorage.getItem('userEmail') : null;
+  const favoritesReadOnly = shouldTreatFavoritesAsReadOnly(
+    shareQuery?.email,
+    signedInEmail
+  );
 
   const [isMapDialogOpen, setIsMapDialogOpen] = useState(false);
 
@@ -746,6 +760,7 @@ function EventDetails({
       router.push(publicLoginPath(lang, router.asPath));
       return;
     }
+    if (favoritesReadOnly) return;
 
     setFavoriteStatusJustEdited(true);
 
@@ -767,6 +782,7 @@ function EventDetails({
       router.push(publicLoginPath(lang, router.asPath));
       return;
     }
+    if (favoritesReadOnly) return;
     setFavoriteStatusJustEdited(true);
 
     await EventService.removeFavoriteEvent({
@@ -1120,7 +1136,7 @@ function EventDetails({
               {formatProperty(displayName)}
             </h2>
             <div className="flex items-center gap-3 shrink-0 pt-1">
-              {!isEdit && (
+              {!isEdit && !favoritesReadOnly && (
                 <span className="hover:cursor-pointer">
                   {renderHeart('w-6 h-6')}
                 </span>

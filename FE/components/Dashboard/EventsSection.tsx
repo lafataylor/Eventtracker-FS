@@ -86,6 +86,7 @@ interface EventsSectionProps {
   spaceAfter?: boolean;
   language?: string;
   isShareable?: boolean;
+  readOnlyFavorites?: boolean;
   isInListView?: boolean;
   viewMode?: ViewMode;
   locationName?: string;
@@ -354,6 +355,7 @@ const EventsSection = ({
   spaceAfter,
   language,
   isShareable,
+  readOnlyFavorites,
   isInListView,
   viewMode,
   locationName,
@@ -1013,6 +1015,7 @@ const EventsSection = ({
                   isInMasonryView={isMasonry}
                   sectionDayStartMs={sectionDayStartMs}
                   imagePriority={isFlyerImagePriority(index, flyerViewKind)}
+                  hideFavorite={!!readOnlyFavorites}
                 />
                   );
                   })}
