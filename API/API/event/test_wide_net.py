@@ -432,9 +432,10 @@ class WideNetTests(TestCase):
         self.assertEqual(Event.objects.filter(suppressed=True).count(), 0)
 
     def test_echoplex_is_not_the_echo(self):
-        # Guard: do NOT lower WIDE_PLACE_NAME_SIM to 80. Raw "The Echoplex"
-        # vs "The Echo" scores 80; after article strip it is ~67 and must
-        # stay distinct when titles also disagree. No shared house number.
+        # Guard: Echoplex is not Echo. Raw "The Echoplex" vs "The Echo"
+        # scores 80; after article strip it is ~67 and must stay distinct
+        # when titles also disagree, including at the 85 name bar
+        # (owner 2026-12-20). No shared house number.
         a = self._ev('Matinee Set', 'ECH1', venue='The Echoplex',
                      city='Los Angeles')
         b = self._ev('Evening Bill', 'ECH2', venue='The Echo',

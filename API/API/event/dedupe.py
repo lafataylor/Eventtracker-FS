@@ -448,14 +448,23 @@ def same_post_is_redundant(a, b):
 WIDE_TITLE_SIM = 70.0        # token_SORT_ratio: a subset title is not the same title
 WIDE_PLACE_TITLE_SIM = 45.0  # at one place on one day, leftover titles this alike
 WIDE_NEAR_TITLE_RATIO = 85.0 # leftover fuzz.ratio: OCR typos ("Alexis Ley" / "Alex Isley" = 90)
-WIDE_PLACE_NAME_SIM = 90.0
+# Owner 2026-12-20: same_place treats venue names about 85% similar as
+# one room. Punctuation is stripped first, so the Grove pair
+# "new balance flagship, the grove" / "New Balance Flagship" scores 100
+# instead of 78.4. Echoplex / Echo stays ~67 after article strip, still
+# under 85. Venue remains supporting evidence only.
+WIDE_PLACE_NAME_SIM = 85.0
 WIDE_PLACE_ADDRESS_SIM = 85.0
+# Brand-night title_cores still asks whether a title IS the venue name.
+# That identity check stays at 90 so title thresholds do not move with
+# the same_place name bar (owner 2026-12-20).
+TITLE_VENUE_IDENTITY_SIM = 90.0
 # Leading articles stripped before the place-name compare. Measured
 # 2026-11-28 on the owner's REFLECTIONS / Airliner pair: raw
-# "airliner bar" vs "the airliner" token_set is 80, under the 90 bar.
-# Dropping a leading "the" makes that pair 100. Do NOT lower the 90 bar
-# instead: "The Echoplex" vs "The Echo" also scores raw 80, and after
-# article strip falls to ~67 — safely distinct. Spanish/German/French
+# "airliner bar" vs "the airliner" token_set is 80, under the old 90
+# bar. Dropping a leading "the" makes that pair 100. "The Echoplex"
+# vs "The Echo" also scores raw 80, and after article strip falls to
+# ~67 — safely distinct even at the 85 bar. Spanish/German/French
 # articles sit here because the corpus is multilingual.
 _VENUE_NAME_ARTICLES = frozenset({
     'the', 'a', 'an', 'el', 'la', 'los', 'las', 'der', 'die', 'das',
@@ -863,12 +872,18 @@ def primary_signals(a, b):
 
 
 def venue_name_for_place(name):
-    """Venue name with leading articles removed, for same_place compares.
+    """Venue name prepared for the same_place compare.
 
-    Keeps WIDE_PLACE_NAME_SIM at 90 while still treating "The Airliner" and
-    "Airliner Bar" as one room. See _VENUE_NAME_ARTICLES.
+    Owner 2026-12-20: ignore punctuation, then drop leading articles.
+    Apostrophes are deleted so "Harriet's" stays one word; other marks
+    become spaces so a comma or hyphen is a token break. Measured on
+    Grove 104878 / 105504: the comma in "flagship, the grove" made
+    token_set_ratio 78.4; after the strip the names score 100.
     """
-    words = (name or '').split()
+    text = (name or '').replace("'", '').replace('\u2019', '')
+    text = re.sub(r'[^\w\s]', ' ', text)
+    text = re.sub(r'\s+', ' ', text).strip()
+    words = text.split()
     while words and words[0] in _VENUE_NAME_ARTICLES:
         words = words[1:]
     return ' '.join(words)
@@ -1171,8 +1186,8 @@ def title_cores(a, b):
     va, vb = a.get('venue_name') or '', b.get('venue_name') or ''
     if not (va and vb):
         return ca, cb
-    if (fuzz.token_set_ratio(na, va) >= WIDE_PLACE_NAME_SIM
-            and fuzz.token_set_ratio(nb, vb) >= WIDE_PLACE_NAME_SIM):
+    if (fuzz.token_set_ratio(na, va) >= TITLE_VENUE_IDENTITY_SIM
+            and fuzz.token_set_ratio(nb, vb) >= TITLE_VENUE_IDENTITY_SIM):
         return na, nb
     return ca, cb
 
