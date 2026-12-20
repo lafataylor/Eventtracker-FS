@@ -23,7 +23,10 @@ import {
   makeSlugFromName,
 } from '../../utils/utils';
 import { showMap } from '../../store/actions/mapDialog';
-import { coordsFromVenue } from '../../utils/cityRegion';
+import {
+  venueHasMapLinkDestination,
+  venueMapLinkQuery,
+} from '../../utils/venueGeocodeQuery';
 import { Tooltip as ReactTooltip } from 'react-tooltip';
 import 'react-tooltip/dist/react-tooltip.css';
 import { showFeedbackDialog } from '../../store/actions/feedbackDialog';
@@ -725,21 +728,21 @@ function EventCreate({
                   <div className="flex  items-start  gap-3">
                     <FaLocationDot className="w-[16px] h-[16px] mt-2 text-slate-black" />
                     <span
-                      className="max-w-[80%] hover:underline hover:!text-teal-ocean hover:cursor-pointer"
+                      className={
+                        venueHasMapLinkDestination(
+                          eventDetailsDialog.event.venue
+                        )
+                          ? 'max-w-[80%] hover:underline hover:!text-teal-ocean hover:cursor-pointer'
+                          : 'max-w-[80%]'
+                      }
                       onClick={() => {
+                        const fullAddress = venueMapLinkQuery(
+                          eventDetailsDialog.event.venue
+                        );
+                        if (!fullAddress) return;
                         dispatch({ type: SHOW_SPINNER });
                         setIsMapDialogOpen(true);
-                        // Use complete address for better geocoding accuracy
-                        const fullAddress = formatAddress(
-                          eventDetailsDialog.event.venue.address,
-                          eventDetailsDialog.event.venue.city,
-                          eventDetailsDialog.event.venue.state,
-                          eventDetailsDialog.event.venue.country
-                        );
-                        showMap(
-                          fullAddress,
-                          coordsFromVenue(eventDetailsDialog.event.venue)
-                        )(dispatch);
+                        showMap(fullAddress, null)(dispatch);
                       }}
                     >
                       {formatProperty(eventDetailsDialog.event.venue.address)}
@@ -1059,7 +1062,10 @@ function EventCreate({
                       <span
                         className={
                           'text-midnight text-sm outline-none font-medium focus:bg-white focus:border-2 focus:border-solid focus:border-ocean-blue focus:px-2 focus:py-1 focus:rounded-md ' +
-                          (isEdit
+                          (isEdit ||
+                          !venueHasMapLinkDestination(
+                            eventDetailsDialog.event.venue
+                          )
                             ? ''
                             : 'hover:underline hover:!text-teal-ocean hover:cursor-pointer')
                         }
@@ -1074,19 +1080,13 @@ function EventCreate({
                           if (isEdit) {
                             return;
                           }
+                          const fullAddress = venueMapLinkQuery(
+                            eventDetailsDialog.event.venue
+                          );
+                          if (!fullAddress) return;
                           dispatch({ type: SHOW_SPINNER });
                           setIsMapDialogOpen(true);
-                          // Use complete address for better geocoding accuracy
-                          const fullAddress = formatAddress(
-                            eventDetailsDialog.event.venue.address,
-                            eventDetailsDialog.event.venue.city,
-                            eventDetailsDialog.event.venue.state,
-                            eventDetailsDialog.event.venue.country
-                          );
-                          showMap(
-                            fullAddress,
-                            coordsFromVenue(eventDetailsDialog.event.venue)
-                          )(dispatch);
+                          showMap(fullAddress, null)(dispatch);
                         }}
                       >
                         {formatProperty(eventDetailsDialog.event.venue.address)}

@@ -38,37 +38,32 @@ const DialogMarker = ({ position }: { position: google.maps.LatLngLiteral }) => 
  */
 const GeocodedMapPane = ({
   location,
-  seedCoords,
   lookupPending,
   venueId,
+  resultCoords,
 }: {
   location: string;
-  seedCoords: LatLng | null;
   lookupPending: boolean;
   venueId: number | null;
+  resultCoords: LatLng | null;
 }) => {
-  const usableSeed = isFinishedVenuePin(seedCoords) ? seedCoords : null;
-  const [coords, setCoords] = useState<LatLng | null>(usableSeed);
+  // Stored seed coords, including 34.0549076,-118.242643, are not the pin
+  // source. showMap looks up the street address when the dialog opens.
+  const lookedUp = isFinishedVenuePin(resultCoords) ? resultCoords : null;
+  const [coords, setCoords] = useState<LatLng | null>(lookedUp);
   const [failed, setFailed] = useState(false);
   const geocoding = useMapsLibrary('geocoding');
-
-  const seedLat = usableSeed?.lat;
-  const seedLng = usableSeed?.lng;
+  const pin = lookedUp || coords;
 
   useEffect(() => {
-    if (seedLat != null && seedLng != null) {
-      setCoords({ lat: seedLat, lng: seedLng });
-      setFailed(false);
-    } else {
-      setCoords(null);
-      setFailed(false);
-    }
-  }, [seedLat, seedLng, location]);
+    setCoords(lookedUp);
+    setFailed(false);
+  }, [location, lookedUp?.lat, lookedUp?.lng]);
 
   useEffect(() => {
     // showMap owns the first lookup (backend cache, then client fallback).
     // Client-geocode here only after that lookup finishes without a pin.
-    if (lookupPending || coords || !location || !geocoding) return;
+    if (lookupPending || pin || !location || !geocoding) return;
 
     let cancelled = false;
     const geocoder = new geocoding.Geocoder();
@@ -99,9 +94,9 @@ const GeocodedMapPane = ({
     return () => {
       cancelled = true;
     };
-  }, [coords, location, geocoding, lookupPending, venueId]);
+  }, [pin, location, geocoding, lookupPending, venueId]);
 
-  if (!coords) {
+  if (!pin) {
     if (lookupPending) {
       return <Spinner size={66} colorClass="text-beaming-orange" />;
     }
@@ -119,9 +114,9 @@ const GeocodedMapPane = ({
   // (wrong) center if the Map had already mounted.
   return (
     <Map
-      key={`${coords.lat},${coords.lng}`}
+      key={`${pin.lat},${pin.lng}`}
       defaultZoom={18}
-      defaultCenter={coords}
+      defaultCenter={pin}
       disableDefaultUI={false}
       zoomControl={true}
       clickableIcons={true}
@@ -129,7 +124,7 @@ const GeocodedMapPane = ({
       mapId={resolveGoogleMapsMapId()}
       className="map-container"
     >
-      <DialogMarker position={coords} />
+      <DialogMarker position={pin} />
     </Map>
   );
 };
@@ -221,7 +216,7 @@ const MapDialog: React.FC<MapDialogProps> = ({ setIsMapDialogOpen }) => {
               ) : (
                 <GeocodedMapPane
                   location={mapDialog.location}
-                  seedCoords={mapDialog.coordinates}
+                  resultCoords={mapDialog.coordinates}
                   lookupPending={!!mapDialog.lookupPending}
                   venueId={
                     typeof mapDialog.venueId === 'number'

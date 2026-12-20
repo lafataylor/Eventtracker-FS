@@ -1,9 +1,12 @@
 """Attach lat/lng to venues without calling Google.
 
-Prefer coords already persisted on the Venue row (on-demand geocode
-write-back, LAF-171). Fall back to GeocodingCache hits so list/grid/masonry
-can sort out-of-region events without new paid geocoding. 2026-11-17;
-updated 2026-12-04 for name+metro cache keys and stored venue pins.
+Map pins derive from the venue address at lookup time (LAF-287,
+2026-12-20). Stored Venue.latitude / longitude are not the pin source.
+GeocodingCache hits are used only when the cache key is that address.
+An empty address has no lookup key and must not fall back to name,
+metro, or city. Fall back to GeocodingCache so list/grid/masonry can
+sort out-of-region events without new paid geocoding. 2026-11-17;
+address-only keys 2026-12-20.
 """
 from c_admin.models import GeocodingCache
 
@@ -34,59 +37,28 @@ def is_finished_venue_pin(latitude, longitude):
     return not is_los_angeles_city_geocode_pin(latitude, longitude)
 
 
-def _first_metro_token(value):
-    raw = (value or '').strip()
-    if not raw:
+def venue_street_address(venue):
+    """The address field used as the geocode lookup key, or ''."""
+    if venue is None:
         return ''
-    return raw.split(',', 1)[0].strip()
+    address = (getattr(venue, 'address', None) or '').strip()
+    if not address or address in ('N/A', '...'):
+        return ''
+    return address
 
 
 def venue_address_candidates(venue, metro_hint=None):
-    """Address strings that may already sit in GeocodingCache.
+    """Cache keys that may already hold this venue's pin.
 
-    Matches the formats EventsSection / venueGeocodeQuery send: full street
-    line, name+region (cards often show name with address null), name+metro
-    when city is empty (forLocation / account metro), then city-only.
+    The lookup key is the venue address field. Name, metro, and city-only
+    strings are not candidates: Love Hour has address null, and looking
+    those up wrote the LA city pin. metro_hint is ignored. 2026-12-20.
     """
-    if venue is None:
+    del metro_hint
+    address = venue_street_address(venue)
+    if not address:
         return []
-    name = (venue.name or '').strip()
-    address = (venue.address or '').strip()
-    city = (venue.city or '').strip()
-    state = (venue.state or '').strip()
-    country = (venue.country or '').strip()
-    metro = _first_metro_token(metro_hint)
-    candidates = []
-    if address:
-        full = ', '.join(p for p in (address, city, state, country) if p)
-        candidates.append(full)
-        candidates.append(address)
-        if not (city or state or country) and metro:
-            candidates.append(f'{address}, {metro}')
-    if name:
-        if city or state or country:
-            candidates.append(
-                ', '.join(p for p in (name, city, state, country) if p))
-        elif metro:
-            # Prefer name+metro before bare name so cache hits from on-demand
-            # geocode ("Blue Note, Tokyo") win over an ambiguous bare key.
-            if metro.lower() not in name.lower():
-                candidates.append(f'{name}, {metro}')
-            if not address:
-                candidates.append(name)
-        elif not address:
-            candidates.append(name)
-    city_line = ', '.join(p for p in (city, state, country) if p)
-    if city_line:
-        candidates.append(city_line)
-    # Dedupe while keeping order
-    seen = set()
-    unique = []
-    for c in candidates:
-        if c and c not in seen:
-            seen.add(c)
-            unique.append(c)
-    return unique
+    return [address]
 
 
 def lookup_cached_coords(addresses):
@@ -101,25 +73,15 @@ def lookup_cached_coords(addresses):
 
 
 def stored_venue_coords(venue):
-    """Return (lat, lng) from Venue columns, or None."""
-    if venue is None:
-        return None
-    lat = getattr(venue, 'latitude', None)
-    lng = getattr(venue, 'longitude', None)
-    if lat is None or lng is None:
-        return None
-    # City-level LA pin is unfinished: map/feed should look up the venue.
-    if not is_finished_venue_pin(lat, lng):
-        return None
-    return (lat, lng)
+    """Stored columns are not the map pin source (LAF-287, 2026-12-20)."""
+    del venue
+    return None
 
 
 def coords_for_venue(venue, cache_map=None, metro_hint=None):
-    """Return (lat, lng) from Venue columns or GeocodingCache, or None."""
-    stored = stored_venue_coords(venue)
-    if stored is not None:
-        return stored
-    candidates = venue_address_candidates(venue, metro_hint=metro_hint)
+    """Return (lat, lng) from an address-keyed GeocodingCache hit, or None."""
+    del metro_hint
+    candidates = venue_address_candidates(venue)
     if not candidates:
         return None
     if cache_map is None:
@@ -134,23 +96,17 @@ def coords_for_venue(venue, cache_map=None, metro_hint=None):
 def build_venue_coords_map(venues, metro_hints=None):
     """Bulk-resolve coords for Venue instances. One cache query.
 
-    metro_hints: optional {venue_id: forLocation/metro string} so name-only
-    venues match GeocodingCache keys written as "Name, Metro".
+    metro_hints is ignored: empty-address venues have no lookup key.
     """
+    del metro_hints
     venues = [v for v in venues if v is not None]
     if not venues:
         return {}
-    metro_hints = metro_hints or {}
     result = {}
     need_cache = []
     per_venue = {}
     for venue in venues:
-        stored = stored_venue_coords(venue)
-        if stored is not None:
-            result[venue.id] = stored
-            continue
-        candidates = venue_address_candidates(
-            venue, metro_hint=metro_hints.get(venue.id))
+        candidates = venue_address_candidates(venue)
         per_venue[venue.id] = candidates
         need_cache.extend(candidates)
     if not need_cache:
@@ -166,15 +122,20 @@ def build_venue_coords_map(venues, metro_hints=None):
 
 
 def persist_venue_coords(venue, latitude, longitude, address=None):
-    """Fill-empty write of lat/lng onto Venue (+ optional GeocodingCache).
+    """Cache a successful street geocode. Lookup key is Venue.address.
 
-    Returns (wrote_venue, wrote_cache). Never overwrites a finished venue
-    pin. The LA city geocode pin is unfinished, so a later real lookup may
-    replace it. Never persists that city pin as a venue pin. 2026-12-20.
+    Returns (wrote_venue, wrote_cache). Empty address writes nothing, so a
+    city-only lookup cannot become a venue pin. Never persists the LA city
+    geocode pin. The `address` argument is ignored as a cache key; the
+    venue address field is the key. 2026-12-20.
     """
+    del address
     wrote_venue = False
     wrote_cache = False
     if venue is None:
+        return wrote_venue, wrote_cache
+    street = venue_street_address(venue)
+    if not street:
         return wrote_venue, wrote_cache
     try:
         lat = float(latitude)
@@ -192,24 +153,22 @@ def persist_venue_coords(venue, latitude, longitude, address=None):
         venue.save(update_fields=['latitude', 'longitude'])
         wrote_venue = True
 
-    cleaned = (address or '').strip()
-    if cleaned:
-        cached = GeocodingCache.objects.filter(address=cleaned).first()
-        if cached is None:
-            GeocodingCache.objects.create(
-                address=cleaned,
-                latitude=lat,
-                longitude=lng,
-                formatted_address=cleaned,
-            )
-            wrote_cache = True
-        elif not is_finished_venue_pin(cached.latitude, cached.longitude):
-            # A prior city-pin cache row would keep sending the map downtown.
-            cached.latitude = lat
-            cached.longitude = lng
-            cached.formatted_address = cleaned
-            cached.save(update_fields=[
-                'latitude', 'longitude', 'formatted_address'])
-            wrote_cache = True
+    cached = GeocodingCache.objects.filter(address=street).first()
+    if cached is None:
+        GeocodingCache.objects.create(
+            address=street,
+            latitude=lat,
+            longitude=lng,
+            formatted_address=street,
+        )
+        wrote_cache = True
+    elif not is_finished_venue_pin(cached.latitude, cached.longitude):
+        # A prior city-pin cache row would keep sending the map downtown.
+        cached.latitude = lat
+        cached.longitude = lng
+        cached.formatted_address = street
+        cached.save(update_fields=[
+            'latitude', 'longitude', 'formatted_address'])
+        wrote_cache = True
 
     return wrote_venue, wrote_cache

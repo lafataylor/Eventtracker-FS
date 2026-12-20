@@ -15,46 +15,56 @@ function finishedPin(coords?: LatLng | null): LatLng | null {
   return isFinishedVenuePin(coords) ? (coords as LatLng) : null;
 }
 
-/** Open the map dialog for an address. Pass knownCoords (e.g. venue
- *  latitude/longitude from the feed) to skip a network geocode when we
- *  already have a finished pin. The LA city geocode is not finished:
- *  show the dialog promptly, look up the venue, then replace the pin
- *  and persist a real result (2026-12-20). On a fresh geocode, persist
- *  so later viewers share the pin (LAF-171).
+/** Open the map dialog for a street address. Stored lat/lng, including
+ *  the LA city geocode, are not the pin source: always look up `location`
+ *  (the venue address) and persist a successful street result so later
+ *  viewers reuse the cache keyed by that address (LAF-287, 2026-12-20).
  */
 export const showMap =
   (location: string, knownCoords?: LatLng | null, options?: ShowMapOptions) =>
   async (dispatch: Dispatch<any>) => {
+    void knownCoords;
     const venueId =
       typeof options?.venueId === 'number' && Number.isFinite(options.venueId)
         ? options.venueId
         : null;
-    const known = finishedPin(knownCoords);
+    const street = (location || '').trim();
     dispatch({
       type: SHOW_MAP,
       payload: {
-        location,
-        coordinates: known,
+        location: street,
+        coordinates: null,
         venueId,
-        lookupPending: !known,
+        lookupPending: Boolean(street),
       },
     });
     dispatch({ type: HIDE_SPINNER });
-    if (known) return;
+    if (!street) {
+      dispatch({
+        type: SHOW_MAP,
+        payload: {
+          location: '',
+          coordinates: null,
+          venueId,
+          lookupPending: false,
+        },
+      });
+      return;
+    }
 
-    const lookedUp = finishedPin(await geocodeLocation(location));
+    const lookedUp = finishedPin(await geocodeLocation(street));
     if (lookedUp && venueId != null) {
       void persistVenueCoords({
         venueId,
         lat: lookedUp.lat,
         lng: lookedUp.lng,
-        address: location,
+        address: street,
       });
     }
     dispatch({
       type: SHOW_MAP,
       payload: {
-        location,
+        location: street,
         coordinates: lookedUp,
         venueId,
         lookupPending: false,

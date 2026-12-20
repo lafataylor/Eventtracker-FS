@@ -60,17 +60,10 @@ import { queryWithoutEvent } from '../../utils/eventDetailDeepLink';
 import ImageDialog from './ImageDialog';
 import { showMap } from '../../store/actions/mapDialog';
 import MapDialog from './MapDialog';
-import { coordsFromVenue } from '../../utils/cityRegion';
-import { isFinishedVenuePin } from '../../utils/geocodeConstants';
 import {
   venueHasMapLinkDestination,
   venueMapLinkQuery,
 } from '../../utils/venueGeocodeQuery';
-
-const venueLocationHints = (event: {
-  forLocation?: string | null;
-  poster?: { forLocation?: string | null } | null;
-}) => [event.forLocation, event.poster?.forLocation];
 import { Tooltip as ReactTooltip } from 'react-tooltip';
 import 'react-tooltip/dist/react-tooltip.css';
 import {
@@ -824,16 +817,12 @@ function EventDetails({
   const openMap = () => {
     const event = eventDetailsDialog.event;
     const venue = event.venue;
-    const hints = venueLocationHints(event);
-    // Street/region, or name+forLocation metro bias. Bare name alone stays
-    // unlinked (ambiguous). Fresh geocode persists onto the venue (LAF-171).
-    const fullAddress = venueMapLinkQuery(venue, hints);
+    // Address-only lookup (LAF-287). Empty address must not open the map.
+    const fullAddress = venueMapLinkQuery(venue);
     if (!fullAddress) return;
     setIsMapDialogOpen(true);
-    // Prefer a finished venue pin. The LA city geocode is unfinished, so
-    // showMap looks up the street or name+city and replaces the pin.
-    const seed = coordsFromVenue(venue);
-    showMap(fullAddress, isFinishedVenuePin(seed) ? seed : null, {
+    // Stored lat/lng are not the pin. Geocode the street when the map opens.
+    showMap(fullAddress, null, {
       venueId: venue?.id,
     })(dispatch);
   };
@@ -902,11 +891,10 @@ function EventDetails({
   });
   const streetLine = (eventDetailsDialog.event.venue?.address || '').trim();
   const hasLocation = Boolean(venueName || streetLine || regionLine);
-  // Share/detail: underline + map when street/region/coords OR name+metro
-  // (forLocation). Bare name alone stays plain text.
+  // Venue tap opens the map only when a street address exists. Love Hour
+  // (address null) stays plain text and is not clickable. 2026-12-20.
   const canOpenVenueMap = venueHasMapLinkDestination(
-    eventDetailsDialog.event.venue,
-    venueLocationHints(eventDetailsDialog.event)
+    eventDetailsDialog.event.venue
   );
   const priceDisplay = formatDetailPriceDisplay(
     eventDetailsDialog.event.price,

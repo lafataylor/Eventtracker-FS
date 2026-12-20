@@ -10,8 +10,26 @@ import {
   venuePinGeocodeQueries,
 } from './venueGeocodeQuery.ts';
 
+const hollywood = {
+  name: 'Post Mix Film Lab / Siphonophore',
+  address: '5662 Hollywood Blvd, Los Angeles, CA 90028',
+  city: 'Los Angeles',
+  state: 'CA',
+  country: 'USA',
+};
+
+const loveHour = {
+  name: 'Love Hour',
+  address: null,
+  city: 'Los Angeles',
+  state: 'CA',
+  country: 'USA',
+  latitude: 34.0549076,
+  longitude: -118.242643,
+};
+
 describe('venueGeocodeQueries', () => {
-  it('prefers full street line when address exists', () => {
+  it('uses the venue address field only', () => {
     assert.deepEqual(
       venueGeocodeQueries({
         name: 'Club Tee Gee',
@@ -20,29 +38,15 @@ describe('venueGeocodeQueries', () => {
         state: 'CA',
         country: 'USA',
       }),
-      [
-        '3210 Glendale Blvd, Los Angeles, CA, USA',
-        '3210 Glendale Blvd',
-        'Club Tee Gee, Los Angeles, CA, USA',
-        'Los Angeles, CA, USA',
-      ]
+      ['3210 Glendale Blvd']
     );
   });
 
-  it('uses venue name + region when address is null (Favorites card case)', () => {
-    assert.deepEqual(
-      venueGeocodeQueries({
-        name: 'Blue Note',
-        address: null,
-        city: 'Tokyo',
-        state: null,
-        country: 'Japan',
-      }),
-      ['Blue Note, Tokyo, Japan', 'Tokyo, Japan']
-    );
+  it('does not fall back to venue name plus city when address is null', () => {
+    assert.deepEqual(venueGeocodeQueries(loveHour), []);
   });
 
-  it('falls back to bare venue name when that is all we have', () => {
+  it('does not fall back to a bare venue name', () => {
     assert.deepEqual(
       venueGeocodeQueries({
         name: 'darling',
@@ -51,7 +55,7 @@ describe('venueGeocodeQueries', () => {
         state: null,
         country: null,
       }),
-      ['darling']
+      []
     );
   });
 
@@ -66,60 +70,50 @@ describe('venueGeocodeQueries', () => {
 });
 
 describe('venuePinGeocodeQueries', () => {
-  it('looks up the street first for Post Mix Film Lab', () => {
-    assert.deepEqual(
-      venuePinGeocodeQueries({
-        name: 'Post Mix Film Lab / Siphonophore',
-        address: '5662 Hollywood Blvd, Los Angeles, CA 90028',
-        city: 'Los Angeles',
-        state: 'CA',
-        country: 'USA',
-      }),
-      [
-        '5662 Hollywood Blvd, Los Angeles, CA 90028, Los Angeles, CA, USA',
-        '5662 Hollywood Blvd, Los Angeles, CA 90028',
-        'Post Mix Film Lab / Siphonophore, Los Angeles, CA, USA',
-      ]
-    );
+  it('geocodes the Hollywood street for Post Mix Film Lab', () => {
+    assert.deepEqual(venuePinGeocodeQueries(hollywood), [
+      '5662 Hollywood Blvd, Los Angeles, CA 90028',
+    ]);
   });
 
-  it('looks up Love Hour by name plus city, not city-only', () => {
-    assert.deepEqual(
-      venuePinGeocodeQueries({
-        name: 'Love Hour',
-        address: null,
-        city: 'Los Angeles',
-        state: 'CA',
-        country: 'USA',
-      }),
-      ['Love Hour, Los Angeles, CA, USA']
-    );
+  it('returns no query for Love Hour when address is empty', () => {
+    assert.deepEqual(venuePinGeocodeQueries(loveHour), []);
   });
 });
 
 describe('primaryVenueGeocodeQuery', () => {
-  it('returns the richest candidate', () => {
+  it('returns the address field', () => {
+    assert.equal(
+      primaryVenueGeocodeQuery({
+        name: 'Money Cat',
+        address: '100 Main St',
+        city: 'Los Angeles',
+        state: 'CA',
+      }),
+      '100 Main St'
+    );
+  });
+
+  it('returns null when address is empty', () => {
     assert.equal(
       primaryVenueGeocodeQuery({
         name: 'Money Cat',
         city: 'Los Angeles',
         state: 'CA',
       }),
-      'Money Cat, Los Angeles, CA'
+      null
     );
   });
 });
 
 describe('venueForGeocode', () => {
-  it('borrows forLocation when venue.city is empty', () => {
-    assert.deepEqual(
-      venueGeocodeQueries(
-        venueForGeocode(
-          { name: 'Blue Note', city: null },
-          ['Tokyo', 'Los Angeles']
-        )
-      ),
-      ['Blue Note, Tokyo', 'Tokyo']
+  it('still borrows forLocation when venue.city is empty', () => {
+    assert.equal(
+      venueForGeocode({ name: 'Blue Note', city: null }, [
+        'Tokyo',
+        'Los Angeles',
+      ])?.city,
+      'Tokyo'
     );
   });
 
@@ -133,7 +127,7 @@ describe('venueForGeocode', () => {
 });
 
 describe('venueHasMapLinkDestination / venueMapLinkQuery', () => {
-  it('does not link bare name with no metro hint or coords', () => {
+  it('does not link bare name with no address', () => {
     const clubHarlem = {
       name: 'Club Harlem',
       address: null,
@@ -143,24 +137,11 @@ describe('venueHasMapLinkDestination / venueMapLinkQuery', () => {
     };
     assert.equal(venueHasMapLinkDestination(clubHarlem), false);
     assert.equal(venueMapLinkQuery(clubHarlem), null);
-  });
-
-  it('links name + forLocation metro so on-demand geocode can run', () => {
-    const clubHarlem = {
-      name: 'Club Harlem',
-      address: null,
-      city: null,
-      state: null,
-      country: null,
-    };
     assert.equal(
       venueHasMapLinkDestination(clubHarlem, ['Los Angeles']),
-      true
+      false
     );
-    assert.equal(
-      venueMapLinkQuery(clubHarlem, ['Los Angeles']),
-      'Club Harlem, Los Angeles'
-    );
+    assert.equal(venueMapLinkQuery(clubHarlem, ['Los Angeles']), null);
   });
 
   it('links when street address exists', () => {
@@ -172,24 +153,39 @@ describe('venueHasMapLinkDestination / venueMapLinkQuery', () => {
       country: 'USA',
     };
     assert.equal(venueHasMapLinkDestination(venue), true);
+    assert.equal(venueMapLinkQuery(venue), '3210 Glendale Blvd');
+  });
+
+  it('geocodes the Hollywood address for event 105097', () => {
+    assert.equal(venueHasMapLinkDestination(hollywood), true);
     assert.equal(
-      venueMapLinkQuery(venue),
-      '3210 Glendale Blvd, Los Angeles, CA, USA'
+      venueMapLinkQuery(hollywood),
+      '5662 Hollywood Blvd, Los Angeles, CA 90028'
     );
   });
 
-  it('links name+region without street (real destination via city)', () => {
+  it('does not link Love Hour when address is empty, even with a city pin', () => {
+    assert.equal(venueHasMapLinkDestination(loveHour), false);
+    assert.equal(venueMapLinkQuery(loveHour), null);
+    assert.equal(
+      venueHasMapLinkDestination(loveHour, ['Los Angeles']),
+      false
+    );
+    assert.equal(venueMapLinkQuery(loveHour, ['Los Angeles']), null);
+  });
+
+  it('does not link name+region without a street', () => {
     const venue = {
       name: 'Blue Note',
       address: null,
       city: 'Tokyo',
       country: 'Japan',
     };
-    assert.equal(venueHasMapLinkDestination(venue), true);
-    assert.equal(venueMapLinkQuery(venue), 'Blue Note, Tokyo, Japan');
+    assert.equal(venueHasMapLinkDestination(venue), false);
+    assert.equal(venueMapLinkQuery(venue), null);
   });
 
-  it('links coords-only venues via lat,lng (not bare name)', () => {
+  it('does not link coords-only venues', () => {
     const venue = {
       name: 'Club Harlem',
       address: null,
@@ -197,8 +193,8 @@ describe('venueHasMapLinkDestination / venueMapLinkQuery', () => {
       latitude: 35.75,
       longitude: 139.7,
     };
-    assert.equal(venueHasMapLinkDestination(venue), true);
-    assert.equal(venueMapLinkQuery(venue), '35.75,139.7');
+    assert.equal(venueHasMapLinkDestination(venue), false);
+    assert.equal(venueMapLinkQuery(venue), null);
   });
 });
 
