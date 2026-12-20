@@ -557,8 +557,8 @@ const EventsSection = ({
     setUserFirstName(userFirstNameFromSession || '');
   }, []);
 
-  // Seed map pins from coords already on the venue payload (persisted or
-  // GeocodingCache enrichment) so Shift+M paints immediately.
+  // Stored venue coords are not the pin source (LAF-287). Day-map pins
+  // come from looking up each venue's street address.
   useEffect(() => {
     if (!events?.length) return;
     const seeded = seedCoordsFromEvents(events);
@@ -576,8 +576,8 @@ const EventsSection = ({
     });
   }, [events]);
 
-  // Progressive fill: known pins already on the map; geocode missing
-  // name/street venues in the background and persist each hit (LAF-171).
+  // Progressive fill: look up street addresses in the background and
+  // persist each hit keyed by that address (LAF-171 / LAF-287).
   useEffect(() => {
     if (!showMap || !events?.length || hasGeocoded.current) return;
 
@@ -666,7 +666,7 @@ const EventsSection = ({
                 break;
               }
               // Cached city-pin hits are unfinished. Ask the browser
-              // Geocoder for the street or name+city before giving up.
+              // Geocoder for the street address before giving up.
               if (!placed && queries[0]) {
                 const fallback = await fallbackGeocode(queries[0]);
                 if (fallback && isFinishedVenuePin(fallback)) {

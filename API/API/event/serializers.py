@@ -1,7 +1,7 @@
 from rest_framework.serializers import ListSerializer, ModelSerializer, SerializerMethodField
 
 from .models import Event, Venue, Account, Execution, Feedback
-from .venue_coords import build_venue_coords_map, is_finished_venue_pin
+from .venue_coords import build_venue_coords_map
 
 
 def _metro_hint_for_event(event):
@@ -51,26 +51,24 @@ class EventSerializer(ModelSerializer):
         if obj.venue is None:
             return None
         _venue = VenueSerializer(obj.venue, many=False).data
-        # Prefer columns already on the venue; fill from cache when empty.
-        # The LA city geocode pin is not a finished venue pin (2026-12-20).
-        has_stored = is_finished_venue_pin(
-            _venue.get('latitude'), _venue.get('longitude'))
-        if not has_stored:
-            _venue['latitude'] = None
-            _venue['longitude'] = None
-            coords_map = self.context.get('venue_coords')
-            if coords_map is None:
-                hint = _metro_hint_for_event(obj)
-                metro_hints = (
-                    {obj.venue_id: hint} if hint and obj.venue_id else None
-                )
-                coords_map = build_venue_coords_map(
-                    [obj.venue], metro_hints=metro_hints)
-                self.context['venue_coords'] = coords_map
-            coords = coords_map.get(obj.venue_id)
-            if coords is not None:
-                _venue['latitude'] = coords[0]
-                _venue['longitude'] = coords[1]
+        # Stored lat/lng are not the pin source (LAF-287, 2026-12-20).
+        # Fill only from an address-keyed cache hit. Empty address stays
+        # unresolved so Love Hour cannot inherit the LA city pin.
+        _venue['latitude'] = None
+        _venue['longitude'] = None
+        coords_map = self.context.get('venue_coords')
+        if coords_map is None:
+            hint = _metro_hint_for_event(obj)
+            metro_hints = (
+                {obj.venue_id: hint} if hint and obj.venue_id else None
+            )
+            coords_map = build_venue_coords_map(
+                [obj.venue], metro_hints=metro_hints)
+            self.context['venue_coords'] = coords_map
+        coords = coords_map.get(obj.venue_id)
+        if coords is not None:
+            _venue['latitude'] = coords[0]
+            _venue['longitude'] = coords[1]
         return _venue
 
     def get_poster(self, obj):
