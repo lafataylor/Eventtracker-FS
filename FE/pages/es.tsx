@@ -84,8 +84,6 @@ const Home: NextPage = () => {
   });
 
   useEffect(() => {
-    const userEmail = localStorage.getItem('userEmail');
-
     const currentTimeHour = getSiteCalendarParts().hour;
 
     const fetchEvents = async () => {
@@ -212,10 +210,6 @@ const Home: NextPage = () => {
         setIsLastYearLoading(false);
       }
     };
-
-    EventService.getFavoritedEvents({ email: userEmail || '' }).then((res) => {
-      //console.log(res);
-    });
 
     fetchEvents();
   }, []);

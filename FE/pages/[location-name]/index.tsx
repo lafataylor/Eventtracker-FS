@@ -276,7 +276,6 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
   useEffect(() => {
     let cancelled = false;
     const fetchLocation = locationName as string;
-    const userEmail = localStorage.getItem('userEmail');
     const currentTimeHour = getSiteCalendarParts().hour;
 
     // Drop search results from the previous city so they cannot sit on top.
@@ -427,10 +426,6 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
         setIsLastYearLoading(false);
       }
     };
-
-    EventService.getFavoritedEvents({ email: userEmail || '' }).then((res) => {
-      //console.log(res);
-    });
 
     fetchEvents();
     return () => {

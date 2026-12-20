@@ -749,9 +749,7 @@ function EventDetails({
 
     setFavoriteStatusJustEdited(true);
 
-    const userEmail = localStorage.getItem('userEmail');
     await EventService.addFavoriteEvent({
-      email: userEmail || '',
       event_ids: [id.toString()],
     });
 
@@ -771,9 +769,7 @@ function EventDetails({
     }
     setFavoriteStatusJustEdited(true);
 
-    const userEmail = localStorage.getItem('userEmail');
     await EventService.removeFavoriteEvent({
-      email: userEmail || '',
       event_ids: [id.toString()],
     });
 

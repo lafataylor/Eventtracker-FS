@@ -602,9 +602,7 @@ function EventCreate({
   async function handleFavoriteClick(id: number): Promise<void> {
     setFavoriteStatusJustEdited(true);
 
-    const userEmail = localStorage.getItem('userEmail');
     await EventService.addFavoriteEvent({
-      email: userEmail || '',
       event_ids: [id.toString()]
     });
     
@@ -619,9 +617,7 @@ function EventCreate({
   async function handleUnfavoriteClick(id: number): Promise<void>  {
     setFavoriteStatusJustEdited(true);
 
-    const userEmail = localStorage.getItem('userEmail');
     await EventService.removeFavoriteEvent({
-      email: userEmail || '',
       event_ids: [id.toString()]
     });
 

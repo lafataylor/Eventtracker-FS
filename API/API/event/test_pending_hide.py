@@ -12,6 +12,7 @@ import jwt
 from django.test import TestCase
 from django.utils import timezone
 
+from c_auth.authentication import create_jwt_token
 from c_auth.models import User
 from event.models import Event, EventMatch, Venue
 from event.management.commands.detect_duplicates import completeness
@@ -23,6 +24,9 @@ class PendingHideTests(TestCase):
         self.tok = jwt.encode({'id': u.id}, 'secret', algorithm='HS256')
         self.day = timezone.localdate() + timedelta(days=4)
         self.email = 'fan@test.dev'
+        fan = User.objects.create(email=self.email, usertype='regular')
+        fan_token, _ = create_jwt_token(user_id=fan.id, duration=60)
+        self.fan_auth = {'HTTP_AUTHORIZATION': 'Token ' + fan_token}
 
     def _ev(self, name, post, artist=None, **kw):
         when = timezone.make_aware(datetime.combine(self.day, time(21, 0)))
@@ -82,9 +86,10 @@ class PendingHideTests(TestCase):
         self.assertEqual(res.json()['id'], thin.id)
 
         self.client.post('/v1/event/favorites/add/',
-                         {'email': self.email, 'event_ids': [thin.id]},
-                         content_type='application/json')
-        fav = self.client.get('/v1/event/favorites/', {'email': self.email})
+                         {'event_ids': [thin.id]},
+                         content_type='application/json',
+                         **self.fan_auth)
+        fav = self.client.get('/v1/event/favorites/', **self.fan_auth)
         self.assertEqual(fav.status_code, 200)
         ids = [e['id'] for e in fav.json()['favorites']]
         self.assertIn(thin.id, ids)

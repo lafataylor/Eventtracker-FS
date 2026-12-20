@@ -15,6 +15,7 @@ import {
   eventStillVisibleAfterEnd,
 } from '../../../utils/eventDateSpan';
 import { majorityFavoritesMapLocation } from '../../../utils/favoritesMapLocation';
+import { shouldLoadCityFavorites } from '../../../utils/favoritesSession';
 import { Option } from '../../../interface/filterInterface';
 import { Constants } from '../../../utils/constants';
 import { Event } from '../../../interface/objects/simpleObject';
@@ -107,12 +108,15 @@ const Home: NextPage = () => {
   }, []);
 
   useEffect(() => {
-    if (userEmail == '') {
+    // 2026-12-19: the favorites API uses the login token, not leftover
+    // email or a share-link email. Load only when signed in.
+    if (!shouldLoadCityFavorites(!!auth.isUserLoggedIn)) {
+      setYearEvents([]);
+      setIsFetchingEvents(false);
       return;
     }
-    //console.log(`Fetching events for user: ${userEmail}`);
     fetchEvents();
-  }, [userEmail]);
+  }, [auth.isUserLoggedIn]);
 
   const [appliedFilters, setAppliedFilters] = useState({
     date: null,
@@ -170,9 +174,7 @@ const Home: NextPage = () => {
           start: formatDate(threeYearsFromNow),
           end: formatDate(threeYearsFromNow),
         }),
-        EventService.getFavoritedEvents({
-          email: userEmail || '',
-        }),
+        EventService.getFavoritedEvents(),
         EventService.getEventByDateRange({
           start: formatDate(threeYearsFromNow),
           end: formatDate(threeYearsFromNow),
