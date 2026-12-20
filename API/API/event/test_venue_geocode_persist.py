@@ -37,6 +37,35 @@ class PersistVenueCoordsHelperTests(TestCase):
         self.assertEqual(venue.latitude, 34.0)
         self.assertEqual(venue.longitude, -118.0)
 
+    def test_does_not_persist_los_angeles_city_pin(self):
+        venue = Venue.objects.create(name='Love Hour', city='Los Angeles')
+        wrote_venue, wrote_cache = persist_venue_coords(
+            venue, 34.0549076, -118.242643,
+            address='Love Hour, Los Angeles, CA, USA')
+        venue.refresh_from_db()
+        self.assertFalse(wrote_venue)
+        self.assertFalse(wrote_cache)
+        self.assertIsNone(venue.latitude)
+        self.assertIsNone(venue.longitude)
+        self.assertFalse(
+            GeocodingCache.objects.filter(
+                address='Love Hour, Los Angeles, CA, USA').exists())
+
+    def test_overwrites_stored_los_angeles_city_pin_with_real_coords(self):
+        venue = Venue.objects.create(
+            name='Love Hour',
+            city='Los Angeles',
+            latitude=34.0549076,
+            longitude=-118.242643,
+        )
+        wrote_venue, _wrote_cache = persist_venue_coords(
+            venue, 34.0643252, -118.3085956,
+            address='Love Hour, Los Angeles, CA, USA')
+        venue.refresh_from_db()
+        self.assertTrue(wrote_venue)
+        self.assertEqual(venue.latitude, 34.0643252)
+        self.assertEqual(venue.longitude, -118.3085956)
+
 
 class VenueAddressCandidatesMetroTests(TestCase):
     def test_name_plus_metro_hint_when_city_empty(self):
@@ -97,3 +126,24 @@ class PersistVenueGeocodeEndpointTests(TestCase):
         body = response.data
         payload = body.get('data', body)
         self.assertTrue(payload.get('wrote_venue'))
+
+    def test_post_refuses_los_angeles_city_pin(self):
+        venue = Venue.objects.create(name='Love Hour')
+        request = self.factory.post(
+            '/v1/admin/geocode/persist/',
+            {
+                'venue_id': venue.id,
+                'latitude': 34.0549076,
+                'longitude': -118.242643,
+                'address': 'Love Hour, Los Angeles, CA, USA',
+            },
+            format='json',
+        )
+        response = persist_venue_geocode(request)
+        self.assertEqual(response.status_code, 200)
+        venue.refresh_from_db()
+        self.assertIsNone(venue.latitude)
+        self.assertIsNone(venue.longitude)
+        body = response.data
+        payload = body.get('data', body)
+        self.assertFalse(payload.get('wrote_venue'))

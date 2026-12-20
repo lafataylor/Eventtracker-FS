@@ -7,6 +7,32 @@ updated 2026-12-04 for name+metro cache keys and stored venue pins.
 """
 from c_admin.models import GeocodingCache
 
+# Google city-level geocode for "Los Angeles, CA, USA". This is not a venue
+# pin: Love Hour (105273) and Post Mix Film Lab (105097) both carried it
+# while the real places are in Koreatown and Hollywood. The app registry
+# center 34.0522, -118.2437 is a different point. 2026-12-20.
+LOS_ANGELES_CITY_GEOCODE_PIN = (34.0549076, -118.242643)
+
+
+def is_los_angeles_city_geocode_pin(latitude, longitude):
+    """True when coords are the LA city geocode, including 6-decimal rounding."""
+    try:
+        lat = float(latitude)
+        lng = float(longitude)
+    except (TypeError, ValueError):
+        return False
+    city_lat, city_lng = LOS_ANGELES_CITY_GEOCODE_PIN
+    return (
+        round(lat, 6) == round(city_lat, 6)
+        and round(lng, 6) == round(city_lng, 6)
+    )
+
+
+def is_finished_venue_pin(latitude, longitude):
+    if latitude is None or longitude is None:
+        return False
+    return not is_los_angeles_city_geocode_pin(latitude, longitude)
+
 
 def _first_metro_token(value):
     raw = (value or '').strip()
@@ -82,6 +108,9 @@ def stored_venue_coords(venue):
     lng = getattr(venue, 'longitude', None)
     if lat is None or lng is None:
         return None
+    # City-level LA pin is unfinished: map/feed should look up the venue.
+    if not is_finished_venue_pin(lat, lng):
+        return None
     return (lat, lng)
 
 
@@ -97,7 +126,7 @@ def coords_for_venue(venue, cache_map=None, metro_hint=None):
         cache_map = lookup_cached_coords(candidates)
     for candidate in candidates:
         hit = cache_map.get(candidate)
-        if hit is not None:
+        if hit is not None and is_finished_venue_pin(hit[0], hit[1]):
             return hit
     return None
 
@@ -130,7 +159,7 @@ def build_venue_coords_map(venues, metro_hints=None):
     for venue_id, candidates in per_venue.items():
         for candidate in candidates:
             hit = cache_map.get(candidate)
-            if hit is not None:
+            if hit is not None and is_finished_venue_pin(hit[0], hit[1]):
                 result[venue_id] = hit
                 break
     return result
@@ -139,7 +168,9 @@ def build_venue_coords_map(venues, metro_hints=None):
 def persist_venue_coords(venue, latitude, longitude, address=None):
     """Fill-empty write of lat/lng onto Venue (+ optional GeocodingCache).
 
-    Returns (wrote_venue, wrote_cache). Never overwrites existing venue pins.
+    Returns (wrote_venue, wrote_cache). Never overwrites a finished venue
+    pin. The LA city geocode pin is unfinished, so a later real lookup may
+    replace it. Never persists that city pin as a venue pin. 2026-12-20.
     """
     wrote_venue = False
     wrote_cache = False
@@ -151,7 +182,11 @@ def persist_venue_coords(venue, latitude, longitude, address=None):
     except (TypeError, ValueError):
         return wrote_venue, wrote_cache
 
-    if venue.latitude is None or venue.longitude is None:
+    if not is_finished_venue_pin(lat, lng):
+        return wrote_venue, wrote_cache
+
+    existing_finished = is_finished_venue_pin(venue.latitude, venue.longitude)
+    if not existing_finished:
         venue.latitude = lat
         venue.longitude = lng
         venue.save(update_fields=['latitude', 'longitude'])
@@ -159,14 +194,22 @@ def persist_venue_coords(venue, latitude, longitude, address=None):
 
     cleaned = (address or '').strip()
     if cleaned:
-        _, created = GeocodingCache.objects.get_or_create(
-            address=cleaned,
-            defaults={
-                'latitude': lat,
-                'longitude': lng,
-                'formatted_address': cleaned,
-            },
-        )
-        wrote_cache = created
+        cached = GeocodingCache.objects.filter(address=cleaned).first()
+        if cached is None:
+            GeocodingCache.objects.create(
+                address=cleaned,
+                latitude=lat,
+                longitude=lng,
+                formatted_address=cleaned,
+            )
+            wrote_cache = True
+        elif not is_finished_venue_pin(cached.latitude, cached.longitude):
+            # A prior city-pin cache row would keep sending the map downtown.
+            cached.latitude = lat
+            cached.longitude = lng
+            cached.formatted_address = cleaned
+            cached.save(update_fields=[
+                'latitude', 'longitude', 'formatted_address'])
+            wrote_cache = True
 
     return wrote_venue, wrote_cache

@@ -42,6 +42,20 @@ class VenueAddressCandidatesTests(TestCase):
             ['Blue Note, Tokyo, Japan', 'Tokyo, Japan'],
         )
 
+    def test_los_angeles_city_geocode_pin_is_not_a_venue_pin(self):
+        from event.venue_coords import is_los_angeles_city_geocode_pin
+
+        # Google city-level "Los Angeles, CA, USA" (Love Hour / Post Mix).
+        # Not the registry downtown center 34.0522, -118.2437.
+        self.assertTrue(
+            is_los_angeles_city_geocode_pin(34.0549076, -118.242643))
+        self.assertTrue(
+            is_los_angeles_city_geocode_pin(34.054908, -118.242643))
+        self.assertFalse(
+            is_los_angeles_city_geocode_pin(34.0522, -118.2437))
+        self.assertFalse(
+            is_los_angeles_city_geocode_pin(34.0643252, -118.3085956))
+
 
 class CachedCoordsLookupTests(TestCase):
     def test_coords_for_venue_hits_cache_on_full_address(self):
@@ -82,6 +96,47 @@ class CachedCoordsLookupTests(TestCase):
         result = build_venue_coords_map([a, b])
         self.assertNotIn(a.id, result)
         self.assertEqual(result[b.id], (33.98, -117.37))
+
+    def test_city_only_cache_hit_is_not_a_venue_pin(self):
+        # Love Hour: name lookup missing, city-only cache holds the LA
+        # city point. That must not become Love Hour's pin.
+        venue = Venue.objects.create(
+            name='Love Hour',
+            city='Los Angeles',
+            state='CA',
+            country='USA',
+        )
+        GeocodingCache.objects.create(
+            address='Los Angeles, CA, USA',
+            latitude=34.0549076,
+            longitude=-118.242643,
+        )
+        self.assertIsNone(coords_for_venue(venue))
+        self.assertNotIn(venue.id, build_venue_coords_map([venue]))
+
+    def test_name_cache_of_city_pin_is_skipped_for_real_street_hit(self):
+        venue = Venue.objects.create(
+            name='Post Mix Film Lab / Siphonophore',
+            address='5662 Hollywood Blvd, Los Angeles, CA 90028',
+            city='Los Angeles',
+            state='CA',
+            country='USA',
+        )
+        GeocodingCache.objects.create(
+            address='Post Mix Film Lab / Siphonophore, Los Angeles, CA, USA',
+            latitude=34.0549076,
+            longitude=-118.242643,
+        )
+        GeocodingCache.objects.create(
+            address=(
+                '5662 Hollywood Blvd, Los Angeles, CA 90028, '
+                'Los Angeles, CA, USA'
+            ),
+            latitude=34.1015481,
+            longitude=-118.3135006,
+        )
+        self.assertEqual(
+            coords_for_venue(venue), (34.1015481, -118.3135006))
 
 
 class EventSerializerVenueCoordsTests(TestCase):
@@ -156,3 +211,47 @@ class EventSerializerVenueCoordsTests(TestCase):
         data = EventSerializer(events, many=True).data
         self.assertEqual(data[0]['venue']['latitude'], 34.1)
         self.assertEqual(data[1]['venue']['latitude'], 33.98)
+
+    def test_serializer_hides_stored_los_angeles_city_pin(self):
+        from event.models import Event
+
+        venue = Venue.objects.create(
+            name='Love Hour',
+            city='Los Angeles',
+            state='CA',
+            country='USA',
+            latitude=34.0549076,
+            longitude=-118.242643,
+        )
+        event = Event.objects.create(
+            name='Half Full', venue=venue, is_event=True,
+            forLocation='Los Angeles')
+        data = EventSerializer(event).data
+        self.assertIsNone(data['venue'].get('latitude'))
+        self.assertIsNone(data['venue'].get('longitude'))
+
+    def test_serializer_prefers_real_cache_over_stored_city_pin(self):
+        from event.models import Event
+
+        venue = Venue.objects.create(
+            name='Post Mix Film Lab / Siphonophore',
+            address='5662 Hollywood Blvd, Los Angeles, CA 90028',
+            city='Los Angeles',
+            state='CA',
+            country='USA',
+            latitude=34.0549076,
+            longitude=-118.242643,
+        )
+        GeocodingCache.objects.create(
+            address=(
+                '5662 Hollywood Blvd, Los Angeles, CA 90028, '
+                'Los Angeles, CA, USA'
+            ),
+            latitude=34.1015481,
+            longitude=-118.3135006,
+        )
+        event = Event.objects.create(
+            name='Constructive Interference', venue=venue, is_event=True)
+        data = EventSerializer(event).data
+        self.assertEqual(data['venue']['latitude'], 34.1015481)
+        self.assertEqual(data['venue']['longitude'], -118.3135006)

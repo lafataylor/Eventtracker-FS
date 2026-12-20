@@ -755,8 +755,9 @@ def persist_venue_geocode(request):
     Public (same allowlist as /admin/geocode/): the first viewer who opens
     the day map pays one Maps call; this writes lat/lng so later viewers
     get the pin from the feed without re-calling Google. Never overwrites
-    an existing pin. Optional address also seeds GeocodingCache.
-    LAF-171 / 2026-12-04.
+    a finished pin. The LA city geocode pin may be replaced by a real
+    lookup, and is never stored as a venue pin. Optional address also
+    seeds GeocodingCache. LAF-171 / 2026-12-04; city-pin rule 2026-12-20.
     """
     from event.models import Venue
     from event.venue_coords import persist_venue_coords

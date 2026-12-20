@@ -7,6 +7,7 @@ import {
   venueGeocodeQueries,
   venueHasMapLinkDestination,
   venueMapLinkQuery,
+  venuePinGeocodeQueries,
 } from './venueGeocodeQuery.ts';
 
 describe('venueGeocodeQueries', () => {
@@ -60,6 +61,38 @@ describe('venueGeocodeQueries', () => {
     assert.deepEqual(
       venueGeocodeQueries({ name: 'N/A', address: '...', city: '' }),
       []
+    );
+  });
+});
+
+describe('venuePinGeocodeQueries', () => {
+  it('looks up the street first for Post Mix Film Lab', () => {
+    assert.deepEqual(
+      venuePinGeocodeQueries({
+        name: 'Post Mix Film Lab / Siphonophore',
+        address: '5662 Hollywood Blvd, Los Angeles, CA 90028',
+        city: 'Los Angeles',
+        state: 'CA',
+        country: 'USA',
+      }),
+      [
+        '5662 Hollywood Blvd, Los Angeles, CA 90028, Los Angeles, CA, USA',
+        '5662 Hollywood Blvd, Los Angeles, CA 90028',
+        'Post Mix Film Lab / Siphonophore, Los Angeles, CA, USA',
+      ]
+    );
+  });
+
+  it('looks up Love Hour by name plus city, not city-only', () => {
+    assert.deepEqual(
+      venuePinGeocodeQueries({
+        name: 'Love Hour',
+        address: null,
+        city: 'Los Angeles',
+        state: 'CA',
+        country: 'USA',
+      }),
+      ['Love Hour, Los Angeles, CA, USA']
     );
   });
 });

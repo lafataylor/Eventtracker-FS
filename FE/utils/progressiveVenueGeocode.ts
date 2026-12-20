@@ -46,6 +46,12 @@ function readCoords(venue?: ProgressiveVenue | null): LatLng | null {
         : null;
   if (lat == null || lng == null) return null;
   if (Number.isNaN(lat) || Number.isNaN(lng)) return null;
+  // Inlined: this file stays free of sibling imports for node --test.
+  // LA city geocode is not a finished venue pin (2026-12-20).
+  if (Math.round(lat * 1e6) === 34054908 && Math.round(lng * 1e6) === -118242643) {
+    return null;
+  }
+  if (lat === 36.7783 && lng === -119.4179) return null;
   return { lat, lng };
 }
 
@@ -71,7 +77,19 @@ export function eventsNeedingGeocode(
 ): ProgressiveEvent[] {
   const need: ProgressiveEvent[] = [];
   for (const event of events || []) {
-    if (existing[event.id]) continue;
+    const have = existing[event.id];
+    if (
+      have &&
+      typeof have.lat === 'number' &&
+      typeof have.lng === 'number' &&
+      !(
+        Math.round(have.lat * 1e6) === 34054908 &&
+        Math.round(have.lng * 1e6) === -118242643
+      ) &&
+      !(have.lat === 36.7783 && have.lng === -119.4179)
+    ) {
+      continue;
+    }
     const venue = event.venue;
     if (!venue) continue;
     const name = (venue.name || '').trim();

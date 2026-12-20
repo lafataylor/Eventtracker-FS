@@ -1,7 +1,7 @@
 from rest_framework.serializers import ListSerializer, ModelSerializer, SerializerMethodField
 
 from .models import Event, Venue, Account, Execution, Feedback
-from .venue_coords import build_venue_coords_map
+from .venue_coords import build_venue_coords_map, is_finished_venue_pin
 
 
 def _metro_hint_for_event(event):
@@ -52,11 +52,12 @@ class EventSerializer(ModelSerializer):
             return None
         _venue = VenueSerializer(obj.venue, many=False).data
         # Prefer columns already on the venue; fill from cache when empty.
-        has_stored = (
-            _venue.get('latitude') is not None
-            and _venue.get('longitude') is not None
-        )
+        # The LA city geocode pin is not a finished venue pin (2026-12-20).
+        has_stored = is_finished_venue_pin(
+            _venue.get('latitude'), _venue.get('longitude'))
         if not has_stored:
+            _venue['latitude'] = None
+            _venue['longitude'] = None
             coords_map = self.context.get('venue_coords')
             if coords_map is None:
                 hint = _metro_hint_for_event(obj)

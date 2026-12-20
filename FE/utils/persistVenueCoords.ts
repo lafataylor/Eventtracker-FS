@@ -39,6 +39,15 @@ export async function persistVenueCoords(
     return { ok: false };
   }
 
+  // Do not persist the LA city geocode as a venue pin. Inlined so this
+  // file stays free of sibling imports. 2026-12-20.
+  if (
+    Math.round(lat * 1e6) === 34054908 &&
+    Math.round(lng * 1e6) === -118242643
+  ) {
+    return { ok: false };
+  }
+
   try {
     const apiBase = getApiBase();
     const response = await fetch(`${apiBase}/admin/geocode/persist/`, {

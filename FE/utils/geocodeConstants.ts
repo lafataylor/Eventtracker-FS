@@ -20,6 +20,60 @@ export function isPlaceholderCaliforniaCenter(coords: {
   );
 }
 
+/** Google city-level geocode for "Los Angeles, CA, USA". Not a venue pin.
+ *  Love Hour and Post Mix Film Lab both carried this downtown point
+ *  (2026-12-20). Distinct from the registry center 34.0522, -118.2437.
+ *  Match 6-decimal rounding so 34.054908 still counts.
+ */
+export const LOS_ANGELES_CITY_GEOCODE_PIN = {
+  lat: 34.0549076,
+  lng: -118.242643,
+} as const;
+
+function sameRoundedCoord(a: number, b: number): boolean {
+  return Math.round(a * 1e6) === Math.round(b * 1e6);
+}
+
+export function isLosAngelesCityGeocodePin(
+  coords:
+    | {
+        lat: number;
+        lng: number;
+      }
+    | null
+    | undefined
+): boolean {
+  if (!coords) return false;
+  if (typeof coords.lat !== 'number' || typeof coords.lng !== 'number') {
+    return false;
+  }
+  if (Number.isNaN(coords.lat) || Number.isNaN(coords.lng)) return false;
+  return (
+    sameRoundedCoord(coords.lat, LOS_ANGELES_CITY_GEOCODE_PIN.lat) &&
+    sameRoundedCoord(coords.lng, LOS_ANGELES_CITY_GEOCODE_PIN.lng)
+  );
+}
+
+/** A pin the map may treat as the venue. City-level LA and Fresno are not. */
+export function isFinishedVenuePin(
+  coords:
+    | {
+        lat: number;
+        lng: number;
+      }
+    | null
+    | undefined
+): boolean {
+  if (!coords) return false;
+  if (typeof coords.lat !== 'number' || typeof coords.lng !== 'number') {
+    return false;
+  }
+  if (Number.isNaN(coords.lat) || Number.isNaN(coords.lng)) return false;
+  if (isPlaceholderCaliforniaCenter(coords)) return false;
+  if (isLosAngelesCityGeocodePin(coords)) return false;
+  return true;
+}
+
 /** Pull lat/lng from either a bare Success payload or a `{ data: ... }` wrap. */
 export function coordsFromGeocodePayload(
   data: any

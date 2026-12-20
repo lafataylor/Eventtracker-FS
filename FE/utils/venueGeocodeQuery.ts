@@ -93,6 +93,24 @@ export function primaryVenueGeocodeQuery(
   return queries[0] ?? null;
 }
 
+/**
+ * Venue-pin lookups: street if present, otherwise name plus city.
+ * Drops the city-only last candidate so a miss cannot save the LA city
+ * geocode as the venue pin. 2026-12-20.
+ */
+export function venuePinGeocodeQueries(
+  venue?: VenueLike | null
+): string[] {
+  const queries = venueGeocodeQueries(venue);
+  if (!venue) return queries;
+  const cityLine = joinParts(venue.city, venue.state, venue.country);
+  const hasVenue =
+    Boolean((venue.address || '').trim()) ||
+    Boolean((venue.name || '').trim());
+  if (!hasVenue || !cityLine) return queries;
+  return queries.filter((q) => q !== cityLine);
+}
+
 function coordsFromMapLinkVenue(
   venue?: VenueMapLinkLike | null
 ): { lat: number; lng: number } | null {
