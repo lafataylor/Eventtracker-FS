@@ -19,6 +19,11 @@ import {
 } from '../../utils/eventDateSpan';
 import { majorityFavoritesMapLocation } from '../../utils/favoritesMapLocation';
 import { shouldLoadCityFavorites } from '../../utils/favoritesSession';
+import {
+  parseFavoritesShareQuery,
+  shouldFetchSharedFavorites,
+  shouldTreatFavoritesAsReadOnly,
+} from '../../utils/favoritesShare';
 import { Option } from '../../interface/filterInterface';
 import { Constants } from '../../utils/constants';
 import { Event } from '../../interface/objects/simpleObject';
@@ -61,6 +66,8 @@ const Home: NextPage<{ firstFavoriteEventThumb: string; name: string }> = ({
   const [userLastName, setUserLastName] = useState<string | null>(null);
   //const [nameFromParam, setNameFromParam] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>('');
+  const [shareEmail, setShareEmail] = useState<string | null>(null);
+  const [shareReady, setShareReady] = useState(false);
   const [isOtherUser, setIsOtherUser] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [activeDropdown, setActiveDropdown] = useState<string>('');
@@ -98,30 +105,36 @@ const Home: NextPage<{ firstFavoriteEventThumb: string; name: string }> = ({
       router.push('/favorites/es/?email=' + emailParam + '&name=' + nameParam);
     }
 
-    if (emailParam && emailParam != 'null') {
-      //console.log(`Logged email parameter: ${emailParam}`);
-      setUserEmail(emailParam);
-      //setNameFromParam(nameParam);
-      setIsOtherUser(true);
+    const parsedShare = parseFavoritesShareQuery(window.location.search);
+    const signedInEmail = localStorage.getItem('userEmail') || '';
+    if (parsedShare) {
+      setUserEmail(parsedShare.email);
+      setShareEmail(parsedShare.email);
+      setIsOtherUser(
+        shouldTreatFavoritesAsReadOnly(parsedShare.email, signedInEmail)
+      );
     } else {
-      //console.log('No email parameter found in the query');
-      setUserEmail(localStorage.getItem('userEmail') || '');
+      setUserEmail(signedInEmail);
+      setShareEmail(null);
+      setIsOtherUser(false);
     }
 
     setUserFirstName(localStorage.getItem('userFirstName'));
     setUserLastName(localStorage.getItem('userLastName'));
+    setShareReady(true);
   }, []);
 
   useEffect(() => {
-    // 2026-12-19: the favorites API uses the login token, not leftover
-    // email or a share-link email. Load only when signed in.
+    // 2026-12-19: own favorites still come from the login token. A share
+    // link for someone else loads that person's list after sign-in.
     if (!shouldLoadCityFavorites(!!auth.isUserLoggedIn)) {
       setYearEvents([]);
       setIsFetchingEvents(false);
       return;
     }
+    if (!shareReady) return;
     fetchEvents();
-  }, [auth.isUserLoggedIn]);
+  }, [auth.isUserLoggedIn, shareReady, shareEmail]);
 
   const [appliedFilters, setAppliedFilters] = useState({
     date: null,
@@ -179,7 +192,13 @@ const Home: NextPage<{ firstFavoriteEventThumb: string; name: string }> = ({
           start: formatDate(threeYearsFromNow),
           end: formatDate(threeYearsFromNow),
         }),
-        EventService.getFavoritedEvents(),
+        shouldFetchSharedFavorites(
+          true,
+          shareEmail,
+          localStorage.getItem('userEmail')
+        )
+          ? EventService.getSharedFavoritedEvents({ email: shareEmail as string })
+          : EventService.getFavoritedEvents(),
         EventService.getEventByDateRange({
           start: formatDate(threeYearsFromNow),
           end: formatDate(threeYearsFromNow),
@@ -683,6 +702,7 @@ const Home: NextPage<{ firstFavoriteEventThumb: string; name: string }> = ({
               onClick={() => {}}
               isLoading={isFetchingEvents}
               viewMode={viewMode}
+              readOnlyFavorites={isOtherUser}
             />
           ) : isDateFilter && filteredEvents ? (
             <EventsSection
@@ -696,6 +716,7 @@ const Home: NextPage<{ firstFavoriteEventThumb: string; name: string }> = ({
               onClick={() => {}}
               isLoading={isFetchingEvents}
               viewMode={viewMode}
+              readOnlyFavorites={isOtherUser}
             />
           ) : (
             <>
@@ -703,6 +724,7 @@ const Home: NextPage<{ firstFavoriteEventThumb: string; name: string }> = ({
                 key="favorites"
                 title={name ? `${name}'s Favorites` : 'Favorites'}
                 isShareable={!isOtherUser}
+                readOnlyFavorites={isOtherUser}
                 subTitle={isOtherUser ? `` : 'Your favorite events'}
                 events={getSiftedEvents(
                   sortedEvents,

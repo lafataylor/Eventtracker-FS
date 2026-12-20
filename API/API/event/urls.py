@@ -12,6 +12,7 @@ urlpatterns = [
     path("event/filter/", filter_events),
     path("event/feedback/", add_event_feedback),
     path("event/favorites/", get_favorites),
+    path("event/favorites/shared/", get_shared_favorites),
     path("event/favorites/add/", add_to_favorites),
     path("event/favorites/remove/", remove_from_favorites),
     path("event/recoverDuplicate/", remove_duplicate_label),

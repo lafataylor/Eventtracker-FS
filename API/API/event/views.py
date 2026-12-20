@@ -432,6 +432,43 @@ def get_favorites(request):
         return ServerProcessingError(message="Error retrieving favorites: "+str(e))
 
 
+@api_view(["GET"])
+def get_shared_favorites(request):
+    """Read another person's favorites from a share link.
+
+    2026-12-19: GET /event/favorites/ names the user from the login token
+    and ignores a client email, so a share URL could not load the sharer's
+    list. This path still requires a signed-in caller. The share email
+    names whose list to read. Add and remove stay on the token.
+    """
+    user = _favorites_user(request)
+    if not user:
+        return InvalidToken()
+
+    email = (request.GET.get("email") or "").strip()
+    if not email:
+        return MissingInformation()
+
+    cutoff_time = feed_visibility_floor()
+
+    try:
+        favorites_data = FavoritesData.objects.filter(user_email=email).first()
+        if not favorites_data:
+            favorites_data = FavoritesData.objects.filter(
+                user_email__iexact=email
+            ).first()
+
+        if not favorites_data:
+            return Success({"status": "success", "favorites": []})
+
+        favorite_events = favorites_data.events.filter(timestamp__gte=cutoff_time)
+        event_serializer = EventSerializer(favorite_events, many=True)
+        return Success({"status": "success", "favorites": event_serializer.data})
+    except Exception as e:
+        logger.error(f"Error retrieving shared favorites: {e}")
+        return ServerProcessingError(message="Error retrieving shared favorites: "+str(e))
+
+
 def _parse_price_bounds(condition, values):
     """(low, high) for a price filter, or None if the input is unusable."""
     try:

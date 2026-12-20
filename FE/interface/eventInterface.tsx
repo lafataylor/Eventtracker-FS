@@ -34,6 +34,10 @@ export interface GetFavoritedEventsRequest {
   email?: string;
 }
 
+export interface GetSharedFavoritedEventsRequest {
+  email: string;
+}
+
 export interface AddFavoriteEventRequest {
   email?: string;
   event_ids: string[];

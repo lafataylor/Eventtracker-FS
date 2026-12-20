@@ -19,6 +19,11 @@ import {
   AUTH_RETURN_STORAGE_KEY,
   rememberAuthReturnPath,
 } from '../utils/authScreens';
+import {
+  favoritesShareLoginPath,
+  isFavoritesSharePath,
+  postLoginFavoritesPath,
+} from '../utils/favoritesShare';
 
 interface AuthManagerProps {
   children?: ReactNode;
@@ -60,18 +65,19 @@ const AuthManager = ({ children }: AuthManagerProps) => {
     }
 
     // *** Favorites routes check ***
-    // We allow access if the URL contains query parameters (email and name)
+    // 2026-12-19: a share link used to open while signed out, then the
+    // page showed the name and an empty list. Favorites, including a
+    // share URL, now require login. After sign-in the visitor returns
+    // to that share link.
     if (path.startsWith('/favorites')) {
-      // Use asPath so that we can check the raw URL query string
-      const hasEmailParam = asPath.includes('email=');
-      const hasNameParam = asPath.includes('name=');
-      if (hasEmailParam && hasNameParam) {
-        // Allow access regardless of login
-        return;
-      } else if (!isUserLoggedIn) {
-        // If on a favorites route without query params and not logged in, redirect to login.
-        // You can adjust the language-specific redirect if needed.
-        router.push(auth.chosenLanguage === 'es' ? '/login/es' : '/login');
+      if (!isUserLoggedIn) {
+        router.push(
+          isFavoritesSharePath(asPath)
+            ? favoritesShareLoginPath(asPath)
+            : auth.chosenLanguage === 'es' || path.includes('/favorites/es')
+            ? '/login/es'
+            : '/login'
+        );
         return;
       }
     }
@@ -154,7 +160,22 @@ const AuthManager = ({ children }: AuthManagerProps) => {
               defaultCity = null;
             }
           }
-          router.push(signedInLandingPath(language, defaultCity));
+          let storedReturn: string | null = null;
+          try {
+            storedReturn = sessionStorage.getItem(AUTH_RETURN_STORAGE_KEY);
+          } catch {
+            storedReturn = null;
+          }
+          const landing = signedInLandingPath(language, defaultCity);
+          const nextPath = postLoginFavoritesPath(storedReturn, landing);
+          if (nextPath !== landing) {
+            try {
+              sessionStorage.removeItem(AUTH_RETURN_STORAGE_KEY);
+            } catch {
+              // The share URL is already in hand if storage is blocked.
+            }
+          }
+          router.push(nextPath);
         }
       }
     }

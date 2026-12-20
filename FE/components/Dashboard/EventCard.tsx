@@ -591,7 +591,7 @@ function EventCard({
             className={imageTileImgClass(!!isInMasonryView)}
             priority={imagePriority}
           />
-          {isInMasonryView && (
+          {isInMasonryView && !hideFavorite && (
             <div
               className="absolute top-1.5 right-1.5 z-[2] cursor-pointer pointer-events-auto"
               onClick={(e) => {
