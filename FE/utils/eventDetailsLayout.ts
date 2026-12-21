@@ -177,14 +177,19 @@ export function formatDetailWeekdayDate(
   });
 }
 
-/** "5:00 PM – 11:00 PM" or a single start time. */
+/** "5:00 PM – 11:00 PM", "6:00 PM & 9:00 PM", or a single start time. */
 export function formatDetailTimeRange(
   startTime: string | null | undefined,
   endTime: string | null | undefined,
-  late?: boolean
+  late?: boolean,
+  secondStartTime?: string | null
 ): string {
   const start = normalizeClock(startTime);
+  const second = normalizeClock(secondStartTime);
   const end = normalizeClock(endTime);
+  // Two showtimes stay starts (owner 2026-12-20). Do not draw the later
+  // clock as a finish, even if an older row stored it in end_time.
+  if (start && second && start !== second) return `${start} & ${second}`;
   if (start && end) return `${start} – ${end}`;
   if (start && late) return `${start} – Early morning`;
   return start || end || '';

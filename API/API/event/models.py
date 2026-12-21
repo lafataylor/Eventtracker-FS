@@ -39,6 +39,10 @@ class Event(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     start_date = models.DateTimeField(null=True)
     start_time = models.CharField(max_length=255, null=True)
+    # Later start of a two-showtime listing (owner 2026-12-20, event 105301
+    # 6pm & 9pm). One clock stays in start_time so list/grid parsers keep
+    # working. Null on older rows until a repair or re-scrape fills it.
+    second_start_time = models.CharField(max_length=255, null=True, blank=True)
     end_date = models.DateTimeField(null=True)
     end_time = models.CharField(max_length=255, null=True)
     #price = models.FloatField(default=0.0, null=True)

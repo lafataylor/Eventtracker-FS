@@ -104,6 +104,9 @@ export interface Event {
   start_date: string;
   //startTime: string;
   start_time: string | null;
+  // Later start of a two-showtime listing (owner 2026-12-20). Null on
+  // older rows until a repair fills it.
+  second_start_time?: string | null;
   //endDate: string;
   end_date: string;
   //endTime: string;

@@ -147,6 +147,22 @@ test('formatDetailTimeRange joins start and end with an en dash', () => {
   );
 });
 
+test('formatDetailTimeRange shows both start times with an ampersand', () => {
+  // Owner 2026-12-20: 105301 is 6:00 PM and 9:00 PM, not a start–end range.
+  assert.equal(
+    formatDetailTimeRange('6:00 PM', null, false, '9:00 PM'),
+    '6:00 PM & 9:00 PM'
+  );
+  assert.equal(
+    formatDetailTimeRange('6:00 PM', '11:00 PM', false, '9:00 PM'),
+    '6:00 PM & 9:00 PM'
+  );
+  assert.doesNotMatch(
+    formatDetailTimeRange('6:00 PM', null, false, '9:00 PM'),
+    /–/
+  );
+});
+
 test('formatDetailRegionLine joins city/state/country', () => {
   assert.equal(
     formatDetailRegionLine({
@@ -271,6 +287,13 @@ test('admin edit mode wires visit-original CTA; public still gates on orig_link'
   assert.match(
     eventDetailsSrc,
     /!isEdit\s*&&\s*\([\s\S]*?orig_link\s*\?[\s\S]*?viewOriginalPostLabel/
+  );
+});
+
+test('EventDetails clock row includes the second start time', () => {
+  assert.match(
+    eventDetailsSrc,
+    /formatDetailTimeRange\(\s*eventDetailsDialog\.event\.start_time,\s*eventDetailsDialog\.event\.end_time,\s*eventDetailsDialog\.event\.late,\s*eventDetailsDialog\.event\.second_start_time/
   );
 });
 

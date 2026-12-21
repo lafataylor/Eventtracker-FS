@@ -97,6 +97,19 @@ function compactStartClock(time: string | null | undefined): string {
   return `${hour}:${minute}${meridian}`;
 }
 
+/** Both starts on this week's grid (owner 2026-12-20). */
+function compactStartClocks(
+  time: string | null | undefined,
+  secondStartTime?: string | null
+): string {
+  const first = compactStartClock(time);
+  const second = compactStartClock(secondStartTime);
+  if (first && second && first !== second) {
+    return `${first} & ${second}`;
+  }
+  return first;
+}
+
 /** Sunday that ends the site week containing `now`. Sunday itself is that day. */
 function thisSundayKey(now: Date): number {
   const today = siteCalendarParts(now);
@@ -128,7 +141,8 @@ function eventSiteDayKey(startDate: string | null | undefined): number | null {
 export function formatGridCardDateOrTime(
   startDate: string | null | undefined,
   startTime: string | null | undefined,
-  now: Date = new Date()
+  now: Date = new Date(),
+  secondStartTime?: string | null
 ): string {
   const dateLabel = shortTileDate(startDate);
   const eventKey = eventSiteDayKey(startDate);
@@ -140,6 +154,6 @@ export function formatGridCardDateOrTime(
     return dateLabel;
   }
 
-  const clock = compactStartClock(startTime);
+  const clock = compactStartClocks(startTime, secondStartTime);
   return clock || dateLabel;
 }

@@ -191,6 +191,13 @@ class ExtractedEvent(BaseModel):
                     "shows two clocks with no to/until/- between them, this "
                     "is the first (earlier) start — never treat the second "
                     "clock as end_time.")
+    # Owner 2026-12-20: two showtimes stay one listing. The later clock is
+    # a second start, not an end, and must not be packed into start_time.
+    second_start_time: Optional[str] = Field(
+        default=None,
+        description="HH:MM AM/PM later start when the flyer lists two "
+                    "showtimes with no to/until/- between them (e.g. "
+                    "'6pm & 9pm'). Null when there is only one start.")
     end_time: Optional[str] = Field(
         description="HH:MM AM/PM finish only when the flyer explicitly marks "
                     "an end with to/until/through/–/- between clocks (e.g. "
@@ -641,22 +648,25 @@ Switzerland, Austria, Poland, UK, Ireland, Nordics, Greece, Czechia, Hungary, \
 Romania): interpret ambiguous numeric dates as DD/MM/YYYY. "9/4/2026" = April 9.
 - At 12 AM a new day starts; use start/end times to infer end_date when needed.
 
-Time rules (apply strictly — dual-start flyers, 2026-11-30):
+Time rules (apply strictly — dual-start flyers, 2026-11-30; both starts \
+kept on one listing, 2026-12-20):
 - start_time = doors / first set / earliest listed start. end_time = a FINISH \
 only when the flyer or caption explicitly marks a range with to / until / \
 through / – / - between clocks (e.g. "7 PM – 2 AM", "9 until late", \
 "from 8 to 11"). "Late" alone as the end word still sets late=true and may \
 leave end_time null or "Late".
 - Two evening clocks with NO range language (e.g. "7 PM" and "9:30 PM", \
-"7PM / 9:30PM", stacked times, two set times) are BOTH starts — NOT start + \
-end. Put the first/earlier in start_time and leave end_time null. Do NOT \
-invent end_time=9:30 PM from a second start clock (BTTRFLY-style jazz flyers).
-- If the flyer clearly names two separate sets/acts each with its own start \
-(e.g. early set 7 PM, late set 9:30 PM), prefer post_type "roundup" with one \
-event per set (each with its own start_time, end_time null unless that set \
-has its own to/until range). A single undated multi-day run that only lists \
-two nightly start times stays "single" with start_time = first clock and \
-end_time null.
+"7PM / 9:30PM", "6pm & 9pm", stacked times, two set times, two rounds of \
+one show) are BOTH starts — NOT start + end. Put the first/earlier in \
+start_time, the later in second_start_time, and leave end_time null. Keep \
+ONE listing. Do not split two showtimes of the same show into two cards. \
+Do NOT invent end_time=9:30 PM from a second start clock (BTTRFLY-style \
+jazz flyers). Do NOT pack both clocks into start_time.
+- Several DIFFERENT events in one post (a weekend list, one event per \
+slide, different titles or rooms) stay a roundup. Two rounds of one named \
+show stay "single" with both starts filled. A single undated multi-day \
+run that only lists two nightly start times stays "single" with \
+start_time = first clock, second_start_time = later clock, end_time null.
 - Never assume the later of two bare clocks is an end. Only range connectors \
 or explicit end wording make end_time.
 
@@ -1787,6 +1797,7 @@ def apply_dual_start_time_guard(extraction, caption=""):
 
     Flyer-only dual starts still rely on the prompt Field/PROMPT rules; this
     only undoes the common caption miss ("7 PM / 9:30 PM" → end_time 9:30).
+    The cleared clock is kept as second_start_time (owner 2026-12-20).
     Leaves end_time alone when the caption has to/until/– range wording.
     """
     if not caption or not extraction or not extraction.events:
@@ -1809,7 +1820,11 @@ def apply_dual_start_time_guard(extraction, caption=""):
             continue
         if (_clock_mentioned_in_text(ev.start_time, caption)
                 and _clock_mentioned_in_text(ev.end_time, caption)):
-            new_events.append(ev.model_copy(update={"end_time": None}))
+            # Keep the later clock as a second start (owner 2026-12-20).
+            update = {"end_time": None}
+            if not ev.second_start_time:
+                update["second_start_time"] = ev.end_time
+            new_events.append(ev.model_copy(update=update))
             changed = True
         else:
             new_events.append(ev)
@@ -2155,6 +2170,7 @@ def to_api_payload(event: ExtractedEvent, *, shortcode, slide_index, ordinal,
         "startDate": event.start_date,
         "endDate": event.end_date,
         "startTime": event.start_time,
+        "secondStartTime": event.second_start_time,
         "endTime": event.end_time,
         # AdminEvent.get filters timestamp__gte, so a null timestamp makes the
         # event invisible in the admin dashboard. Fall back to today rather than

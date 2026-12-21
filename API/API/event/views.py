@@ -760,6 +760,7 @@ class AdminEvent(APIView):
                 timestamp = convert_date_format(event.get("timestamp"))
                 start_date = convert_date_format(event.get("startDate"))
                 start_time = event.get("startTime")
+                second_start_time = event.get("secondStartTime")
                 end_date = convert_date_format(event.get("endDate"))
                 end_time = event.get("endTime")
                 promoter = event.get("promoter")
@@ -828,6 +829,7 @@ class AdminEvent(APIView):
                     timestamp=timestamp,
                     start_date=start_date,
                     start_time=start_time,
+                    second_start_time=second_start_time,
                     end_date=end_date,
                     end_time=end_time,
                     price=price,
@@ -930,6 +932,8 @@ class AdminEvent(APIView):
                 updated_event.start_date = event.get("start_date")
             if "start_time" in event:
                 updated_event.start_time = event.get("start_time")
+            if "second_start_time" in event:
+                updated_event.second_start_time = event.get("second_start_time")
             if "end_date" in event:
                 updated_event.end_date = event.get("end_date")
             if "end_time" in event:

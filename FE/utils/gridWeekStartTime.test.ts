@@ -94,6 +94,19 @@ test('this-week event with no start time keeps the date', () => {
   );
 });
 
+test('this-week dual starts show both compact clocks', () => {
+  // Owner 2026-12-20: grid shows both start times, still not an end.
+  const label = formatGridCardDateOrTime(
+    '2026-12-20T18:00:00-08:00',
+    '6:00 PM',
+    sundayNoonLa,
+    '9:00 PM'
+  );
+  assert.equal(label, '6:00p & 9:00p');
+  assert.doesNotMatch(label, /12\/20/);
+  assert.doesNotMatch(label, /–|-/);
+});
+
 test('clock uses a/p and omits any end time', () => {
   const label = formatGridCardDateOrTime(
     '2026-12-20T09:30:00-08:00',
@@ -131,7 +144,7 @@ test('EventCard uses the this-week clock on grid only', () => {
   assert.match(eventCardSrc, /formatGridCardDateOrTime\(/);
   assert.match(
     eventCardSrc,
-    /formatGridCardDateOrTime\(\s*event\.start_date,\s*event\.start_time/
+    /formatGridCardDateOrTime\(\s*event\.start_date,\s*event\.start_time,\s*undefined,\s*event\.second_start_time/
   );
   // Board (grid) is the only tile mode that swaps in the clock.
   assert.match(
