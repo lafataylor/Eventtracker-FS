@@ -594,6 +594,12 @@ function EventDetails({
         return;
       }
 
+      if (propertyName == 'second_start_time') {
+        (newUpdatedEvent as any).second_start_time = value;
+        setUpdatedEvent(newUpdatedEvent);
+        return;
+      }
+
       if (propertyName == 'end_date') {
         (newUpdatedEvent as any).end_date = new Date(value);
         setUpdatedEvent(newUpdatedEvent);
@@ -886,7 +892,8 @@ function EventDetails({
   const timeRange = formatDetailTimeRange(
     eventDetailsDialog.event.start_time,
     eventDetailsDialog.event.end_time,
-    eventDetailsDialog.event.late
+    eventDetailsDialog.event.late,
+    eventDetailsDialog.event.second_start_time
   );
   const venueName = eventDetailsDialog.event.venue?.name?.trim() || '';
   const regionLine = formatDetailRegionLine({
@@ -1282,6 +1289,24 @@ function EventDetails({
                           >
                             {formattedTime(
                               eventDetailsDialog.event.start_time
+                            ) || '...'}
+                          </span>
+                          <span
+                            className={
+                              EVENT_DETAILS_PRIMARY_CLASS +
+                              ' text-beaming-orange outline-none focus:bg-white focus:border-2 focus:border-ocean-blue focus:px-2 focus:rounded-md'
+                            }
+                            contentEditable
+                            suppressContentEditableWarning
+                            onBlur={(e) =>
+                              onValueChangeHandler(
+                                'second_start_time',
+                                (e.target as any).outerText
+                              )
+                            }
+                          >
+                            {formattedTime(
+                              eventDetailsDialog.event.second_start_time ?? null
                             ) || '...'}
                           </span>
                           <span

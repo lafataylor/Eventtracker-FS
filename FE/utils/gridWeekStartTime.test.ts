@@ -22,15 +22,15 @@ const sundayNoonLa = new Date('2026-12-20T20:00:00.000Z');
 // Wednesday 2026-12-16 12:00 America/Los_Angeles = 20:00 UTC.
 const wednesdayNoonLa = new Date('2026-12-16T20:00:00.000Z');
 
-test('Sunday: today with a start time shows the mobile-list clock, not the date', () => {
+test('Sunday: today with a start time shows the short grid clock, not the date', () => {
   const label = formatGridCardDateOrTime(
     '2026-12-20T21:00:00-08:00',
     '9:00 PM',
     sundayNoonLa
   );
-  assert.equal(label, '9:00p');
+  assert.equal(label, '9p');
   assert.doesNotMatch(label, /12\/20/);
-  assert.doesNotMatch(label, /am|pm/i);
+  assert.doesNotMatch(label, /am|pm|:00/i);
 });
 
 test('Sunday: next Monday and later keep the short date', () => {
@@ -59,7 +59,7 @@ test('midweek: today through this Sunday show the clock; next Monday keeps the d
       '7:00 PM',
       wednesdayNoonLa
     ),
-    '7:00p'
+    '7p'
   );
   assert.equal(
     formatGridCardDateOrTime(
@@ -94,6 +94,56 @@ test('this-week event with no start time keeps the date', () => {
   );
 });
 
+test('this-week dual starts show both compact clocks', () => {
+  // Owner 2026-12-20: grid shows both start times, still not an end.
+  const label = formatGridCardDateOrTime(
+    '2026-12-20T18:00:00-08:00',
+    '6:00 PM',
+    sundayNoonLa,
+    '9:00 PM'
+  );
+  assert.equal(label, '6p & 9p');
+  assert.doesNotMatch(label, /12\/20/);
+  assert.doesNotMatch(label, /–|-/);
+});
+
+test('grid clock drops :00 and keeps other minutes', () => {
+  // Owner 2026-12-20: 7:00 PM → 7p; 7:15 stays 7:15p; lowercase a/p.
+  assert.equal(
+    formatGridCardDateOrTime(
+      '2026-12-20T19:00:00-08:00',
+      '7:00 PM',
+      sundayNoonLa
+    ),
+    '7p'
+  );
+  assert.equal(
+    formatGridCardDateOrTime(
+      '2026-12-20T19:15:00-08:00',
+      '7:15 PM',
+      sundayNoonLa
+    ),
+    '7:15p'
+  );
+  assert.equal(
+    formatGridCardDateOrTime(
+      '2026-12-20T07:00:00-08:00',
+      '7:00 AM',
+      sundayNoonLa
+    ),
+    '7a'
+  );
+  assert.equal(
+    formatGridCardDateOrTime(
+      '2026-12-20T18:00:00-08:00',
+      '6:00 PM',
+      sundayNoonLa,
+      '9:15 PM'
+    ),
+    '6p & 9:15p'
+  );
+});
+
 test('clock uses a/p and omits any end time', () => {
   const label = formatGridCardDateOrTime(
     '2026-12-20T09:30:00-08:00',
@@ -114,7 +164,7 @@ test('week window uses America/Los_Angeles, not UTC calendar day', () => {
       '9:00 PM',
       lateSundayLa
     ),
-    '9:00p'
+    '9p'
   );
   assert.equal(
     formatGridCardDateOrTime(
@@ -131,14 +181,19 @@ test('EventCard uses the this-week clock on grid only', () => {
   assert.match(eventCardSrc, /formatGridCardDateOrTime\(/);
   assert.match(
     eventCardSrc,
-    /formatGridCardDateOrTime\(\s*event\.start_date,\s*event\.start_time/
+    /formatGridCardDateOrTime\(\s*event\.start_date,\s*event\.start_time,\s*undefined,\s*event\.second_start_time/
   );
   // Board (grid) is the only tile mode that swaps in the clock.
+  // Masonry keeps the short date unless it already showed a time.
   assert.match(
     eventCardSrc,
     /isInBoardView\s*\?\s*formatGridCardDateOrTime/
   );
   assert.match(eventCardSrc, /formatImageTileDate\(event\.start_date\)/);
+  assert.match(
+    eventCardSrc,
+    /isInBoardView[\s\S]*formatGridCardDateOrTime[\s\S]*:\s*formatImageTileDate\(event\.start_date\)/
+  );
   const tileStart = eventCardSrc.indexOf('{isImageTileView && (');
   const listStart = eventCardSrc.indexOf('{isInListView && !isImageTileView');
   assert.ok(tileStart >= 0 && listStart > tileStart);

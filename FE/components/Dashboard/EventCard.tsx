@@ -32,7 +32,10 @@ import { listDateStack } from '../../utils/listDateStack';
 import { formatImageTileDate } from '../../utils/imageTileDate';
 import { formatGridCardDateOrTime } from '../../utils/gridWeekStartTime';
 import { trimVenueFromImageTileTitle } from '../../utils/imageTileTitle';
-import { formatMobileListStartTime } from '../../utils/listStartTime';
+import {
+  formatListStartTimes,
+  formatMobileListStartTime,
+} from '../../utils/listStartTime';
 import { favoriteEvent } from '../../store/actions/event';
 import { useRouter } from 'next/router';
 import { isMexicoCity } from '../../utils/utils';
@@ -247,19 +250,6 @@ function EventCard({
 
     return price.trim();
   }
-  const formattedTime = (time: string | null) => {
-    if (!time) return '';
-    if (time == '...') return;
-
-    try{
-      const [hour, minute, period] = time
-        .match(/(\d+):(\d+)\s*(AM|PM)/i)!
-        ?.slice(1);
-      return `${parseInt(hour)}:${minute} ${period.toUpperCase()}`;
-    } catch (error) {
-      return '';
-    }
-  };
 
   const showDetails = () => {
     showEvent({
@@ -346,9 +336,15 @@ function EventCard({
   );
   // Grid + masonry: short M/D on the venue line. Owner 2026-12-13.
   // Grid only, 2026-12-20: today through this Sunday show the start clock
-  // instead of that date. Masonry keeps M/D.
+  // instead of that date. Clock drops :00 (7p) and keeps other minutes
+  // (7:15p). Masonry keeps M/D; if it later shows a time, use that clock.
   const imageTileDate = isInBoardView
-    ? formatGridCardDateOrTime(event.start_date, event.start_time)
+    ? formatGridCardDateOrTime(
+        event.start_date,
+        event.start_time,
+        undefined,
+        event.second_start_time
+      )
     : formatImageTileDate(event.start_date);
   // Same venue string as the line below. Strip it from the tile title
   // when it is repeated there (LAF-279, owner 2026-12-13). List/detail
@@ -394,7 +390,14 @@ function EventCard({
     })
   );
   // Mobile list date column only (LAF-189): "10:00p", never end time.
-  const mobileListStartTime = formatMobileListStartTime(event.start_time);
+  const mobileListStartTime = formatMobileListStartTime(
+    event.start_time,
+    event.second_start_time
+  );
+  const listStartTimes = formatListStartTimes(
+    event.start_time,
+    event.second_start_time
+  );
 
   const listCityLine = (() => {
     const city = venue.city && venue.city.trim() !== '' ? venue.city.trim() : '';
@@ -700,7 +703,10 @@ function EventCard({
           // 2026-11-19 / LAF-52: was title 3fr + date 6.75rem + location/
           // offerings 1fr each. Owner asked to pull the title block left and
           // trim date (WED / OCT 4 / time) so location + offering chips breathe.
-          'hidden md:grid w-full items-center gap-x-4 lg:gap-x-5 cursor-pointer rounded-xl bg-slate-black px-3 py-2.5 hover:bg-stone-gray/50 transition-colors grid-cols-[130px_minmax(0,2.5fr)_1px_minmax(0,1.25fr)_1px_5.5rem_1px_minmax(0,1.25fr)_2.5rem] ' +
+          'hidden md:grid w-full items-center gap-x-4 lg:gap-x-5 cursor-pointer rounded-xl bg-slate-black px-3 py-2.5 hover:bg-stone-gray/50 transition-colors ' +
+          (event.second_start_time
+            ? 'grid-cols-[130px_minmax(0,2.5fr)_1px_minmax(0,1.25fr)_1px_8.75rem_1px_minmax(0,1.25fr)_2.5rem] '
+            : 'grid-cols-[130px_minmax(0,2.5fr)_1px_minmax(0,1.25fr)_1px_5.5rem_1px_minmax(0,1.25fr)_2.5rem] ') +
           (almostOver ? 'opacity-70 ' : '') +
           outsideCueClass
         }
@@ -779,9 +785,9 @@ function EventCard({
               {listDateParts.monthDay}
             </p>
           )}
-          {formattedTime(event.start_time) && (
-            <p className="text-[14px] text-mist-white/50 mt-0.5">
-              {formattedTime(event.start_time)}
+          {listStartTimes && (
+            <p className="text-[14px] text-mist-white/50 mt-0.5 whitespace-nowrap">
+              {listStartTimes}
             </p>
           )}
         </div>
@@ -891,7 +897,12 @@ function EventCard({
           className="w-px self-stretch my-0.5 bg-[#403E3C] shrink-0"
           aria-hidden="true"
         />
-        <div className="w-10 shrink-0 flex flex-col items-center justify-center text-center">
+        <div
+          className={
+            (event.second_start_time ? 'w-[4.75rem] ' : 'w-10 ') +
+            'shrink-0 flex flex-col items-center justify-center text-center'
+          }
+        >
           {listDateParts.weekday ? (
             // /45 is not on Tailwind's opacity scale, so the class never
             // emitted and the weekday rendered browser-default black.
@@ -1060,11 +1071,11 @@ function EventCard({
                       : formattedDate()}
                   </span>
                 </span>}
-                {isInListView && event.start_time != null && (
+                {isInListView && listStartTimes && (
                   <span
                     className={`ml-5 hidden md:ml-0 font-bold text-[10px] md:text-[15px] text-beaming-orange ${dateStyle}`}
                   >
-                    {formattedTime(event.start_time)}
+                    {listStartTimes}
                   </span>
                 )}
               </div>
@@ -1184,11 +1195,11 @@ function EventCard({
               : formattedDate()}
           </span>
         )}
-        {!hideGridDateForSpanningEvent && event.start_time != null && (
+        {!hideGridDateForSpanningEvent && listStartTimes && (
           <span
             className={`text-[0.8rem] font-bold text-beaming-orange ${dateStyle} ${isInListView ? 'hidden' : ''}`}
           >
-            {formattedTime(event.start_time)}
+            {listStartTimes}
           </span>
         )}
         {hasVenueDisplay && (

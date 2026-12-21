@@ -4,8 +4,10 @@
 // No start time keeps the date. Masonry, list, and admin stay on their
 // existing date chrome.
 //
-// Clock style matches mobile list (LAF-189): "9:00p" / "7:00a", never
-// am/pm, never an end time. Grid had no clock of its own.
+// Clock style (owner 2026-12-20): drop :00, so 7:00 PM is "7p". Keep
+// minutes when they are not zero: "7:15p". Lowercase a/p, never AM/PM,
+// never an end time. Masonry uses this same clock only if it already
+// shows a time; today masonry still shows the short date.
 //
 // Pure helpers only (no cross-util imports) so node:test and `tsc --noEmit`
 // both resolve — same pattern as overnightListSplit / cityRegion.
@@ -82,7 +84,7 @@ function shortTileDate(startDate: string | null | undefined): string {
   return `${date.getMonth() + 1}/${date.getDate()}`;
 }
 
-/** Same compact start as formatMobileListStartTime (LAF-189). */
+/** Grid/masonry clock: "7p", "7:15p", "9:30a". Drops :00. */
 function compactStartClock(time: string | null | undefined): string {
   if (!time || time === '...') {
     return '';
@@ -94,7 +96,23 @@ function compactStartClock(time: string | null | undefined): string {
   const hour = parseInt(match[1], 10);
   const minute = match[2];
   const meridian = match[3].charAt(0).toLowerCase();
+  if (minute === '00') {
+    return `${hour}${meridian}`;
+  }
   return `${hour}:${minute}${meridian}`;
+}
+
+/** Both starts on this week's grid (owner 2026-12-20). */
+function compactStartClocks(
+  time: string | null | undefined,
+  secondStartTime?: string | null
+): string {
+  const first = compactStartClock(time);
+  const second = compactStartClock(secondStartTime);
+  if (first && second && first !== second) {
+    return `${first} & ${second}`;
+  }
+  return first;
 }
 
 /** Sunday that ends the site week containing `now`. Sunday itself is that day. */
@@ -128,7 +146,8 @@ function eventSiteDayKey(startDate: string | null | undefined): number | null {
 export function formatGridCardDateOrTime(
   startDate: string | null | undefined,
   startTime: string | null | undefined,
-  now: Date = new Date()
+  now: Date = new Date(),
+  secondStartTime?: string | null
 ): string {
   const dateLabel = shortTileDate(startDate);
   const eventKey = eventSiteDayKey(startDate);
@@ -140,6 +159,6 @@ export function formatGridCardDateOrTime(
     return dateLabel;
   }
 
-  const clock = compactStartClock(startTime);
+  const clock = compactStartClocks(startTime, secondStartTime);
   return clock || dateLabel;
 }

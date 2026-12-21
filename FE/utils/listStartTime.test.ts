@@ -36,6 +36,16 @@ test('never emits am/pm spelling', () => {
   }
 });
 
+test('two showtimes show both compact starts', () => {
+  // Owner 2026-12-20: one listing, both starts. 105301 is 6pm & 9pm.
+  assert.equal(
+    formatMobileListStartTime('6:00 PM', '9:00 PM'),
+    '6:00p & 9:00p'
+  );
+  assert.equal(formatMobileListStartTime('6:00 PM', null), '6:00p');
+  assert.equal(formatMobileListStartTime('6:00 PM', '6:00 PM'), '6:00p');
+});
+
 test('EventCard wires helper under mobile date stack only', () => {
   const here = dirname(fileURLToPath(import.meta.url));
   const cardPath = join(here, '..', 'components', 'Dashboard', 'EventCard.tsx');
@@ -52,6 +62,13 @@ test('EventCard wires helper under mobile date stack only', () => {
   assert.doesNotMatch(mobileDateCol, /event\.end_time/);
   assert.match(
     source,
-    /const mobileListStartTime = formatMobileListStartTime\(event\.start_time\)/
+    /const mobileListStartTime = formatMobileListStartTime\(\s*event\.start_time,\s*event\.second_start_time\s*\)/
   );
+  // Desktop list clocks also show both starts (owner 2026-12-20).
+  assert.match(source, /formatListStartTimes\(/);
+  assert.match(source, /event\.second_start_time/);
+  // Two compact starts need a wider date column than w-10, or the
+  // second meridian clips on a phone (2026-12-20).
+  assert.match(source, /event\.second_start_time \? 'w-\[4\.75rem\] '/);
+  assert.match(source, /8\.75rem/);
 });

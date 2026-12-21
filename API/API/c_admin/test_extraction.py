@@ -95,7 +95,7 @@ def mk_event(**over):
         is_event=True, event_name=None, artists=[], artist_handles=[],
         openers=[], hosts=[],
         promoters=[], offerings=[], genres=None, start_date=None, end_date=None,
-        start_time=None, end_time=None, venue=None, address=None, city=None,
+        start_time=None, second_start_time=None, end_time=None, venue=None, address=None, city=None,
         state=None, country=None, overall_address=None, price=None, currency=None,
         age_barrier=None, ticket_link=None, late=False, link_in_bio=False,
         rsvp_required=False, source_slide_index=None,
@@ -1214,17 +1214,33 @@ class DualStartTimeTests(TestCase):
             r"end_time null|leave end_time null|not .*end",
             msg="prompt must leave end_time null without range language",
         )
+        # Owner 2026-12-20: two showtimes stay one listing. Both clocks are
+        # starts. Do not split the show into two cards.
         self.assertRegex(
             text,
-            r"roundup|second set|one event per set",
-            msg="prompt may split clearly named dual sets into roundup",
+            r"second_start_time",
+            msg="prompt must store the later start in second_start_time",
+        )
+        self.assertRegex(
+            text,
+            r"one listing|do not split|stay.? one",
+            msg="prompt must keep two showtimes as one listing",
+        )
+        self.assertNotRegex(
+            text,
+            r"prefer post_type \"roundup\" with one event per set",
+            msg="two showtimes of one show must not become two cards",
         )
 
     def test_field_descriptions_forbid_second_clock_as_end(self):
         start_desc = ExtractedEvent.model_fields["start_time"].description or ""
         end_desc = ExtractedEvent.model_fields["end_time"].description or ""
+        second_desc = (
+            ExtractedEvent.model_fields["second_start_time"].description or ""
+        )
         self.assertRegex(start_desc, r"two clocks|second clock|not.*end_time")
         self.assertRegex(end_desc, r"to/until|range|Null when two clocks")
+        self.assertRegex(second_desc, r"second start|later start|second clock")
 
     def test_caption_dual_starts_clear_invented_end_time(self):
         from c_admin.extraction import apply_dual_start_time_guard
@@ -1242,6 +1258,8 @@ class DualStartTimeTests(TestCase):
             extraction, caption="BTTRFLY — 7 PM / 9:30 PM Blue Note")
         self.assertEqual(result.events[0].start_time, "7:00 PM")
         self.assertIsNone(result.events[0].end_time)
+        # The cleared second clock is still a start (owner 2026-12-20).
+        self.assertEqual(result.events[0].second_start_time, "9:30 PM")
 
     def test_caption_range_language_keeps_end_time(self):
         from c_admin.extraction import apply_dual_start_time_guard
@@ -1256,6 +1274,7 @@ class DualStartTimeTests(TestCase):
         result = apply_dual_start_time_guard(
             extraction, caption="Doors 7 PM – 2 AM")
         self.assertEqual(result.events[0].end_time, "2:00 AM")
+        self.assertIsNone(result.events[0].second_start_time)
 
         until = apply_dual_start_time_guard(
             extraction, caption="from 7 PM until 2 AM")
@@ -1289,6 +1308,7 @@ class DualStartTimeTests(TestCase):
         )
         self.assertEqual(result.events[0].start_time, "7 PM")
         self.assertIsNone(result.events[0].end_time)
+        self.assertEqual(result.events[0].second_start_time, "9:30 PM")
 
     def test_payload_maps_null_end_after_dual_start_clear(self):
         from c_admin.extraction import apply_dual_start_time_guard
@@ -1304,4 +1324,19 @@ class DualStartTimeTests(TestCase):
             cleared.events[0], shortcode="s", slide_index=0, ordinal=0,
             post_link="L", image_url="I")
         self.assertEqual(p["startTime"], "7:00 PM")
+        self.assertIsNone(p["endTime"])
+        self.assertEqual(p["secondStartTime"], "9:30 PM")
+
+    def test_payload_keeps_explicit_second_start(self):
+        p = to_api_payload(
+            mk_event(
+                event_name="R&B Christmas Jamz",
+                start_time="6:00 PM",
+                second_start_time="9:00 PM",
+                end_time=None,
+            ),
+            shortcode="DhBsS5qmHTS", slide_index=1, ordinal=0,
+            post_link="L", image_url="I")
+        self.assertEqual(p["startTime"], "6:00 PM")
+        self.assertEqual(p["secondStartTime"], "9:00 PM")
         self.assertIsNone(p["endTime"])
