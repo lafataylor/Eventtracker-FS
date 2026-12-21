@@ -46,6 +46,17 @@ export async function refetchUserToken(dispatch: Dispatch<any>, quiet = false) {
     Cookies.set('userTokenExpiry', expiryTime.toString(), {
       expires: USER_ACCESS_COOKIE_DAYS,
     });
+    // 2026-12-20: if this browser already holds an admin session, keep it
+    // on the same tokens so Radar stays available while city login lasts.
+    if (Cookies.get('adminToken') || Cookies.get('adminRefreshToken')) {
+      Cookies.set('adminToken', jwtToken, { expires: USER_ACCESS_COOKIE_DAYS });
+      Cookies.set('adminRefreshToken', newRefreshToken, {
+        expires: USER_REFRESH_COOKIE_DAYS,
+      });
+      Cookies.set('adminTokenExpiry', expiryTime.toString(), {
+        expires: USER_ACCESS_COOKIE_DAYS,
+      });
+    }
     // 2026-11-28: same as admin refetchToken — drop success overlay; failure
     // still SHOW_INFO_OVERLAY below.
   } catch (error) {

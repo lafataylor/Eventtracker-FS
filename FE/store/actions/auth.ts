@@ -32,14 +32,17 @@ import {
   clearUserDefaultCity,
 } from '../../utils/defaultCity';
 import {
+  ADMIN_REFRESH_COOKIE_DAYS,
   CITY_LOGIN_ADMIN_SESSION_KEY,
-  cityPageLogoutClearsAdminSession,
+  adminLoginStartsVisitorSession,
+  logoutClearsBothSessions,
   usertypeStartsAdminSessionOnCityLogin,
 } from '../../utils/cityLoginAdminSession';
 import {
   USER_ACCESS_COOKIE_DAYS,
   USER_REFRESH_COOKIE_DAYS,
 } from '../../utils/favoritesSession';
+import { getCurrentUser } from '../../services/lib/user';
 // Constants for token expiry time
 const TOKEN_EXPIRY_MINUTES = 58;
 
@@ -54,14 +57,53 @@ const setTokenCookies = (tokenRes: AuthSuccessResponse, isAdmin: boolean) => {
   const expiryName = isAdmin ? 'adminTokenExpiry' : 'userTokenExpiry';
 
   // 2026-12-19: keep the short login cookie. Stretch the refresh cookie
-  // to about 30 days so a returning visitor can renew quietly. Admin
-  // cookies keep their previous one-day refresh window.
+  // to about 30 days so a returning visitor can renew quietly.
+  // 2026-12-20: admin refresh uses that same 30-day window so Radar stays
+  // available while the city login lasts.
   Cookies.set(tokenName, tokenRes.jwtToken, { expires: USER_ACCESS_COOKIE_DAYS });
   Cookies.set(refreshTokenName, tokenRes.refreshToken, {
-    expires: isAdmin ? 7 : USER_REFRESH_COOKIE_DAYS,
+    expires: isAdmin ? ADMIN_REFRESH_COOKIE_DAYS : USER_REFRESH_COOKIE_DAYS,
   });
   Cookies.set(expiryName, expiryTime.toString(), { expires: USER_ACCESS_COOKIE_DAYS });
 
+};
+
+const rememberVisitorProfile = (user: {
+  firstName?: string | null;
+  lastName?: string | null;
+  username?: string | null;
+  email?: string | null;
+  defaultCity?: string | null;
+} | null | undefined, fallbackEmail?: string) => {
+  if (typeof localStorage === 'undefined') return;
+  localStorage.setItem('userFirstName', user?.firstName || '');
+  localStorage.setItem('userLastName', user?.lastName || '');
+  localStorage.setItem('userUsername', user?.username || '');
+  localStorage.setItem('userEmail', user?.email || fallbackEmail || '');
+  rememberUserDefaultCity(user?.defaultCity);
+};
+
+const clearAdminSessionCookies = () => {
+  Cookies.remove('adminToken');
+  Cookies.remove('adminRefreshToken');
+  Cookies.remove('adminTokenExpiry');
+  if (typeof localStorage !== 'undefined') {
+    localStorage.removeItem('adminEmail');
+    localStorage.removeItem(CITY_LOGIN_ADMIN_SESSION_KEY);
+  }
+};
+
+const clearVisitorSessionCookies = () => {
+  Cookies.remove('userToken');
+  Cookies.remove('userRefreshToken');
+  Cookies.remove('userTokenExpiry');
+  if (typeof localStorage !== 'undefined') {
+    localStorage.removeItem('userEmail');
+    localStorage.removeItem('userUsername');
+    localStorage.removeItem('userFirstName');
+    localStorage.removeItem('userLastName');
+  }
+  clearUserDefaultCity();
 };
 
 
@@ -82,26 +124,40 @@ export const login = (data: AuthRequest, isAdmin: boolean, language?: string) =>
 
         // Missing names used to land in localStorage as the string "null",
         // and the menu printed "null null" (live account, 2026-12-11).
-        localStorage.setItem('userFirstName', tokenRes.user.firstName || '');
-        localStorage.setItem('userLastName', tokenRes.user.lastName || '');
-        localStorage.setItem('userUsername', tokenRes.user.username || '');
-        localStorage.setItem('userEmail', tokenRes.user.email);
-        rememberUserDefaultCity(tokenRes.user.defaultCity);
+        rememberVisitorProfile(tokenRes.user, data.email);
 
         // 2026-12-11: an admin signing in on /login used to get only the
         // visitor cookies. Radar stays hidden without adminToken. Start the
-        // same admin session /admin/login already writes, and mark it so
-        // city-page logout can clear it. Do not redirect into Admin.
+        // same admin session /admin/login already writes. Do not redirect
+        // into Admin.
         if (usertypeStartsAdminSessionOnCityLogin(tokenRes.user?.usertype)) {
           setTokenCookies(tokenRes, true);
           localStorage.setItem('adminEmail', data.email);
           localStorage.setItem(CITY_LOGIN_ADMIN_SESSION_KEY, '1');
           dispatch({ type: LOGIN_SUCCESS });
         } else {
-          localStorage.removeItem(CITY_LOGIN_ADMIN_SESSION_KEY);
+          // A regular account must not keep a previous admin session, or
+          // Radar would stay visible after that visitor signs in.
+          clearAdminSessionCookies();
+          dispatch({ type: LOGOUT });
         }
       } else {
         localStorage.setItem('adminEmail', data.email);
+        // 2026-12-20: Admin login also starts the city-page visitor session
+        // so the hamburger and Radar match after either door.
+        if (adminLoginStartsVisitorSession()) {
+          setTokenCookies(tokenRes, false);
+          dispatch({ type: USER_LOGIN_SUCCESS });
+          localStorage.setItem(CITY_LOGIN_ADMIN_SESSION_KEY, '1');
+          return getCurrentUser().then(
+            (me) => {
+              rememberVisitorProfile(me.data?.user, data.email);
+            },
+            () => {
+              rememberVisitorProfile(null, data.email);
+            }
+          );
+        }
       }
     
       return Promise.resolve();
@@ -183,38 +239,15 @@ export const adminEditUser = (data: AuthRequest) => (dispatch: Dispatch<any>) =>
 export const logout = (isAdmin: boolean) => (dispatch: Dispatch<any>) => {
   const message = 'Logging Out! Please login again.';
 
-  // Clear cookies based on user type
-  const tokenName = isAdmin ? 'adminToken' : 'userToken';
-  const refreshTokenName = isAdmin ? 'adminRefreshToken' : 'userRefreshToken';
-  const expiryName = isAdmin ? 'adminTokenExpiry' : 'userTokenExpiry';
-
-  if(!isAdmin){
-    localStorage.removeItem('userEmail');
-    localStorage.removeItem('userUsername');
-    // Next person on this browser must not inherit the previous account's
-    // landing city (LAF-232, 2026-12-11).
-    clearUserDefaultCity();
-  }
-
-  Cookies.remove(tokenName);
-  Cookies.remove(refreshTokenName);
-  Cookies.remove(expiryName);
-
-  // 2026-12-11: city-page logout used to leave adminToken in place, so
-  // Radar stayed visible after the visitor session ended. Clear the admin
-  // session only when this city-page login created it.
-  if (!isAdmin && typeof localStorage !== 'undefined') {
-    const createdByCityLogin = localStorage.getItem(CITY_LOGIN_ADMIN_SESSION_KEY);
-    if (cityPageLogoutClearsAdminSession(createdByCityLogin)) {
-      Cookies.remove('adminToken');
-      Cookies.remove('adminRefreshToken');
-      Cookies.remove('adminTokenExpiry');
-      localStorage.removeItem('adminEmail');
-      localStorage.removeItem(CITY_LOGIN_ADMIN_SESSION_KEY);
-      dispatch({ type: LOGOUT });
-    }
+  // 2026-12-20: signing out of Admin or the city page signs out of both.
+  // Leaving the other session in place kept Radar or the hamburger name
+  // after the person thought they had logged out.
+  if (logoutClearsBothSessions()) {
+    clearVisitorSessionCookies();
+    clearAdminSessionCookies();
+    dispatch({ type: LOGOUT });
+    dispatch({ type: USER_LOGOUT });
   }
 
   dispatch({ type: SHOW_INFO_OVERLAY, payload: { message, isError: true } });
-  dispatch({ type: isAdmin ? LOGOUT : USER_LOGOUT });
 };
