@@ -278,8 +278,9 @@ def build_payloads(extraction, *, shortcode, post_link, slide_urls,
     # pair thumbs with the wrong rows.
     kept_expanded = []
     n_slides = len(slide_urls)
-    # 2026-12-12 DgycaOejo0N: slide 0 of a multi-event roundup is the cover
-    # collage. A cleared index must not fall back to that cover either.
+    # 2026-12-12 DgycaOejo0N: a cleared index must not fall back to slide 0,
+    # which is often a cover collage. 2026-12-20: if assignment kept slide 0
+    # because that image is the flyer, store it. Do not refuse 0 by position.
     multi_roundup = (
         getattr(extraction, "post_type", None) == "roundup"
         and multi_event and n_slides >= 2)
@@ -302,20 +303,6 @@ def build_payloads(extraction, *, shortcode, post_link, slide_urls,
         if (real_slide_indexes is not None and slide is not None
                 and 0 <= int(slide) < len(real_slide_indexes)):
             real_slide = real_slide_indexes[int(slide)]
-        # Refuse the original cover, not "whatever is shown first". If the
-        # cover failed to mirror, real_slide_indexes[0] is the next flyer
-        # and that image is kept.
-        refused_cover = (
-            multi_roundup and real_slide is not None and int(real_slide) == 0)
-        if refused_cover:
-            logger.info(
-                "[SLIDE] %s: refusing cover slide 0 for %r",
-                shortcode, event.event_name)
-            # to_api_payload treats a null slide_index as "use the event's
-            # own index", which would put 0 back. Clear it on the event too.
-            event = event.model_copy(update={"source_slide_index": None})
-            slide = None
-            real_slide = None
         slide_key = 0 if slide is None else int(slide)
         ordinal = per_slide_counter.get(slide_key, 0)
         per_slide_counter[slide_key] = ordinal + 1
