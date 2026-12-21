@@ -80,6 +80,9 @@ test('login keeps a short access cookie and stretches refresh to about 30 days',
   assert.match(authActionsSrc, /USER_ACCESS_COOKIE_DAYS/);
   assert.match(userServiceSrc, /USER_REFRESH_COOKIE_DAYS/);
   assert.doesNotMatch(userServiceSrc, /expires:\s*7/);
+  // 2026-12-20: admin refresh uses the same 30-day window as city login.
+  assert.match(authActionsSrc, /ADMIN_REFRESH_COOKIE_DAYS/);
+  assert.doesNotMatch(authActionsSrc, /expires:\s*isAdmin\s*\?\s*7/);
 });
 
 test('AuthManager quietly renews the session from the refresh cookie', () => {
@@ -95,7 +98,7 @@ test('AuthManager quietly renews the session from the refresh cookie', () => {
 
 test('logout still clears the visitor email, cookies, and signed-in flag', () => {
   assert.match(authActionsSrc, /localStorage\.removeItem\('userEmail'\)/);
-  assert.match(authActionsSrc, /Cookies\.remove\(tokenName\)/);
-  assert.match(authActionsSrc, /Cookies\.remove\(refreshTokenName\)/);
+  assert.match(authActionsSrc, /Cookies\.remove\('userToken'\)/);
+  assert.match(authActionsSrc, /Cookies\.remove\('userRefreshToken'\)/);
   assert.match(authActionsSrc, /USER_LOGOUT/);
 });

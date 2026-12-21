@@ -46,6 +46,10 @@ export async function refetchUserToken(dispatch: Dispatch<any>, quiet = false) {
     Cookies.set('userTokenExpiry', expiryTime.toString(), {
       expires: USER_ACCESS_COOKIE_DAYS,
     });
+    // 2026-12-20: do not copy these tokens onto admin cookies here. A
+    // regular account must not receive admin cookies from a visitor
+    // refresh. City pages renew the admin session only after /auth/me
+    // says the signed-in account is an admin.
     // 2026-11-28: same as admin refetchToken — drop success overlay; failure
     // still SHOW_INFO_OVERLAY below.
   } catch (error) {

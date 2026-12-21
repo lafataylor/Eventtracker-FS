@@ -4,13 +4,13 @@
 // admin password used auth/userLogin/ and set only userToken. Radar
 // requires adminToken / isAdminLoggedIn, so the owner looked signed in
 // and still could not find Radar. These rules keep regular visitor login
-// unchanged, start the admin session only for an admin usertype, and
-// let city-page logout drop that admin session when this login created it.
+// unchanged and start the admin session only for an admin usertype.
+// 2026-12-20: signing out of either door now signs out of the other.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CITY_LOGIN_ADMIN_SESSION_KEY,
-  cityPageLogoutClearsAdminSession,
+  logoutClearsBothSessions,
   usertypeStartsAdminSessionOnCityLogin,
 } from './cityLoginAdminSession.ts';
 
@@ -30,12 +30,8 @@ test('a missing or unknown usertype does not start an admin session', () => {
   assert.equal(usertypeStartsAdminSessionOnCityLogin('superadmin'), false);
 });
 
-test('city-page logout clears the admin session only when city login created it', () => {
-  assert.equal(cityPageLogoutClearsAdminSession('1'), true);
-  assert.equal(cityPageLogoutClearsAdminSession(null), false);
-  assert.equal(cityPageLogoutClearsAdminSession(undefined), false);
-  assert.equal(cityPageLogoutClearsAdminSession(''), false);
-  assert.equal(cityPageLogoutClearsAdminSession('0'), false);
+test('signing out of the city page or Admin signs out of both sessions', () => {
+  assert.equal(logoutClearsBothSessions(), true);
 });
 
 test('the city-login admin-session marker has a stable storage key', () => {

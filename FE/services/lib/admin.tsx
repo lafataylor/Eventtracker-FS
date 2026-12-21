@@ -22,6 +22,11 @@ import { logout } from '../../store/actions/auth';
 import AuthService from './auth';
 import Cookies from 'js-cookie';
 import { SHOW_INFO_OVERLAY } from '../../store/actions/type';
+import {
+  USER_ACCESS_COOKIE_DAYS,
+  USER_REFRESH_COOKIE_DAYS,
+} from '../../utils/favoritesSession';
+import { ADMIN_REFRESH_COOKIE_DAYS } from '../../utils/cityLoginAdminSession';
 import { CreateEventFromDashboardRequest, CreateEventFromInstagramRequest } from '../../interface/eventInterface';
 import base64 from 'base-64';
 import { AuthRequest } from '../../interface/authInterface';
@@ -219,9 +224,10 @@ export function createEventFromDashboard(data: CreateEventFromDashboardRequest) 
 
 const TOKEN_EXPIRY_MINUTES = 58;
 
-export async function refetchToken(dispatch: Dispatch<any>) {
+export async function refetchToken(dispatch: Dispatch<any>, quiet = false) {
   try {
-    const refreshToken = Cookies.get('adminRefreshToken');
+    const refreshToken =
+      Cookies.get('adminRefreshToken') || Cookies.get('userRefreshToken');
     if (!refreshToken) {
       throw new Error('No refresh token stored');
     }
@@ -235,21 +241,36 @@ export async function refetchToken(dispatch: Dispatch<any>) {
     const now = new Date();
     const expiryTime = now.getTime() + TOKEN_EXPIRY_MINUTES * 60 * 1000;
 
-    Cookies.set('adminToken', newToken, { expires: 1 });
-    Cookies.set('adminRefreshToken', newRefreshToken, { expires: 1 });
-    Cookies.set('tokenExpiry', expiryTime.toString(), { expires: 1 });
+    // 2026-12-20: keep admin refresh for the same 30 days as city login,
+    // and write the visitor cookies too so either door stays signed in.
+    Cookies.set('adminToken', newToken, { expires: USER_ACCESS_COOKIE_DAYS });
+    Cookies.set('adminRefreshToken', newRefreshToken, {
+      expires: ADMIN_REFRESH_COOKIE_DAYS,
+    });
+    Cookies.set('adminTokenExpiry', expiryTime.toString(), {
+      expires: USER_ACCESS_COOKIE_DAYS,
+    });
+    Cookies.set('userToken', newToken, { expires: USER_ACCESS_COOKIE_DAYS });
+    Cookies.set('userRefreshToken', newRefreshToken, {
+      expires: USER_REFRESH_COOKIE_DAYS,
+    });
+    Cookies.set('userTokenExpiry', expiryTime.toString(), {
+      expires: USER_ACCESS_COOKIE_DAYS,
+    });
     // 2026-11-28: success used to SHOW_INFO_OVERLAY ("Session refreshed
     // successfully") which blocked the Accounts table mid-row. Quiet success
     // is enough; failure still surfaces below.
   } catch (error) {
     console.error('Error refreshing token:', error);
-    dispatch({
-      type: SHOW_INFO_OVERLAY,
-      payload: {
-        message: 'Session expired. Please log in again.',
-        isError: true,
-      },
-    });
+    if (!quiet) {
+      dispatch({
+        type: SHOW_INFO_OVERLAY,
+        payload: {
+          message: 'Session expired. Please log in again.',
+          isError: true,
+        },
+      });
+    }
     throw new Error('Failed to refresh token');
   }
 }

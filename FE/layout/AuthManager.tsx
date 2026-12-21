@@ -7,9 +7,12 @@ import { checkTokenExpiredStatus } from '../utils/utils';
 import { refetchToken } from '../services/lib/admin';
 import { getCurrentUser, refetchUserToken } from '../services/lib/user';
 import {
+  LOGIN_SUCCESS,
+  LOGOUT,
   USER_LOGIN_SUCCESS,
   USER_LOGIN_SUCCESS_ES,
 } from '../store/actions/type';
+import { cityPageRenewsAdminSession } from '../utils/cityLoginAdminSession';
 import {
   readUserDefaultCity,
   rememberUserDefaultCity,
@@ -112,9 +115,31 @@ const AuthManager = ({ children }: AuthManagerProps) => {
         typeof window !== 'undefined'
           ? Cookies.get('userRefreshToken')
           : undefined;
+      const adminRefreshCookie =
+        typeof window !== 'undefined'
+          ? Cookies.get('adminRefreshToken')
+          : undefined;
       if (!isUserLoggedIn && refreshCookie) {
         try {
           await refetchUserToken(dispatch, true);
+          dispatch({
+            type:
+              auth.chosenLanguage === 'es'
+                ? USER_LOGIN_SUCCESS_ES
+                : USER_LOGIN_SUCCESS,
+          });
+        } catch {
+          // Refresh failed; stay signed out.
+        }
+        return;
+      }
+      // 2026-12-20: an older Admin-only login may still have the admin
+      // refresh cookie after the visitor access cookie expired. Restore
+      // both sessions so the city hamburger and Radar stay in step.
+      if (!isUserLoggedIn && adminRefreshCookie) {
+        try {
+          await refetchToken(dispatch, true);
+          dispatch({ type: LOGIN_SUCCESS });
           dispatch({
             type:
               auth.chosenLanguage === 'es'
@@ -145,6 +170,47 @@ const AuthManager = ({ children }: AuthManagerProps) => {
             logout(false)(dispatch);
             router.push('/login');
           }
+        }
+        // 2026-12-20: city pages used to renew only the visitor cookies.
+        // Radar follows the admin session, so renew that too while the
+        // city login lasts. Regular accounts stay without Radar.
+        try {
+          const me = await getCurrentUser();
+          const usertype = me.data?.user?.usertype;
+          if (cityPageRenewsAdminSession(true, usertype)) {
+            const adminRefresh =
+              typeof window !== 'undefined'
+                ? Cookies.get('adminRefreshToken')
+                : undefined;
+            const adminMissing =
+              typeof window !== 'undefined' && !Cookies.get('adminToken');
+            if (
+              adminMissing ||
+              !isAdminLoggedIn ||
+              checkTokenExpiredStatus(true)
+            ) {
+              if (adminRefresh || Cookies.get('userRefreshToken')) {
+                await refetchToken(dispatch, true);
+              }
+            }
+            if (
+              !isAdminLoggedIn &&
+              typeof window !== 'undefined' &&
+              Cookies.get('adminToken')
+            ) {
+              dispatch({ type: LOGIN_SUCCESS });
+            }
+          } else if (
+            isAdminLoggedIn ||
+            (typeof window !== 'undefined' && Cookies.get('adminToken'))
+          ) {
+            Cookies.remove('adminToken');
+            Cookies.remove('adminRefreshToken');
+            Cookies.remove('adminTokenExpiry');
+            dispatch({ type: LOGOUT });
+          }
+        } catch {
+          // Keep the visitor session if the profile check fails.
         }
         if (path === '/login/es' || path.includes('login')) {
           // Deep links and explicit city URLs never hit this branch: only
