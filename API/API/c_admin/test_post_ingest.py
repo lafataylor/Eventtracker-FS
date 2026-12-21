@@ -245,9 +245,9 @@ class BuildPayloadTests(SimpleTestCase):
 
     def test_duplicate_slide_indices_are_allowed(self):
         # Multi-event on one real flyer (and recurring expansion) legitimately
-        # share a source_slide_index; both keep that slide's thumb. Slide 0
-        # is the cover and is refused separately. Verification may split a
-        # false share before payloads are built.
+        # share a source_slide_index; both keep that slide's thumb. A true
+        # cover on slide 0 is cleared earlier by the slide guard, not here.
+        # Verification may split a false share before payloads are built.
         extraction = PostExtraction(post_type="roundup", events=[
             mk_event(event_name="A", source_slide_index=1),
             mk_event(event_name="B", source_slide_index=1)])

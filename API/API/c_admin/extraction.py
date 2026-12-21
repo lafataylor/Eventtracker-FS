@@ -609,11 +609,15 @@ pick the slide that best depicts each, else null.
    Roundup cover and outro (2026-12-12, likeafriendsaid DgycaOejo0N: 20 \
 slides, the model drifted 1 to 3 slides from about slide 7; Txoko Brekky \
 was saved as 19 while its flyer was 16, and slide 19 was a Substack \
-outro): IMAGE_0 / Slide 0 of a multi-event roundup is the cover collage, \
-not a flyer. Never set source_slide_index to 0 for a roundup event. The \
-last slide is often a promo, outro, Substack, or link card with no event \
-info. Never assign that last IMAGE_k unless the image itself prints this \
-event's title and date.
+outro). 2026-12-20 livingearth.la Dg--mVAEjxm and gcfwines DhBjhDYI46y: \
+slide 0 was the actual flyer, and wiping it left public cards with no \
+image. IMAGE_0 / Slide 0 is often a cover collage, but if THAT image \
+prints this event's title and date, set source_slide_index to 0. Do not \
+use slide 0 when it only names the account, the weekend, or a roundup \
+header with no attendable listing. The last slide is often a promo, \
+outro, Substack, menu, or link card with no event info. Never assign \
+that last IMAGE_k unless the image itself prints this event's title and \
+date.
    Echo the IMAGE_k label: source_slide_index is the number k in IMAGE_k \
 on the flyer whose printed text matches the event. Do not count images \
 yourself and do not renumber inside a chunk.
@@ -1243,18 +1247,8 @@ def _match_score(event, read):
     return score
 
 
-def _slide_forbidden(index, n_slides, reads):
-    """Cover is never a flyer. The last slide is forbidden unless the read
-    says it actually prints an event."""
-    if index is None or n_slides < 2:
-        return False
-    index = int(index)
-    if index < 0 or index >= n_slides:
-        return True
-    if index == 0:
-        return True
-    if index != n_slides - 1:
-        return False
+def _edge_slide_unconfirmed(index, reads):
+    """True when an edge slide was not read as an event flyer."""
     read = reads.get(index) if reads else None
     if read is None:
         return True
@@ -1265,21 +1259,51 @@ def _slide_forbidden(index, n_slides, reads):
     return False
 
 
+def _slide_forbidden(index, n_slides, reads):
+    """Slide 0 and the last slide are usable only when the read says that
+    image prints an event. A cover collage or a menu/outro stays forbidden.
+    2026-12-20: slide 0 is not banned just for being first."""
+    if index is None or n_slides < 2:
+        return False
+    index = int(index)
+    if index < 0 or index >= n_slides:
+        return True
+    if index not in (0, n_slides - 1):
+        return False
+    return _edge_slide_unconfirmed(index, reads)
+
+
 def _best_slide(event, claimed, n_slides, reads, exclude, window=SLIDE_VERIFY_WINDOW):
-    if claimed is None:
+    """Best matching flyer for this event.
+
+    A claimed index searches nearby slides first (drift of a few). A null
+    claim, or a miss inside that window, searches the rest of the carousel
+    so a flyer on slide 0 can still be found. 2026-12-20.
+    """
+    reads = reads or {}
+    exclude = set(exclude or [])
+
+    def _scan(indexes):
+        best_i, best_s = None, 0.0
+        for index in indexes:
+            if index in exclude or _slide_forbidden(index, n_slides, reads):
+                continue
+            score = _match_score(event, reads.get(index))
+            if score > best_s:
+                best_i, best_s = index, score
+        if best_s >= SLIDE_MATCH_THRESHOLD:
+            return best_i, best_s
         return None, 0.0
-    lo = max(0, int(claimed) - window)
-    hi = min(n_slides - 1, int(claimed) + window)
-    best_i, best_s = None, 0.0
-    for index in range(lo, hi + 1):
-        if index in exclude or _slide_forbidden(index, n_slides, reads):
-            continue
-        score = _match_score(event, (reads or {}).get(index))
-        if score > best_s:
-            best_i, best_s = index, score
-    if best_s >= SLIDE_MATCH_THRESHOLD:
-        return best_i, best_s
-    return None, 0.0
+
+    if claimed is None:
+        return _scan(range(n_slides))
+    claimed_i = int(claimed)
+    lo = max(0, claimed_i - window)
+    hi = min(n_slides - 1, claimed_i + window)
+    found, score = _scan(range(lo, hi + 1))
+    if found is not None:
+        return found, score
+    return _scan(range(n_slides))
 
 
 def _distinct_names(names):
@@ -1446,7 +1470,12 @@ def apply_cover_outro_guard(extraction, n_slides, confirmed_flyer_indexes=None):
     event flyer, and a last slide outside that set is cleared.
 
     Clearing sets source_slide_index to None. build_payloads then stores no
-    image instead of the cover.
+    image instead of a cover or outro.
+
+    Slide 0 is cleared only when verification ran and did not confirm it as
+    a flyer. A first slide that prints the event stays. When verification
+    did not run, slide 0 is still cleared: short carousels have no read to
+    tell a flyer from a cover. 2026-12-20.
     """
     if (extraction is None or getattr(extraction, "post_type", None) != "roundup"
             or len(extraction.events) < 2 or n_slides < 2):
@@ -1463,7 +1492,9 @@ def apply_cover_outro_guard(extraction, n_slides, confirmed_flyer_indexes=None):
         slide_i = int(slide)
         clear = False
         if slide_i == 0:
-            clear = True
+            if (confirmed_flyer_indexes is None
+                    or 0 not in confirmed_flyer_indexes):
+                clear = True
         elif (slide_i == last and confirmed_flyer_indexes is not None
               and last not in confirmed_flyer_indexes):
             clear = True

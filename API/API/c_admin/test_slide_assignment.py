@@ -61,7 +61,8 @@ class CoverOutroGuardTests(TestCase):
             ["http://img/0.jpg", "http://img/1.jpg"], "this week", "", "",
         )[-1]["content"][0]["text"]
         self.assertIn("IMAGE_0", text)
-        self.assertIn("Never set source_slide_index to 0", text)
+        self.assertIn("if THAT image", text)
+        self.assertIn("prints this event's title and date", text)
         self.assertRegex(text, r"promo|outro|Substack")
         self.assertIn("CAROUSEL_CHUNK", text)
         self.assertIn("IMAGE_16", text)
@@ -77,8 +78,11 @@ class CoverOutroGuardTests(TestCase):
             mk_event(event_name="Ojala", source_slide_index=0),
             mk_event(event_name="Cosas", source_slide_index=2),
         ])
+        # Cover clearing happens in the guard, not by refusing every slide 0.
+        cleared, _corrections = apply_cover_outro_guard(
+            extraction, 4, confirmed_flyer_indexes={2})
         payloads = build_payloads(
-            extraction, shortcode="DgycaOejo0N", post_link="L",
+            cleared, shortcode="DgycaOejo0N", post_link="L",
             slide_urls=["cover.jpg", "fly1.jpg", "cosas.jpg", "outro.jpg"])
         ojala = payloads[0]
         self.assertEqual(ojala["name"], "Ojala")
@@ -274,7 +278,10 @@ class SlideVerifyTests(TestCase):
         self.assertIn(("Txoko Brekky", 19, 16), corrections)
         self.assertNotIn(("Ojala", 8, 8), [(c[0], c[1], c[2]) for c in corrections])
 
-    def test_off_by_four_is_cleared_instead_of_guessing(self):
+    def test_off_by_four_still_binds_to_the_named_flyer(self):
+        # A miss outside the ±3 window still takes the slide whose printed
+        # title names the event. Guessing a neighbor with no title match
+        # stays forbidden. 2026-12-20.
         reads = {
             8: _read(8, "Ojala", "12-13-2026"),
             15: _read(15, "Txoko Brekky", "12-14-2026"),
@@ -283,13 +290,13 @@ class SlideVerifyTests(TestCase):
         result, corrections = correct_slide_assignments(
             self._roundup(), reads, 20)
         txoko = next(ev for ev in result.events if ev.event_name == "Txoko Brekky")
-        self.assertIsNone(txoko.source_slide_index)
-        self.assertIn(("Txoko Brekky", 19, None), corrections)
+        self.assertEqual(txoko.source_slide_index, 15)
+        self.assertIn(("Txoko Brekky", 19, 15), corrections)
         urls = [f"s{i}.jpg" for i in range(20)]
         payloads = build_payloads(
             result, shortcode="DgycaOejo0N", post_link="L", slide_urls=urls)
         saved = next(p for p in payloads if p["name"] == "Txoko Brekky")
-        self.assertIsNone(saved["orig_thumb"])
+        self.assertEqual(saved["orig_thumb"], urls[15])
         self.assertNotEqual(saved["orig_thumb"], urls[19])
         self.assertNotEqual(saved["orig_thumb"], urls[0])
 
@@ -437,3 +444,129 @@ class SlideVerifyTests(TestCase):
         self.assertIn("Outro", joined)
         self.assertIn("landed on slide 19", joined)
         self.assertNotIn("Ojala", joined)
+
+
+class FlyerOnFirstSlideTests(TestCase):
+    """2026-12-20 owner cases: a carousel whose first slide is the flyer.
+
+    livingearth.la Dg--mVAEjxm: slide 0 and slide 1 print Closing Reception
+    for Sunday Dec 20; later slides are photos. Event 105098 was saved with
+    no slide after the cover guard wiped index 0.
+
+    gcfwines DhBjhDYI46y: slide 0 is the Sunday Supper flyer; slide 8 is a
+    menu photo. Event 105281 lost slide 0 the same way.
+
+    Slide 0 is not automatically a cover. Keep it when that image is the
+    flyer. A true cover collage still must not become the thumb.
+    """
+
+    def test_prompt_allows_slide_zero_when_it_is_the_flyer(self):
+        text = build_messages(
+            ["http://img/0.jpg", "http://img/1.jpg"], "this week", "", "",
+        )[-1]["content"][0]["text"]
+        self.assertNotIn("Never set source_slide_index to 0", text)
+        self.assertRegex(text, r"IMAGE_0|Slide 0|slide 0")
+        self.assertRegex(text, r"flyer")
+
+    def test_build_payloads_keeps_slide_zero_when_it_is_still_assigned(self):
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Closing Reception", source_slide_index=0,
+                     start_date="12-20-2026"),
+            mk_event(event_name="Constructive Interference",
+                     source_slide_index=1, start_date="12-20-2026"),
+        ])
+        urls = [f"s{i}.jpg" for i in range(4)]
+        payloads = build_payloads(
+            extraction, shortcode="Dg--mVAEjxm", post_link="L",
+            slide_urls=urls)
+        closing = next(p for p in payloads if p["name"] == "Closing Reception")
+        self.assertEqual(closing["orig_thumb"], "s0.jpg")
+        self.assertEqual(closing["sourceSlideIndex"], 0)
+
+    def test_guard_keeps_slide_zero_when_verify_says_it_is_the_flyer(self):
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Sunday Supper", source_slide_index=0,
+                     start_date="12-20-2026"),
+            mk_event(event_name="Other Night", source_slide_index=3,
+                     start_date="12-21-2026"),
+        ])
+        result, corrections = apply_cover_outro_guard(
+            extraction, 9, confirmed_flyer_indexes={0, 3})
+        self.assertEqual(result.events[0].source_slide_index, 0)
+        self.assertEqual(corrections, [])
+
+    def test_guard_still_clears_a_cover_that_is_not_a_flyer(self):
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Ojala", source_slide_index=0),
+            mk_event(event_name="Cosas", source_slide_index=2),
+        ])
+        result, corrections = apply_cover_outro_guard(
+            extraction, 4, confirmed_flyer_indexes={2})
+        self.assertIsNone(result.events[0].source_slide_index)
+        self.assertEqual(result.events[1].source_slide_index, 2)
+        self.assertEqual(corrections, [("Ojala", 0, None)])
+
+    def test_null_index_binds_to_the_flyer_that_names_the_event(self):
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Closing Reception", source_slide_index=None,
+                     start_date="12-20-2026"),
+            mk_event(event_name="Constructive Interference — Closing Reception",
+                     source_slide_index=1, start_date="12-20-2026"),
+        ])
+        reads = {
+            0: _read(0, "Constructive Interference — Closing Reception",
+                     "12-20-2026"),
+            1: _read(1, "Constructive Interference — Closing Reception",
+                     "12-20-2026"),
+            2: _read(2, None, flyer=False),
+        }
+        result, corrections = correct_slide_assignments(extraction, reads, 19)
+        closing = next(
+            ev for ev in result.events if ev.event_name == "Closing Reception")
+        self.assertIn(closing.source_slide_index, (0, 1))
+        self.assertIn(
+            ("Closing Reception", None, closing.source_slide_index),
+            corrections)
+
+    def test_sunday_supper_null_index_gets_the_first_slide_flyer(self):
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Sunday Supper Christmas Jamz Edition",
+                     source_slide_index=None, start_date="12-20-2026"),
+            mk_event(event_name="Sunday; Supper - Christmas Jams Edition",
+                     source_slide_index=8, start_date="12-20-2026"),
+        ])
+        reads = {
+            0: _read(0, "Sunday Supper Christmas Jamz Edition", "12-20-2026"),
+            8: _read(8, "Sunday Supper", flyer=False),
+        }
+        result, _corrections = correct_slide_assignments(extraction, reads, 9)
+        jamz = next(
+            ev for ev in result.events
+            if ev.event_name == "Sunday Supper Christmas Jamz Edition")
+        self.assertEqual(jamz.source_slide_index, 0)
+        payloads = build_payloads(
+            result, shortcode="DhBjhDYI46y", post_link="L",
+            slide_urls=[f"s{i}.jpg" for i in range(9)])
+        saved = next(
+            p for p in payloads
+            if p["name"] == "Sunday Supper Christmas Jamz Edition")
+        self.assertEqual(saved["orig_thumb"], "s0.jpg")
+        self.assertEqual(saved["sourceSlideIndex"], 0)
+
+    def test_true_cover_is_not_chosen_for_a_null_index(self):
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Txoko Brekky", source_slide_index=None,
+                     start_date="12-14-2026"),
+            mk_event(event_name="Ojala", source_slide_index=8,
+                     start_date="12-13-2026"),
+        ])
+        reads = {
+            0: _read(0, "This week", flyer=False),
+            8: _read(8, "Ojala", "12-13-2026"),
+            16: _read(16, "Txoko Brekky", "12-14-2026"),
+            19: _read(19, "Subscribe on Substack", flyer=False),
+        }
+        result, _corrections = correct_slide_assignments(extraction, reads, 20)
+        txoko = next(ev for ev in result.events if ev.event_name == "Txoko Brekky")
+        self.assertEqual(txoko.source_slide_index, 16)
+        self.assertNotEqual(txoko.source_slide_index, 0)

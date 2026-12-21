@@ -68,8 +68,8 @@ class BatchCollapseTests(TestCase):
         self.assertEqual(len(payloads), 3)
         self.assertEqual([p["name"] for p in payloads],
                          ["Fri Rave", "Sat Disco", "Sun Chill"])
-        # Each event keeps its own slide image. Slide 0 is the cover and is
-        # not used (2026-12-12).
+        # Each event keeps its own slide image. A cover on slide 0 is cleared
+        # by the slide guard before payloads are built (2026-12-20).
         self.assertEqual([p["orig_thumb"] for p in payloads], ["i1", "i2", "i3"])
         self.assertEqual([p["sourceSlideIndex"] for p in payloads], [1, 2, 3])
 
