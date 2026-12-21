@@ -30,6 +30,7 @@ import {
 } from '../../utils/eventDateSpan';
 import { listDateStack } from '../../utils/listDateStack';
 import { formatImageTileDate } from '../../utils/imageTileDate';
+import { formatGridCardDateOrTime } from '../../utils/gridWeekStartTime';
 import { trimVenueFromImageTileTitle } from '../../utils/imageTileTitle';
 import { formatMobileListStartTime } from '../../utils/listStartTime';
 import { favoriteEvent } from '../../store/actions/event';
@@ -343,8 +344,12 @@ function EventCard({
   const imageTileMeta = imageTileMetaLine(
     imageTileLocation(venue.name, venue.address)
   );
-  // Grid + masonry only: short M/D on the venue line. Owner 2026-12-13.
-  const imageTileDate = formatImageTileDate(event.start_date);
+  // Grid + masonry: short M/D on the venue line. Owner 2026-12-13.
+  // Grid only, 2026-12-20: today through this Sunday show the start clock
+  // instead of that date. Masonry keeps M/D.
+  const imageTileDate = isInBoardView
+    ? formatGridCardDateOrTime(event.start_date, event.start_time)
+    : formatImageTileDate(event.start_date);
   // Same venue string as the line below. Strip it from the tile title
   // when it is repeated there (LAF-279, owner 2026-12-13). List/detail
   // still render eventTitle.
