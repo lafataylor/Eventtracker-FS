@@ -817,8 +817,13 @@ function EventDetails({
   const openMap = () => {
     const event = eventDetailsDialog.event;
     const venue = event.venue;
-    // Address-only lookup (LAF-287). Empty address must not open the map.
-    const fullAddress = venueMapLinkQuery(venue);
+    // Address lookup (LAF-287). Empty address must not open the map.
+    // A street with no city gets the event's list city, not a guess.
+    const fullAddress = venueMapLinkQuery(venue, [
+      event.forLocation,
+      event.poster?.forLocation,
+      locationName,
+    ]);
     if (!fullAddress) return;
     setIsMapDialogOpen(true);
     // Stored lat/lng are not the pin. Geocode the street when the map opens.

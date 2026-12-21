@@ -737,7 +737,11 @@ function EventCreate({
                       }
                       onClick={() => {
                         const fullAddress = venueMapLinkQuery(
-                          eventDetailsDialog.event.venue
+                          eventDetailsDialog.event.venue,
+                          [
+                            eventDetailsDialog.event.forLocation,
+                            eventDetailsDialog.event.poster?.forLocation,
+                          ]
                         );
                         if (!fullAddress) return;
                         dispatch({ type: SHOW_SPINNER });
@@ -1081,7 +1085,11 @@ function EventCreate({
                             return;
                           }
                           const fullAddress = venueMapLinkQuery(
-                            eventDetailsDialog.event.venue
+                            eventDetailsDialog.event.venue,
+                            [
+                              eventDetailsDialog.event.forLocation,
+                              eventDetailsDialog.event.poster?.forLocation,
+                            ]
                           );
                           if (!fullAddress) return;
                           dispatch({ type: SHOW_SPINNER });

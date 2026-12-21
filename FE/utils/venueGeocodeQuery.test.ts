@@ -164,6 +164,84 @@ describe('venueHasMapLinkDestination / venueMapLinkQuery', () => {
     );
   });
 
+  it('leaves a Hollywood address alone when the list city is already in it', () => {
+    assert.equal(
+      venueMapLinkQuery(hollywood, ['Los Angeles']),
+      '5662 Hollywood Blvd, Los Angeles, CA 90028'
+    );
+    assert.deepEqual(venuePinGeocodeQueries(hollywood, ['losangeles']), [
+      '5662 Hollywood Blvd, Los Angeles, CA 90028',
+    ]);
+  });
+
+  it('appends the list city for event 105301 when the street has no city', () => {
+    const slowJamz = {
+      name: 'Slow Jamz Gallery',
+      address: 'Slow Jamz Gallery, 2448 E. 8th Street',
+      city: null,
+      state: null,
+      country: null,
+    };
+    assert.equal(venueHasMapLinkDestination(slowJamz), true);
+    assert.equal(
+      venueMapLinkQuery(slowJamz, ['Los Angeles']),
+      'Slow Jamz Gallery, 2448 E. 8th Street, Los Angeles'
+    );
+    assert.deepEqual(
+      venueGeocodeQueries(slowJamz, ['Los Angeles']),
+      ['Slow Jamz Gallery, 2448 E. 8th Street, Los Angeles']
+    );
+    assert.deepEqual(
+      venuePinGeocodeQueries(slowJamz, ['losangeles']),
+      ['Slow Jamz Gallery, 2448 E. 8th Street, Los Angeles']
+    );
+  });
+
+  it('uses the event list city, not the venue city field', () => {
+    assert.equal(
+      venueMapLinkQuery(
+        {
+          name: 'Slow Jamz Gallery',
+          address: 'Slow Jamz Gallery, 2448 E. 8th Street',
+          city: 'Santa Monica',
+        },
+        ['Los Angeles']
+      ),
+      'Slow Jamz Gallery, 2448 E. 8th Street, Los Angeles'
+    );
+  });
+
+  it('does not append a city when the address already names another city', () => {
+    assert.equal(
+      venueMapLinkQuery(
+        {
+          name: "Pappy & Harriet's",
+          address: "Pappy & Harriet's, Pioneertown, CA, USA",
+          city: 'Pioneertown',
+        },
+        ['Los Angeles']
+      ),
+      "Pappy & Harriet's, Pioneertown, CA, USA"
+    );
+  });
+
+  it('does not turn an empty address into a city-only lookup', () => {
+    assert.equal(venueMapLinkQuery(loveHour, ['Los Angeles']), null);
+    assert.deepEqual(venuePinGeocodeQueries(loveHour, ['Los Angeles']), []);
+    assert.deepEqual(venueGeocodeQueries(loveHour, ['Los Angeles']), []);
+  });
+
+  it('does not guess a city when the event list city is missing', () => {
+    assert.equal(
+      venueMapLinkQuery({
+        name: 'Slow Jamz Gallery',
+        address: 'Slow Jamz Gallery, 2448 E. 8th Street',
+        city: null,
+      }),
+      'Slow Jamz Gallery, 2448 E. 8th Street'
+    );
+  });
+
   it('does not link Love Hour when address is empty, even with a city pin', () => {
     assert.equal(venueHasMapLinkDestination(loveHour), false);
     assert.equal(venueMapLinkQuery(loveHour), null);

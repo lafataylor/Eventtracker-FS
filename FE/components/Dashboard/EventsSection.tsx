@@ -35,7 +35,6 @@ import {
 } from '../../utils/mapFit';
 import {
   mapLocationFooterMessage,
-  venueForGeocode,
   venuePinGeocodeQueries,
 } from '../../utils/venueGeocodeQuery';
 import { isFinishedVenuePin } from '../../utils/geocodeConstants';
@@ -629,13 +628,11 @@ const EventsSection = ({
               return;
             }
 
-            const queries = venuePinGeocodeQueries(
-              venueForGeocode(event.venue, [
-                event.forLocation,
-                event.poster?.forLocation,
-                locationName,
-              ])
-            );
+            const queries = venuePinGeocodeQueries(event.venue, [
+              event.forLocation,
+              event.poster?.forLocation,
+              locationName,
+            ]);
             if (queries.length === 0) {
               processedCount++;
               return;
