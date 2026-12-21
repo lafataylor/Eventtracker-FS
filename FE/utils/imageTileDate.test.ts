@@ -51,6 +51,19 @@ function imageTileBranch(src: string): string {
   return match![1];
 }
 
+test('masonry keeps the short date and does not switch to a clock', () => {
+  // Owner 2026-12-20: masonry uses the grid clock format only when it
+  // already shows a time. Today masonry still shows M/D.
+  assert.match(
+    eventCardSrc,
+    /isInBoardView[\s\S]*formatGridCardDateOrTime[\s\S]*:\s*formatImageTileDate\(event\.start_date\)/
+  );
+  assert.doesNotMatch(
+    eventCardSrc,
+    /isInMasonryView\s*\?\s*formatGridCardDateOrTime/
+  );
+});
+
 test('EventCard grid and masonry render the short date on the venue line', () => {
   const tile = imageTileBranch(eventCardSrc);
   assert.match(eventCardSrc, /from '\.\.\/\.\.\/utils\/imageTileDate'/);

@@ -336,7 +336,8 @@ function EventCard({
   );
   // Grid + masonry: short M/D on the venue line. Owner 2026-12-13.
   // Grid only, 2026-12-20: today through this Sunday show the start clock
-  // instead of that date. Masonry keeps M/D.
+  // instead of that date. Clock drops :00 (7p) and keeps other minutes
+  // (7:15p). Masonry keeps M/D; if it later shows a time, use that clock.
   const imageTileDate = isInBoardView
     ? formatGridCardDateOrTime(
         event.start_date,
