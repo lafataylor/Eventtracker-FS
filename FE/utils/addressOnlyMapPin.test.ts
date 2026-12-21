@@ -55,6 +55,23 @@ test('opening the event map looks up the address and ignores stored pins', () =>
   );
 });
 
+test('event map lookup adds the list city when the street has none', () => {
+  assert.match(
+    eventDetailsSrc,
+    /venueMapLinkQuery\(\s*venue,\s*\[/
+  );
+  assert.match(eventDetailsSrc, /forLocation/);
+  assert.match(
+    eventsSectionSrc,
+    /venuePinGeocodeQueries\(\s*event\.venue/
+  );
+  assert.match(eventsSectionSrc, /event\.forLocation/);
+  assert.match(
+    eventCreateSrc,
+    /venueMapLinkQuery\(\s*eventDetailsDialog\.event\.venue,\s*\[/
+  );
+});
+
 test('MapDialog does not treat stored seed coords as the pin', () => {
   assert.doesNotMatch(
     mapDialogSrc,
