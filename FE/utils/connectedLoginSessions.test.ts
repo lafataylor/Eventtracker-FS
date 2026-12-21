@@ -78,13 +78,17 @@ test('logout always clears both cookie sets and both signed-in flags', () => {
 });
 
 test('regular city login still does not start an admin session', () => {
-  assert.match(authActionsSrc, /usertypeStartsAdminSessionOnCityLogin/);
+  assert.equal(usertypeStartsAdminSessionOnCityLogin('regular'), false);
+  assert.equal(cityPageRenewsAdminSession(true, 'regular'), false);
   const loginStart = authActionsSrc.indexOf('export const login');
   const loginEnd = authActionsSrc.indexOf('export const register');
   assert.ok(loginStart >= 0 && loginEnd > loginStart, 'login() missing');
   const loginSrc = authActionsSrc.slice(loginStart, loginEnd);
   assert.match(loginSrc, /usertypeStartsAdminSessionOnCityLogin/);
-  assert.match(loginSrc, /adminLoginStartsVisitorSession/);
+  assert.match(loginSrc, /clearAdminSessionCookies/);
+  // Visitor refresh must not mint admin cookies for a regular account.
+  assert.doesNotMatch(userServiceSrc, /Cookies\.set\('adminToken'/);
+  assert.doesNotMatch(userServiceSrc, /Cookies\.set\('adminRefreshToken'/);
 });
 
 test('city pages renew admin cookies for the city-login window', () => {
