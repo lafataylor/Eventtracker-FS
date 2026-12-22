@@ -67,6 +67,7 @@ import {
   registerBrowseSection,
   unregisterBrowseSection,
 } from '../../utils/eventDetailsSwipe';
+import { eventsSectionBodyClass } from '../../utils/eventsSectionBody';
 
 interface EventsSectionProps {
   title: string;
@@ -845,7 +846,12 @@ const EventsSection = ({
         </div>
       </div>
       {isExpanded ? (
-        <div className={`-mt-2 rounded-b-xl overflow-clip relative z-0 ${(isList || isImageTile) && events?.length && !showMap ? 'p-0 pt-5' : 'p-6 pt-8'} ${showMap ? 'p-0 pt-0 mb-8' : ''}`}>
+        <div className={eventsSectionBodyClass({
+          isList,
+          isImageTile,
+          hasEvents: !!events?.length,
+          showMap,
+        })}>
           <div
             className={
               'w-full h-full absolute top-0 left-0 opacity-30 pointer-events-none ' +
