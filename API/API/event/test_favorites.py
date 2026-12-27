@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from c_auth.authentication import create_jwt_token
 from c_auth.models import User
+from event.fixture_dates import upcoming_local_day
 from event.models import Event, FavoritesData, Venue
 
 
@@ -31,7 +32,7 @@ class FavoritesAuthTests(TestCase):
         other_token, _ = create_jwt_token(user_id=self.other.id, duration=60)
         self.other_auth = {'HTTP_AUTHORIZATION': 'Token ' + other_token}
 
-        day = timezone.localdate() + timedelta(days=3)
+        day = upcoming_local_day(3)
         when = timezone.make_aware(datetime.combine(day, time(21, 0)))
         self.event = Event.objects.create(
             name='Night Show',
@@ -156,7 +157,7 @@ class FavoritesShareTests(TestCase):
         jwt_token, _ = create_jwt_token(user_id=self.viewer.id, duration=60)
         self.auth = {'HTTP_AUTHORIZATION': 'Token ' + jwt_token}
 
-        day = timezone.localdate() + timedelta(days=3)
+        day = upcoming_local_day(3)
         when = timezone.make_aware(datetime.combine(day, time(21, 0)))
         self.viewer_event = Event.objects.create(
             name='Sarah Night',

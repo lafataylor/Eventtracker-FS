@@ -161,8 +161,11 @@ class PurgeSelectionTests(TransactionTestCase):
     def test_prepurge_copies_rotate_to_two(self):
         import os
         d = _fresh_backup_dir()
-        for i, name in enumerate(('db.sqlite3.prepurge-20260101-000000',
-                                  'db.sqlite3.prepurge-20260102-000000')):
+        # Use dates that cannot collide with today's prepurge stamp.
+        # 2026-12-27: the old 20260101 names made this assertion fail on
+        # 2026-01-01, when the new copy itself contains that date.
+        for i, name in enumerate(('db.sqlite3.prepurge-19990101-000000',
+                                  'db.sqlite3.prepurge-19990102-000000')):
             p = Path(d, name); p.write_bytes(b'old')
             t = time.time() - (10 - i) * 86400
             os.utime(p, (t, t))
@@ -172,7 +175,7 @@ class PurgeSelectionTests(TransactionTestCase):
         # yesterday's copy must survive today's run: the undo window for the
         # 41k-row first run is not one day
         self.assertEqual(len(remaining), 2)
-        self.assertFalse(any('20260101' in p.name for p in remaining))
+        self.assertFalse(any('19990101' in p.name for p in remaining))
 
     def test_a_stray_file_in_the_backup_dir_is_not_mistaken_for_a_backup(self):
         # review finding: the previous check accepted ANY newest file as proof
@@ -248,18 +251,18 @@ class PurgeSelectionTests(TransactionTestCase):
     def test_a_dead_partial_copy_does_not_evict_yesterdays_good_copy(self):
         import os
         d = _fresh_backup_dir()
-        good = Path(d, 'db.sqlite3.prepurge-20260101-000000'); good.write_bytes(b'good')
+        good = Path(d, 'db.sqlite3.prepurge-19990101-000000'); good.write_bytes(b'good')
         t = time.time() - 86400; os.utime(good, (t, t))
         # a hard kill mid-copy leaves the base file AND its journal, "newer"
         # than the good copy
-        Path(d, 'db.sqlite3.prepurge-20260102-000000').write_bytes(b'partial')
-        Path(d, 'db.sqlite3.prepurge-20260102-000000-journal').write_bytes(b'j')
+        Path(d, 'db.sqlite3.prepurge-19990102-000000').write_bytes(b'partial')
+        Path(d, 'db.sqlite3.prepurge-19990102-000000-journal').write_bytes(b'j')
         self._ev('purgeable', days_past=45)
         self._run(apply=True, backup_dir=d)
         names = sorted(p.name for p in Path(d).glob('db.sqlite3.prepurge-*'))
         self.assertEqual(len(names), 2)
-        self.assertIn('db.sqlite3.prepurge-20260101-000000', names)
-        self.assertFalse(any('20260102' in n for n in names))
+        self.assertIn('db.sqlite3.prepurge-19990101-000000', names)
+        self.assertFalse(any('19990102' in n for n in names))
         self.assertFalse(any(n.endswith('-journal') for n in names))
 
     def test_an_unparsable_pipeline_timestamp_refuses(self):

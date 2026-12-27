@@ -14,6 +14,7 @@ from datetime import timedelta
 from django.test import TestCase
 from django.utils import timezone
 
+from event.fixture_dates import upcoming_utc_when
 from event.models import Event, Venue
 from event.views import _parse_price_bounds, _price_within
 
@@ -86,7 +87,7 @@ class PriceMatchingTests(TestCase):
 
 class SearchVisibilityTests(TestCase):
     def setUp(self):
-        soon = timezone.now() + timedelta(days=7)
+        soon = upcoming_utc_when(7)
         self.venue = Venue.objects.create(
             name="Bohnengold", address="Reichenberger Str. 153", city="Berlin")
         # Venue name is NOT in the address -> only findable if venue__name is searched.
@@ -160,7 +161,7 @@ class SearchVisibilityTests(TestCase):
 
 class FilterEventsTests(TestCase):
     def setUp(self):
-        self.soon = timezone.now() + timedelta(days=5)
+        self.soon = upcoming_utc_when(5)
         self.cheap = Event.objects.create(
             name="Cheap Night", artist="DJ One", price="$50",
             start_date=self.soon, is_event=True, is_duplicate=False)
@@ -374,7 +375,7 @@ class SearchVariantsAndHandleTests(TestCase):
         import jwt
         u = User.objects.create(email='s@test.dev', usertype='admin')
         self.tok = jwt.encode({'id': u.id}, 'secret', algorithm='HS256')
-        soon = timezone.now() + timedelta(days=7)
+        soon = upcoming_utc_when(7)
         self.acct = Account.objects.create(user='bar_oriente')
         self.hyphen = Event.objects.create(name='Friday Night', genres='hip-hop, rap',
                                            start_date=soon, is_event=True,

@@ -21,6 +21,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from c_auth.models import User
+from .fixture_dates import upcoming_local_day
 from .models import Event, Venue
 from .series import collapse_series
 
@@ -32,7 +33,7 @@ def _local(day, hour):
 class SeriesFixtureMixin:
     def setUp(self):
         # Far enough ahead that the overnight calendar floor never hides these.
-        self.day = (timezone.localtime(timezone.now()) + timedelta(days=10)).date()
+        self.day = upcoming_local_day(10)
         self.week_later = self.day + timedelta(days=7)
 
     def _ev(self, name, day, shortcode='TONAL1', slide=0, **kw):

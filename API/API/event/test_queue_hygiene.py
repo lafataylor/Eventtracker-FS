@@ -10,12 +10,13 @@ pairs where BOTH events had already happened, and 11 rows with is_event=False
 were servable by the date feed, including "Remodeling Closure" and three
 "9.12 event placeholder" rows.
 """
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 import jwt
 from django.test import TestCase
 from django.utils import timezone
 
+from event.fixture_dates import upcoming_local_day
 from event.models import Event, EventMatch, Venue
 from c_auth.models import User
 
@@ -164,8 +165,9 @@ class FeedExcludesNonEventsTests(TestCase):
         # __date filters convert to the project timezone (America/Los_Angeles),
         # so the date string has to be derived in LOCAL time or the lookup
         # lands a day off. Midday local avoids the boundary entirely.
-        local = timezone.localtime(timezone.now()) + timedelta(days=3)
-        self.day = local.replace(hour=12, minute=0, second=0, microsecond=0)
+        local_day = upcoming_local_day(3)
+        self.day = timezone.make_aware(
+            datetime.combine(local_day, time(12, 0)))
         self.date_str = self.day.strftime('%Y-%m-%d')
 
     def _ev(self, name, **kw):

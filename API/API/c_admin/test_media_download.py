@@ -16,7 +16,7 @@ import os
 import socket
 import tempfile
 import threading
-from datetime import datetime, timedelta, timezone as dt_tz
+from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from io import BytesIO
 from unittest import mock
@@ -31,8 +31,17 @@ from event.models import BlacklistedLink
 
 HOST = 'instagram.ftest1-1.fna.fbcdn.net'
 FALLBACK_HOST = 'scontent.cdninstagram.com'
-POST_TS = '2026-12-20T18:00:00.000Z'
-MARKER = datetime(2026, 12, 19, 0, 0, tzinfo=dt_tz.utc)
+
+
+def _recent_post_ts():
+    # Relative to now so the fixture stays inside any recency window on
+    # every calendar day. 2026-12-27: a hardcoded 2026-12-20 stamp aged out.
+    return (timezone.now() - timedelta(hours=2)).strftime(
+        '%Y-%m-%dT%H:%M:%S.000Z')
+
+
+def _marker():
+    return timezone.now() - timedelta(days=1)
 
 
 def _jpeg_bytes():
@@ -104,7 +113,7 @@ def _image_item(short='FAIL1'):
     return {
         'type': 'Image',
         'shortCode': short,
-        'timestamp': POST_TS,
+        'timestamp': _recent_post_ts(),
         'displayUrl': 'https://cdn.example/%s.jpg' % short,
         'caption': 'tonight',
         'ownerUsername': 'venue',
@@ -255,7 +264,8 @@ class MediaFailureLastRunTests(TestCase):
     def setUp(self):
         from c_admin.media_failures import reset_account
         reset_account('venue')
-        LastRun.objects.create(account='venue', last_run=str(MARKER.timestamp()))
+        self.marker = _marker()
+        LastRun.objects.create(account='venue', last_run=str(self.marker.timestamp()))
         self.output = tempfile.NamedTemporaryFile(
             mode='w', suffix='.json', delete=False,
         )
@@ -285,11 +295,11 @@ class MediaFailureLastRunTests(TestCase):
                 ), \
                 mock.patch.dict(os.environ, {'MEDIA_RETRY_ATTEMPTS': '1'}, clear=False):
             objs = process_post(
-                _image_item(), 'venue', 'bio', None, MARKER.timestamp(),
+                _image_item(), 'venue', 'bio', None, self.marker.timestamp(),
             )
         self.assertEqual(objs, [])
         self._label()
-        self.assertEqual(self._last_run(), str(MARKER.timestamp()))
+        self.assertEqual(self._last_run(), str(self.marker.timestamp()))
         self.assertTrue(
             Logs.objects.filter(
                 status='Step Failed',
@@ -306,13 +316,17 @@ class MediaFailureLastRunTests(TestCase):
         self.addCleanup(lambda: os.path.exists(save_path) and os.remove(save_path))
 
         def fake_download(url, path):
+            # process_post writes posters/<account>/<shortcode>.jpeg. A git
+            # archive (autodeploy) has no posters/ tree; the real downloader
+            # creates the directory, so the mock must too. 2026-12-27.
+            os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
             Image.open(save_path).save(path)
 
         with mock.patch('c_admin.scraper.is_link_blacklisted', return_value=False), \
                 mock.patch('c_admin.scraper.is_image_url_existing', return_value=False), \
                 mock.patch('c_admin.scraper.download_and_save_image', side_effect=fake_download):
             objs = process_post(
-                _image_item('OK1'), 'venue', 'bio', None, MARKER.timestamp(),
+                _image_item('OK1'), 'venue', 'bio', None, self.marker.timestamp(),
             )
         self.assertEqual(len(objs), 1)
         with open(self.output.name, 'w') as handle:
@@ -343,7 +357,7 @@ class MediaFailureLastRunTests(TestCase):
                 ), \
                 mock.patch.dict(os.environ, {'MEDIA_RETRY_ATTEMPTS': '1'}, clear=False):
             process_post(
-                _image_item(), 'venue', 'bio', None, MARKER.timestamp(),
+                _image_item(), 'venue', 'bio', None, self.marker.timestamp(),
             )
         before = timezone.now().timestamp()
         self._label()
@@ -365,6 +379,7 @@ class MediaFailureLastRunTests(TestCase):
         def maybe_download(url, path):
             if 'FAIL1' in url:
                 raise requests_connection_error()
+            os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
             Image.open(save_path).save(path)
 
         with mock.patch('c_admin.scraper.is_link_blacklisted', return_value=False), \
@@ -372,14 +387,14 @@ class MediaFailureLastRunTests(TestCase):
                 mock.patch('c_admin.scraper.download_and_save_image', side_effect=maybe_download), \
                 mock.patch.dict(os.environ, {'MEDIA_RETRY_ATTEMPTS': '1'}, clear=False):
             ok = process_post(
-                _image_item('OK1'), 'venue', 'bio', None, MARKER.timestamp(),
+                _image_item('OK1'), 'venue', 'bio', None, self.marker.timestamp(),
             )
             bad = process_post(
-                _image_item('FAIL1'), 'venue', 'bio', None, MARKER.timestamp(),
+                _image_item('FAIL1'), 'venue', 'bio', None, self.marker.timestamp(),
             )
         self.assertEqual(len(ok), 1)
         self.assertEqual(bad, [])
         with open(self.output.name, 'w') as handle:
             json.dump(ok, handle)
         self._label()
-        self.assertEqual(self._last_run(), str(MARKER.timestamp()))
+        self.assertEqual(self._last_run(), str(self.marker.timestamp()))

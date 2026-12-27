@@ -23,6 +23,7 @@ from event.dedupe import (
     score_pair,
 )
 from event.imagehash import hamming
+from event.fixture_dates import upcoming_local_day
 from event.models import Event, EventMatch, Venue
 
 
@@ -38,7 +39,7 @@ def _flip_bits(hex_hash, n):
 
 class FlyerAutoMergeTests(TestCase):
     def setUp(self):
-        self.day = timezone.localdate() + timedelta(days=5)
+        self.day = upcoming_local_day(5)
         self.acct = Account.objects.create(
             user='lodgeroom', forLocation='Los Angeles')
         self.room = Venue.objects.create(

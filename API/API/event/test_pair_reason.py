@@ -19,12 +19,13 @@ from event.dedupe import (
     pair_reason_payload,
     wide_net_reason,
 )
+from event.fixture_dates import upcoming_local_day
 from event.models import Event, Venue
 
 
 class PairReasonTests(TestCase):
     def setUp(self):
-        self.day = timezone.localdate() + timedelta(days=4)
+        self.day = upcoming_local_day(4)
         self.acct = Account.objects.create(user='reason_acct', forLocation='LA')
 
     def _ev(self, name, post, venue='Room', address='Main 1', city='LA',

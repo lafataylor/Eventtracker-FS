@@ -16,12 +16,13 @@ from datetime import timedelta
 from django.test import TestCase
 from django.utils import timezone
 
+from .fixture_dates import upcoming_utc_when
 from .models import Event, Venue
 
 
 class SearchFuzzyFixture:
     def setUp(self):
-        self.soon = timezone.now() + timedelta(days=5)
+        self.soon = upcoming_utc_when(5)
         self._ev('Zenner Open Air', artist='Marcel Dettmann')
         self._ev('Zenner Sunset Session', artist='Anja Schneider')
         # A crowded term, to prove a healthy query is not diluted.

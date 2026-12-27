@@ -20,6 +20,7 @@ from datetime import datetime, time, timedelta
 from django.test import TestCase
 from django.utils import timezone
 
+from .fixture_dates import upcoming_local_day
 from .models import Event, Venue
 
 
@@ -28,7 +29,7 @@ class DateFeedFixtureMixin:
 
     def setUp(self):
         # Far enough ahead that the overnight calendar floor never hides these.
-        self.day = (timezone.localtime(timezone.now()) + timedelta(days=10)).date()
+        self.day = upcoming_local_day(10)
         self.next_day = self.day + timedelta(days=1)
         self.prev_day = self.day - timedelta(days=1)
 
