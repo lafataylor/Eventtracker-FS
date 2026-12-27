@@ -14,6 +14,7 @@ from django.utils import timezone
 
 from c_auth.authentication import create_jwt_token
 from c_auth.models import User
+from event.fixture_dates import upcoming_local_day
 from event.models import Event, EventMatch, Venue
 from event.management.commands.detect_duplicates import completeness
 
@@ -22,7 +23,7 @@ class PendingHideTests(TestCase):
     def setUp(self):
         u = User.objects.create(email='hide@test.dev', usertype='admin')
         self.tok = jwt.encode({'id': u.id}, 'secret', algorithm='HS256')
-        self.day = timezone.localdate() + timedelta(days=4)
+        self.day = upcoming_local_day(4)
         self.email = 'fan@test.dev'
         fan = User.objects.create(email=self.email, usertype='regular')
         fan_token, _ = create_jwt_token(user_id=fan.id, duration=60)

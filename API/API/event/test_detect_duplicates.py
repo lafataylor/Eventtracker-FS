@@ -8,6 +8,7 @@ from django.utils import timezone
 from event.management.commands.detect_duplicates import completeness
 from event.dedupe import FUZZY_THRESHOLD, score_pair, street_numbers
 from c_admin.models import Account
+from event.fixture_dates import upcoming_utc_when
 from event.models import Event, EventMatch, Venue
 
 
@@ -164,7 +165,7 @@ class RoundupClusterTests(TestCase):
 
     def _row(self, key, name, day, shortcode='RENATE', **kw):
         base = dict(shortcode=shortcode, source_key=key, name=name,
-                    start_date=timezone.now() + timedelta(days=day),
+                    start_date=upcoming_utc_when(day),
                     is_duplicate=False, suppressed=False, is_event=True,
                     orig_link='https://www.instagram.com/p/%s/' % shortcode,
                     orig_thumb='https://img/%s.jpg' % key)
@@ -472,7 +473,7 @@ class ResolveDeleteBothTests(TestCase):
         past = Event.objects.create(name='weekly', orig_link=shared, is_event=True,
                                     start_date=timezone.now() - timedelta(days=10))
         future = [Event.objects.create(name='weekly', orig_link=shared, is_event=True,
-                                       start_date=timezone.now() + timedelta(days=7 * i))
+                                       start_date=upcoming_utc_when(7 * i))
                   for i in (1, 2)]
         r = self.client.delete('/v1/admin/event/',
                                {'events': [e.id for e in future]},
@@ -552,7 +553,7 @@ class FuzzyAutoMergeTests(TestCase):
 
     def _ev(self, name, day, shortcode, **kw):
         base = dict(name=name, shortcode=shortcode,
-                    start_date=timezone.now() + timedelta(days=day),
+                    start_date=upcoming_utc_when(day),
                     orig_link='https://www.instagram.com/p/%s/' % shortcode,
                     is_duplicate=False, suppressed=False, is_event=True)
         base.update(kw)
@@ -882,7 +883,7 @@ class VenueAnchorKeeperTests(TestCase):
 
     def test_titled_row_always_outranks_an_untitled_one(self):
         from django.utils import timezone
-        day = timezone.now() + timedelta(days=5)
+        day = upcoming_utc_when(5)
         titled = Event.objects.create(name='JEAN TONIQUE', start_date=day,
                                       is_event=True, is_duplicate=False)
         # give the untitled row MORE descriptive fields; it must still lose,
@@ -902,7 +903,7 @@ class AnchorAmbiguityGuardTests(TestCase):
     def _row(self, name, day, addr='motolinia 20, centro', poster=None,
              artist=None, image_dhash=None):
         return Event.objects.create(
-            name=name, start_date=timezone.now() + timedelta(days=day),
+            name=name, start_date=upcoming_utc_when(day),
             poster=poster, artist=artist, image_dhash=image_dhash,
             venue=Venue.objects.create(address=addr),
             is_event=True, is_duplicate=False, suppressed=False)
@@ -962,7 +963,7 @@ class AnchorCliqueTests(TestCase):
     def _row(self, name, day, addr, poster, start_time=None, artist=None,
              image_dhash=None):
         return Event.objects.create(
-            name=name, start_date=timezone.now() + timedelta(days=day),
+            name=name, start_date=upcoming_utc_when(day),
             start_time=start_time, poster=poster, artist=artist,
             image_dhash=image_dhash,
             venue=Venue.objects.create(address=addr),
@@ -1124,7 +1125,7 @@ class NamelessProgrammeNightsTests(TestCase):
 
     def _row(self, key, artist, day, **kw):
         base = dict(shortcode='LOK1', source_key=key, name=None, artist=artist,
-                    start_date=timezone.now() + timedelta(days=day),
+                    start_date=upcoming_utc_when(day),
                     is_duplicate=False, suppressed=False, is_event=True,
                     orig_link='https://www.instagram.com/p/LOK1/',
                     orig_thumb='https://img/%s.jpg' % key)
@@ -1199,7 +1200,7 @@ class SeriesVerdictInNightlyPassTests(TestCase):
 
     def _ev(self, name, day, shortcode, **kw):
         base = dict(name=name, shortcode=shortcode,
-                    start_date=timezone.now() + timedelta(days=day),
+                    start_date=upcoming_utc_when(day),
                     orig_link='https://www.instagram.com/p/%s/' % shortcode,
                     is_duplicate=False, suppressed=False, is_event=True)
         base.update(kw)

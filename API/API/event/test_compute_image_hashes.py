@@ -20,6 +20,7 @@ from event.management.commands.compute_image_hashes import (
     READ_TIMEOUT_S,
     fetch_thumb,
 )
+from event.fixture_dates import upcoming_utc_when
 from event.models import Event
 from event.test_imagehash import image_to_jpeg_bytes, make_flyer_image
 
@@ -32,7 +33,7 @@ class ComputeImageHashesTests(TestCase):
 
     def _ev(self, post, thumb='https://img.example/%s.jpg', hashed=None,
             days=3):
-        start = None if days is None else timezone.now() + timedelta(days=days)
+        start = None if days is None else upcoming_utc_when(days)
         return Event.objects.create(
             name=post, shortcode=post, poster=self.acct, is_event=True,
             orig_thumb=(thumb % post) if '%s' in (thumb or '') else thumb,

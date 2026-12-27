@@ -26,12 +26,13 @@ from django.test import TestCase
 from django.utils import timezone
 
 from c_admin.models import Account
+from .fixture_dates import upcoming_local_day
 from .models import Event, EventMatch, Venue
 
 
 class WideNetTests(TestCase):
     def setUp(self):
-        self.day = timezone.localdate() + timedelta(days=6)
+        self.day = upcoming_local_day(6)
         self.acct = Account.objects.create(user='one_account', forLocation='Berlin')
 
     def _ev(self, name, post, venue=None, address=None, city=None, day=None, hour=21,

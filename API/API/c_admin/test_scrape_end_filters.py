@@ -16,6 +16,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from c_admin.models import Account
+from event.fixture_dates import upcoming_local_day
 from event.models import Event, Execution, Venue
 
 
@@ -68,7 +69,7 @@ class ScrapeEndFilterTests(TestCase):
         self.venue = Venue.objects.create(
             name='Blue Note Jazz Club', city='Los Angeles', state='CA',
             country='USA')
-        self.day = timezone.localdate() + timedelta(days=2)
+        self.day = upcoming_local_day(2)
         self.client = APIClient()
         # Default: Instagram did not return a caption. Individual tests
         # replace this with the caption that page actually shows.

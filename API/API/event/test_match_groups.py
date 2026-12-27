@@ -39,6 +39,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from c_auth.models import User
+from .fixture_dates import upcoming_local_day
 from .models import BlacklistedLink, Event, EventMatch, Venue
 
 
@@ -46,7 +47,7 @@ class GroupFixtureMixin:
     def setUp(self):
         u = User.objects.create(email='g@test.dev', usertype='admin')
         self.tok = jwt.encode({'id': u.id}, 'secret', algorithm='HS256')
-        self.day = timezone.localdate() + timedelta(days=3)
+        self.day = upcoming_local_day(3)
         self.next_week = self.day + timedelta(days=7)
 
     def _ev(self, name, day=None, post=None, thumb=None, **kw):

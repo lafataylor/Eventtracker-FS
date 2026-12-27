@@ -14,12 +14,13 @@ from django.utils import timezone
 
 from c_admin.models import Account
 from event.dedupe import FUZZY_THRESHOLD, candidate_pair_score, event_signature
+from event.fixture_dates import upcoming_local_day
 from event.models import Event, EventMatch, Venue
 
 
 class RefreshPendingDuplicatesTests(TestCase):
     def setUp(self):
-        self.day = timezone.localdate() + timedelta(days=5)
+        self.day = upcoming_local_day(5)
         self.la = Account.objects.create(user='la_rpd', forLocation='Los Angeles')
         self.berlin = Account.objects.create(
             user='ber_rpd', forLocation='Berlin')

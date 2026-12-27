@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from c_admin.models import Account
 from event.imagehash import dhash, hamming
+from event.fixture_dates import upcoming_local_day
 from event.models import Event, EventMatch, Venue
 from event.series import collapse_series
 
@@ -25,7 +26,7 @@ def _jpeg_bytes(name):
 
 class OwnerFlyerFixtureTests(TestCase):
     def setUp(self):
-        self.day = timezone.localdate() + timedelta(days=6)
+        self.day = upcoming_local_day(6)
         self.acct = Account.objects.create(user='fixture_acct', forLocation='LA')
 
     def _ev(self, name, post, venue, image_dhash, orig_thumb=None, day=None, **kw):

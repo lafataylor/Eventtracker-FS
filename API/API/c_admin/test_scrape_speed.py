@@ -18,6 +18,7 @@ from django.utils import timezone
 from c_admin.instagram_handle import extract_innermost_handle, is_instagram_handle
 from c_admin.models import Account, LastRun, Logs
 from c_admin.scrape_run_stats import begin_run, db_write_lock, run_db_write, summary_line
+from event.fixture_dates import upcoming_local_day
 from event.models import BlacklistedLink, Event, Execution, Venue
 
 
@@ -599,7 +600,7 @@ class EndFilterSpeedTests(TestCase):
     def setUp(self):
         self.poster = Account.objects.create(user='bluenote')
         self.venue = Venue.objects.create(name='Blue Note', city='Los Angeles')
-        self.day = timezone.localdate() + timedelta(days=3)
+        self.day = upcoming_local_day(3)
 
     def _event(self, **fields):
         defaults = dict(

@@ -30,6 +30,7 @@ from event.dedupe import (
     wide_net_merge_score,
     wide_net_reason,
 )
+from event.fixture_dates import upcoming_local_day
 from event.models import Event, EventMatch, Venue
 
 
@@ -573,7 +574,7 @@ class PrimaryEvidenceUnitTests(TestCase):
 
 class PrecisionWideNetIntegrationTests(TestCase):
     def setUp(self):
-        self.day = timezone.localdate() + timedelta(days=6)
+        self.day = upcoming_local_day(6)
         self.acct = Account.objects.create(user='prec_acct', forLocation='Los Angeles')
 
     def _ev(self, name, post, venue=None, address=None, city='Los Angeles',

@@ -20,6 +20,7 @@ from c_auth.models import User
 from event.dedupe import DHASH_MATCH_BITS, DHASH_NEAR_BITS
 from event.imagehash import dhash
 from event.ingest import upsert_event
+from event.fixture_dates import upcoming_utc_when
 from event.models import Event
 from event.test_imagehash import image_to_jpeg_bytes, make_flyer_image
 
@@ -47,7 +48,7 @@ class FlyerFingerprintOnSaveTests(TestCase):
             is_event=True,
             is_duplicate=False,
             orig_thumb='https://img.example/wrap.jpg',
-            start_date=timezone.now() + timedelta(days=3),
+            start_date=upcoming_utc_when(3),
             forLocation='Mexico City',
         )
         data.update(over)
@@ -109,7 +110,7 @@ class FlyerFingerprintOnSaveTests(TestCase):
             name='Wrap', shortcode='PUT1', poster=self.acct, is_event=True,
             orig_thumb='https://img.example/old.jpg',
             image_dhash=self.expected,
-            start_date=timezone.now() + timedelta(days=2))
+            start_date=upcoming_utc_when(2))
         with patch(FETCH, return_value=self.other_jpeg) as fetch:
             res = self._put(event.id, {
                 'orig_thumb': 'https://img.example/new.jpg',
@@ -125,7 +126,7 @@ class FlyerFingerprintOnSaveTests(TestCase):
             name='Wrap', shortcode='PUT2', poster=self.acct, is_event=True,
             orig_thumb='https://img.example/same.jpg',
             image_dhash=self.expected,
-            start_date=timezone.now() + timedelta(days=2))
+            start_date=upcoming_utc_when(2))
         with patch(FETCH, return_value=self.other_jpeg) as fetch:
             res = self._put(event.id, {'name': 'Wrap again'})
         self.assertEqual(res.status_code, 200)
@@ -169,7 +170,7 @@ class FlyerFingerprintOnSaveTests(TestCase):
             source_key='DgtKxLqnfdz__3__0', poster=self.acct, is_event=True,
             orig_thumb='https://img.example/DgtKxLqnfdz__3.jpg',
             image_dhash=None,
-            start_date=timezone.now() + timedelta(days=1))
+            start_date=upcoming_utc_when(1))
         with patch(FETCH, return_value=self.jpeg) as fetch:
             upsert_event(
                 Event, 'DgtKxLqnfdz__3__0', 'DgtKxLqnfdz', 3,
@@ -207,7 +208,7 @@ class FlyerFingerprintOnSaveTests(TestCase):
             name='Backfill me', shortcode='HASHUP', poster=self.acct,
             is_event=True, orig_thumb='https://img.example/upcoming.jpg',
             image_dhash=None,
-            start_date=timezone.now() + timedelta(days=4))
+            start_date=upcoming_utc_when(4))
         out = StringIO()
         with patch(FETCH, return_value=self.jpeg):
             call_command('compute_image_hashes', stdout=out)

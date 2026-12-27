@@ -20,6 +20,7 @@ from event.dedupe import (
     event_signature,
     score_pair,
 )
+from event.fixture_dates import upcoming_local_day
 from event.models import Event, EventMatch, Venue
 
 
@@ -28,7 +29,7 @@ ELF_HASH = '2b331f2b2565dc03'
 
 class ClockLeadingZeroTests(TestCase):
     def setUp(self):
-        self.day = timezone.localdate() + timedelta(days=7)
+        self.day = upcoming_local_day(7)
         self.acct = Account.objects.create(
             user='littlelions_socialclub', forLocation='Los Angeles')
         self.room_a = Venue.objects.create(
