@@ -770,6 +770,8 @@ def _process_account(account, items, profile, flags, exec_id, headers,
         update_last_run,
     )
     enable_feed, enable_stories = flags.get(account, (True, False))
+    from .media_failures import reset_account
+    reset_account(account)
     real, missing = _real_posts(items)
     if missing and not real:
         logger.info(
