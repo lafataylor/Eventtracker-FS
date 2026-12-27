@@ -201,6 +201,28 @@ def mirror_slides(urls, *, exec_id, user, output_file_path, downloader, uploader
     return durable, real_indexes
 
 
+def _fallback_thumb_slide(n_slides, reserved):
+    """Pick an unused upload for a roundup event whose slide was cleared.
+
+    Middle slides first, then the cover, then the last slide. Sharing one
+    fallback URL would collapse distinct titles in the public series feed.
+    """
+    reserved = set(reserved or [])
+    order = list(range(1, max(1, n_slides - 1)))
+    if n_slides >= 1:
+        order.append(0)
+    if n_slides >= 2:
+        order.append(n_slides - 1)
+    seen = set()
+    for index in order:
+        if index in seen or not (0 <= index < n_slides):
+            continue
+        seen.add(index)
+        if index not in reserved:
+            return index
+    return 0 if n_slides else None
+
+
 def build_payloads(extraction, *, shortcode, post_link, slide_urls,
                    for_location=None, poster=None, real_slide_indexes=None,
                    caption=None, poster_display_name=None,
@@ -278,12 +300,20 @@ def build_payloads(extraction, *, shortcode, post_link, slide_urls,
     # pair thumbs with the wrong rows.
     kept_expanded = []
     n_slides = len(slide_urls)
-    # 2026-12-12 DgycaOejo0N: a cleared index must not fall back to slide 0,
-    # which is often a cover collage. 2026-12-20: if assignment kept slide 0
-    # because that image is the flyer, store it. Do not refuse 0 by position.
+    # 2026-12-12 DgycaOejo0N: a cleared index used to store no image rather
+    # than a cover collage. 2026-12-17 DhCBAQ7nsUY: that left orig_thumb=None
+    # and blank grey boxes after verification cleared both picks. A saved
+    # event now keeps a fallback upload from the same post. 2026-12-20: if
+    # assignment kept slide 0 because that image is the flyer, store it.
     multi_roundup = (
         getattr(extraction, "post_type", None) == "roundup"
         and multi_event and n_slides >= 2)
+    reserved_slides = set()
+    if multi_roundup:
+        for event in expanded:
+            slide = event.source_slide_index
+            if slide is not None and 0 <= int(slide) < n_slides:
+                reserved_slides.add(int(slide))
     for event in expanded:
         slide = event.source_slide_index
         # 2026-12-01: never fall back to slide_urls[0] for a bad index — that
@@ -309,7 +339,12 @@ def build_payloads(extraction, *, shortcode, post_link, slide_urls,
         if slide is not None:
             image_url = slide_urls[int(slide)]
         elif multi_roundup:
-            image_url = None
+            fallback = _fallback_thumb_slide(n_slides, reserved_slides)
+            if fallback is not None:
+                reserved_slides.add(fallback)
+                image_url = slide_urls[fallback]
+            else:
+                image_url = slide_urls[0] if slide_urls else None
         else:
             image_url = slide_urls[0] if slide_urls else None
         payloads.append(to_api_payload(

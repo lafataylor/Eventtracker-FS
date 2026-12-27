@@ -1499,6 +1499,106 @@ def _resolve_shared_slides(rows, reads, n_slides):
     return changed
 
 
+def _slide_in_range(index, n_slides):
+    if index is None or n_slides <= 0:
+        return None
+    try:
+        index = int(index)
+    except (TypeError, ValueError):
+        return None
+    if 0 <= index < n_slides:
+        return index
+    return None
+
+
+def _fallback_slide_candidates(n_slides):
+    """Middle uploads first, then the cover, then the last slide.
+
+    A cleared roundup pick should not land on a sibling's flyer. Prefer a
+    middle photo over a cover collage or an outro card when those are free.
+    """
+    if n_slides <= 0:
+        return []
+    order = list(range(1, max(1, n_slides - 1)))
+    if n_slides >= 1:
+        order.append(0)
+    if n_slides >= 2:
+        order.append(n_slides - 1)
+    seen = set()
+    out = []
+    for index in order:
+        if 0 <= index < n_slides and index not in seen:
+            seen.add(index)
+            out.append(index)
+    return out
+
+
+def apply_thumb_fallback(extraction, n_slides, original_indexes, reads=None):
+    """Give a cleared roundup event a slide from this post again.
+
+    Verification and the cover guard still clear a pick they cannot
+    confirm. Saving that row with no image left blank grey boxes
+    (2026-12-17, DhCBAQ7nsUY: 12 slides uploaded, both thumbs None).
+    Prefer the original in-range claim, then an unused middle upload,
+    then the cover. Sibling flyers stay reserved.
+    """
+    if (extraction is None or getattr(extraction, "post_type", None) != "roundup"
+            or len(extraction.events) < 2 or n_slides < 1):
+        return extraction, []
+    reads = reads or {}
+    originals = list(original_indexes or [])
+    taken = set()
+    for ev in extraction.events:
+        claimed = _slide_in_range(ev.source_slide_index, n_slides)
+        if claimed is not None:
+            taken.add(claimed)
+
+    def _confirmed_non_flyer(index):
+        read = reads.get(index)
+        if read is None:
+            return False
+        return not getattr(read, "is_event_flyer", False)
+
+    corrections = []
+    new_events = []
+    changed = False
+    for offset, ev in enumerate(extraction.events):
+        if ev.source_slide_index is not None:
+            new_events.append(ev)
+            continue
+        original = originals[offset] if offset < len(originals) else None
+        original_i = _slide_in_range(original, n_slides)
+        chosen = None
+        if (original_i is not None and original_i not in taken
+                and not _confirmed_non_flyer(original_i)):
+            chosen = original_i
+        if chosen is None:
+            for index in _fallback_slide_candidates(n_slides):
+                if index in taken or _confirmed_non_flyer(index):
+                    continue
+                chosen = index
+                break
+        if chosen is None and original_i is not None and original_i not in taken:
+            chosen = original_i
+        if chosen is None:
+            for index in _fallback_slide_candidates(n_slides):
+                if index not in taken:
+                    chosen = index
+                    break
+        if chosen is None and n_slides:
+            chosen = 0
+        if chosen is None:
+            new_events.append(ev)
+            continue
+        taken.add(chosen)
+        corrections.append((ev.event_name, None, chosen))
+        new_events.append(ev.model_copy(update={"source_slide_index": chosen}))
+        changed = True
+    if not changed:
+        return extraction, []
+    return extraction.model_copy(update={"events": new_events}), corrections
+
+
 def apply_cover_outro_guard(extraction, n_slides, confirmed_flyer_indexes=None):
     """Drop roundup indexes that are still the cover, or a last slide we
     could not confirm prints an event.
@@ -1508,8 +1608,9 @@ def apply_cover_outro_guard(extraction, n_slides, confirmed_flyer_indexes=None):
     cleared. When verification ran, the set is the slides whose read was an
     event flyer, and a last slide outside that set is cleared.
 
-    Clearing sets source_slide_index to None. build_payloads then stores no
-    image instead of a cover or outro.
+    Clearing sets source_slide_index to None. apply_thumb_fallback then
+    puts a slide from this post back on the event so orig_thumb is not
+    left blank (2026-12-17, DhCBAQ7nsUY).
 
     Slide 0 is cleared only when verification ran and did not confirm it as
     a flyer. A first slide that prints the event stays. When verification
@@ -1646,6 +1747,10 @@ def finalize_slide_assignments(client, extraction, image_urls,
     n = len(urls)
     corrections = []
     reads = {}
+    original_indexes = [
+        getattr(ev, "source_slide_index", None)
+        for ev in (extraction.events if extraction is not None else [])
+    ]
     multi = (
         extraction is not None
         and extraction.post_type == "roundup"
@@ -1676,6 +1781,12 @@ def finalize_slide_assignments(client, extraction, image_urls,
     extraction, guard_corrections = apply_cover_outro_guard(
         extraction, n, confirmed_flyer_indexes=confirmed)
     corrections.extend(guard_corrections)
+    # 2026-12-17 / run 580, DhCBAQ7nsUY: verification cleared both picks
+    # (slides 0 and 5) and the saved rows had orig_thumb=None. Grey boxes
+    # on the public cards. Keep a fallback slide from this post.
+    extraction, fallback_corrections = apply_thumb_fallback(
+        extraction, n, original_indexes, reads=reads)
+    corrections.extend(fallback_corrections)
     return extraction, corrections
 
 

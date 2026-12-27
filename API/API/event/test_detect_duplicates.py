@@ -182,6 +182,34 @@ class RoundupClusterTests(TestCase):
         self.assertEqual(Event.objects.filter(suppressed=True).count(), 0)
         self.assertEqual(self._pending(), 0)
 
+    def test_weekday_prefix_twins_of_one_carousel_collapse(self):
+        # Run 580 / DhCBAQ7nsUY: "Thursday Winter Series with Visa" (105299)
+        # and "Winter Series with Visa" (105300) were left as two rows.
+        keeper = self._row(
+            'DhCBAQ7nsUY__ea', 'Thursday Winter Series with Visa', 0,
+            shortcode='DhCBAQ7nsUY', artist='Saburnia, Dj Merbear, The Aces')
+        twin = self._row(
+            'DhCBAQ7nsUY__eb', 'Winter Series with Visa', 0,
+            shortcode='DhCBAQ7nsUY', artist='Saburniaaa, Djmerbear, The Aces')
+        call_command('detect_duplicates', '--exact')
+        keeper.refresh_from_db()
+        twin.refresh_from_db()
+        hidden = [e for e in (keeper, twin) if e.suppressed]
+        kept = [e for e in (keeper, twin) if not e.suppressed]
+        self.assertEqual(len(hidden), 1)
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(hidden[0].canonical_id, kept[0].id)
+        self.assertEqual(self._pending(), 0)
+
+    def test_same_series_name_on_two_nights_of_one_post_stays_apart(self):
+        self._row('DhCBAQ7nsUY__ea', 'Thursday Winter Series with Visa', 0,
+                  shortcode='DhCBAQ7nsUY')
+        self._row('DhCBAQ7nsUY__eb', 'Winter Series with Visa', 2,
+                  shortcode='DhCBAQ7nsUY')
+        call_command('detect_duplicates', '--exact')
+        self.assertEqual(Event.objects.filter(suppressed=True).count(), 0)
+        self.assertEqual(self._pending(), 0)
+
     def test_drift_twin_collapses_into_its_own_event_not_the_first_row(self):
         a = self._row('RENATE__ea', 'GARDEN hosted by Remoto Rec', 0, artist='Atomlui')
         b = self._row('RENATE__eb', 'GREEN hosted by Handmade DJ', 1)
