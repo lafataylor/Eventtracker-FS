@@ -15,6 +15,7 @@ AdminEvent.post is exactly that read-then-write.
 These tests use TransactionTestCase so worker threads are not hidden
 inside TestCase's open transaction.
 """
+import gc
 import tempfile
 import threading
 import time
@@ -23,6 +24,7 @@ from unittest.mock import patch
 
 import jwt
 from django.db import OperationalError, close_old_connections, connection, transaction
+from django.db.backends.sqlite3.base import DatabaseWrapper
 from django.test import TransactionTestCase
 
 from c_admin.models import Account, Logs
@@ -32,6 +34,7 @@ from event.models import Event
 from event.sqlite_concurrency import (
     BUSY_TIMEOUT_MS,
     configure_sqlite_connection,
+    install_sqlite_concurrency,
     is_locked_error,
     retry_if_locked,
 )
@@ -67,6 +70,42 @@ class SqlitePragmaTests(TransactionTestCase):
         finally:
             raw.close()
         self.assertNotEqual(mode.lower(), 'wal')
+
+    def test_django_file_connection_uses_wal_after_gc(self):
+        """connection_created must still fire after install returns.
+
+        PR #250 connected a nested `_on_connect` with Django's default
+        weak=True. Nothing held the receiver, so gc.collect() dropped it
+        and live file DBs stayed in journal_mode=delete. Production
+        2026-12-27 (`65eba74`): connection_created had 0 live receivers.
+        """
+        install_sqlite_concurrency()
+        gc.collect()
+        path = Path(tempfile.mkdtemp()) / 'wal-signal.sqlite3'
+        wrapper = DatabaseWrapper({
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': str(path),
+            'OPTIONS': {'timeout': 20},
+            'TIME_ZONE': None,
+            'CONN_MAX_AGE': 0,
+            'CONN_HEALTH_CHECKS': False,
+            'AUTOCOMMIT': True,
+            'ATOMIC_REQUESTS': False,
+        }, alias='wal_signal_check')
+        try:
+            wrapper.ensure_connection()
+            with wrapper.cursor() as cursor:
+                cursor.execute('PRAGMA journal_mode')
+                mode = cursor.fetchone()[0]
+                cursor.execute('PRAGMA synchronous')
+                synchronous = cursor.fetchone()[0]
+                cursor.execute('PRAGMA busy_timeout')
+                timeout_ms = cursor.fetchone()[0]
+        finally:
+            wrapper.close()
+        self.assertEqual(str(mode).lower(), 'wal')
+        self.assertEqual(synchronous, 1)
+        self.assertEqual(timeout_ms, 20000)
 
 
 class LockedRetryTests(TransactionTestCase):
