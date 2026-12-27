@@ -218,7 +218,7 @@ class FirstFrameSmearRetryTests(SimpleTestCase):
         os.remove(save_path)
 
         try:
-            with mock.patch('c_admin.scraper.requests.get', return_value=response), \
+            with mock.patch('c_admin.media_fetch.media_get', return_value=response), \
                     mock.patch('c_admin.scraper.imageio.get_reader', return_value=reader), \
                     mock.patch('c_admin.scraper.os.remove'), \
                     _silence_scraper_logs():
@@ -267,7 +267,7 @@ class FirstFrameSmearRetryTests(SimpleTestCase):
         os.remove(save_path)
 
         try:
-            with mock.patch('c_admin.scraper.requests.get', return_value=response), \
+            with mock.patch('c_admin.media_fetch.media_get', return_value=response), \
                     mock.patch('c_admin.scraper.imageio.get_reader', return_value=FakeReader()), \
                     mock.patch('c_admin.scraper.os.remove'), \
                     mock.patch('c_admin.scraper.download_and_save_image') as dl_img, \

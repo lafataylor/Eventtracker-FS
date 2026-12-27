@@ -481,7 +481,7 @@ class MediaRetryTests(TestCase):
             calls.append(url)
             raise OSError('cdn down')
 
-        with mock.patch('c_admin.scraper.requests.get', side_effect=boom), \
+        with mock.patch('c_admin.media_fetch.media_get', side_effect=boom), \
                 mock.patch('c_admin.scrape_speed.time.sleep') as slept, \
                 mock.patch.dict(os.environ, _env(), clear=False):
             with self.assertRaises(OSError):

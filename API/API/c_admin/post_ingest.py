@@ -48,9 +48,11 @@ def fast_download(url, save_path, timeout=SLIDE_DOWNLOAD_TIMEOUT):
 
     Raises on failure; mirror_slides skips that slide and keeps the rest.
     """
-    import requests
+    from .media_fetch import media_get
 
-    response = requests.get(url, timeout=timeout)
+    # Same IPv4 CDN path as the nightly scraper. Add-by-URL runs on the
+    # same production host, which has no IPv6 route. 2026-12-27.
+    response = media_get(url, timeout=timeout)
     response.raise_for_status()
     with open(save_path, 'wb') as handle:
         handle.write(response.content)

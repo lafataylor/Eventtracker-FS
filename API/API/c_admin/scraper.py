@@ -746,7 +746,11 @@ def download_and_save_image(url, save_path):
 
 def _download_and_save_image_once(url, save_path):
     try:
-        response = requests.get(url, timeout=10)
+        from .media_fetch import media_get
+        # 2026-12-27: default requests.get follows AF_UNSPEC and dies with
+        # Network is unreachable on IPv6-only fna.fbcdn.net answers. The
+        # production host has no IPv6 route.
+        response = media_get(url, timeout=10)
         response.raise_for_status()
         
         os.makedirs(os.path.dirname(save_path), exist_ok=True)
@@ -861,7 +865,10 @@ def _download_and_save_first_frame_once(video_url, save_path, display_url=None):
     video_path = "/tmp/temp_video.mp4"
     reader = None
     try:
-        response = requests.get(video_url, stream=True, timeout=30)
+        from .media_fetch import media_get
+        # Same IPv4 path as image downloads: Reel mp4 URLs are on the same
+        # fna.fbcdn.net edges that failed with Network is unreachable.
+        response = media_get(video_url, stream=True, timeout=30)
         response.raise_for_status()
 
         with open(video_path, 'wb') as f:
@@ -947,6 +954,14 @@ def process_post(item, account, biography, externalUrl, last_fetched, *, link_ov
         caption = item.get("caption") or ""
         post_link = link_override or f"https://www.instagram.com/p/{shortcode}/"
 
+        # A media-download failure holds LastRun so this post is fetched
+        # again. Successful posts from the same account are blacklisted
+        # after labelling; skip them here so the retry night does not
+        # re-download and re-bill them. 2026-12-27.
+        if is_link_blacklisted(post_link):
+            log_step_completed(f"Skipping blacklisted post: {post_link}")
+            return []
+
         image_timestamp = convert_timestamp_to_float(timestamp)
         if image_timestamp is None:
             image_timestamp = parse_item_timestamp_to_float(timestamp)
@@ -987,7 +1002,14 @@ def process_post(item, account, biography, externalUrl, last_fetched, *, link_ov
                                           published_at=image_timestamp)
                 obj["parent_shortcode"] = shortcode
                 obj["link"] = post_link
-                download_and_save_image(image, save_path)
+                try:
+                    download_and_save_image(image, save_path)
+                except Exception as download_err:
+                    from .media_failures import note_media_failure
+                    note_media_failure(
+                        account, shortcode, post_link, image, download_err,
+                    )
+                    raise
                 imageObjects.append(obj)
                 slides_added += 1
                 logger.info(
@@ -1015,7 +1037,14 @@ def process_post(item, account, biography, externalUrl, last_fetched, *, link_ov
             obj = create_image_object(imageUrl, caption, biography, externalUrl, shortcode,
                                       published_at=image_timestamp)
             obj["link"] = post_link
-            download_and_save_image(imageUrl, save_path)
+            try:
+                download_and_save_image(imageUrl, save_path)
+            except Exception as download_err:
+                from .media_failures import note_media_failure
+                note_media_failure(
+                    account, shortcode, post_link, imageUrl, download_err,
+                )
+                raise
             imageObjects.append(obj)
         elif item["type"] == "Video":
             # Prefer Apify's poster JPEG (displayUrl) over decoding frame 0 of
@@ -1051,12 +1080,30 @@ def process_post(item, account, biography, externalUrl, last_fetched, *, link_ov
                         poster_err, shortcode,
                     )
                     if not videoUrl:
+                        from .media_failures import note_media_failure
+                        note_media_failure(
+                            account, shortcode, post_link, displayUrl, poster_err,
+                        )
                         raise
-                    download_and_save_first_frame(
-                        videoUrl, save_path, display_url=displayUrl
-                    )
+                    try:
+                        download_and_save_first_frame(
+                            videoUrl, save_path, display_url=displayUrl
+                        )
+                    except Exception as frame_err:
+                        from .media_failures import note_media_failure
+                        note_media_failure(
+                            account, shortcode, post_link, videoUrl, frame_err,
+                        )
+                        raise
             else:
-                download_and_save_first_frame(videoUrl, save_path)
+                try:
+                    download_and_save_first_frame(videoUrl, save_path)
+                except Exception as frame_err:
+                    from .media_failures import note_media_failure
+                    note_media_failure(
+                        account, shortcode, post_link, videoUrl, frame_err,
+                    )
+                    raise
             imageObjects.append(obj)
             
     except Exception as e:
@@ -1251,6 +1298,8 @@ def clean_scrape_using_apify(account: str, output_file_path: str, enable_stories
 
         last_fetched = fetch_last_run(account)
         imageObjects = []
+        from .media_failures import reset_account
+        reset_account(account)
 
         if enable_feed:
             runDos = call_actor(
@@ -1298,8 +1347,8 @@ def clean_scrape_using_apify(account: str, output_file_path: str, enable_stories
 def scrape_using_apify(account: str, output_file_name: str, output_file_path: str, count: int = 0, last_fetched: str = 0, enable_stories: bool = True, enable_feed: bool = True):
     def download_and_save_image(url, save_path, last_fetched):
         try:
-            # Send a GET request to the URL
-            response = requests.get(url)
+            from .media_fetch import media_get
+            response = media_get(url)
 
             # Check if the request was successful (status code 200)
             if response.status_code == 200:
@@ -1632,6 +1681,12 @@ def update_last_run(account_name):
     from .scrape_run_stats import run_db_write
 
     def _do():
+        from .media_failures import should_hold_last_run
+        # Media download failures must not move LastRun past the failed
+        # post: process_post drops anything older than last_fetched, so
+        # advancing here skipped the post forever. 2026-12-27.
+        if should_hold_last_run(account_name):
+            return
         try:
             last_run_obj = LastRun.objects.get(account=account_name)
             last_run_obj.last_run = timezone.now().timestamp()
