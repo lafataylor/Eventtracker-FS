@@ -305,6 +305,37 @@ class SamePostRedundancyTests(TestCase):
             self._sig('weekly session', date(2026, 9, 1)),
             self._sig('weekly session', date(2026, 9, 8))))
 
+    def test_weekday_prefix_on_the_same_post_is_the_same_event(self):
+        # 2026-12-17 / run 580, sofarsoundsla DhCBAQ7nsUY, events 105299 and
+        # 105300. distinctive_titles is False because "thursday" is leftover
+        # on one side (token_sort of the cores is 80, and partial overlap
+        # refuses a subset). Same post, same night: one title merely
+        # prepends the weekday.
+        from event.dedupe import distinctive_titles, same_post_is_redundant
+        a = self._sig('thursday winter series with visa')
+        b = self._sig('winter series with visa')
+        self.assertFalse(distinctive_titles(a, b))
+        self.assertTrue(same_post_is_redundant(a, b))
+
+    def test_weekday_prefix_on_different_dates_stays_distinct(self):
+        from datetime import date
+        from event.dedupe import same_post_is_redundant
+        self.assertFalse(same_post_is_redundant(
+            self._sig('thursday winter series with visa', date(2026, 12, 17)),
+            self._sig('winter series with visa', date(2026, 12, 19))))
+
+    def test_early_and_late_sets_on_one_post_stay_distinct(self):
+        from event.dedupe import same_post_is_redundant
+        self.assertFalse(same_post_is_redundant(
+            self._sig('night market early'),
+            self._sig('night market late')))
+
+    def test_different_headliners_on_one_post_stay_distinct(self):
+        from event.dedupe import same_post_is_redundant
+        self.assertFalse(same_post_is_redundant(
+            self._sig('garden hosted by remoto rec'),
+            self._sig('green hosted by handmade dj')))
+
 
 class SamePostAsymmetryTests(TestCase):
     """A nameless row next to a named one on a DIFFERENT day must queue for

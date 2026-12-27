@@ -86,12 +86,15 @@ class CoverOutroGuardTests(TestCase):
             slide_urls=["cover.jpg", "fly1.jpg", "cosas.jpg", "outro.jpg"])
         ojala = payloads[0]
         self.assertEqual(ojala["name"], "Ojala")
-        self.assertIsNone(ojala["orig_thumb"])
-        self.assertIsNone(ojala["sourceSlideIndex"])
+        # Guard still drops the cover assignment. The saved row keeps a
+        # fallback upload so the card is not a grey box (2026-12-17).
+        self.assertIsNone(cleared.events[0].source_slide_index)
+        self.assertIsNotNone(ojala["orig_thumb"])
+        self.assertNotEqual(ojala["orig_thumb"], "cosas.jpg")
         self.assertEqual(payloads[1]["orig_thumb"], "cosas.jpg")
         self.assertEqual(payloads[1]["sourceSlideIndex"], 2)
 
-    def test_cleared_roundup_index_does_not_fall_back_to_the_cover(self):
+    def test_cleared_roundup_index_does_not_steal_the_sibling_flyer(self):
         extraction = PostExtraction(post_type="roundup", events=[
             mk_event(event_name="Txoko Brekky", source_slide_index=None),
             mk_event(event_name="Ojala", source_slide_index=8),
@@ -100,8 +103,9 @@ class CoverOutroGuardTests(TestCase):
         payloads = build_payloads(
             extraction, shortcode="DgycaOejo0N", post_link="L", slide_urls=urls)
         txoko = next(p for p in payloads if p["name"] == "Txoko Brekky")
-        self.assertIsNone(txoko["orig_thumb"])
-        self.assertNotEqual(txoko["orig_thumb"], urls[0])
+        self.assertIsNotNone(txoko["orig_thumb"])
+        self.assertIn(txoko["orig_thumb"], urls)
+        self.assertNotEqual(txoko["orig_thumb"], urls[8])
 
     def test_shown_zero_is_kept_when_the_cover_failed_to_mirror(self):
         # real_slide_indexes[0] == 1: the cover upload failed, so the first
@@ -413,12 +417,16 @@ class SlideVerifyTests(TestCase):
         result = assign_roundup_slides(
             client, extraction, ["cover", "a", "b"], shortcode="short")
         self.assertEqual(client.beta.chat.completions.parse.call_count, 0)
-        self.assertIsNone(result.events[0].source_slide_index)
+        # Cover assignment is still cleared, then a fallback slide is kept
+        # so the saved event is not a blank thumb (2026-12-17).
+        self.assertIsNotNone(result.events[0].source_slide_index)
+        self.assertNotEqual(result.events[0].source_slide_index, 2)
         self.assertEqual(result.events[1].source_slide_index, 2)
         payloads = build_payloads(
             result, shortcode="short", post_link="L",
             slide_urls=["cover", "a", "b"])
-        self.assertIsNone(payloads[0]["orig_thumb"])
+        self.assertIsNotNone(payloads[0]["orig_thumb"])
+        self.assertNotEqual(payloads[0]["orig_thumb"], "b")
         self.assertEqual(payloads[1]["orig_thumb"], "b")
 
     def test_setting_off_skips_verify_on_a_long_roundup(self):
@@ -436,14 +444,19 @@ class SlideVerifyTests(TestCase):
                     real_slide_indexes=list(range(20)))
         self.assertEqual(client.beta.chat.completions.parse.call_count, 0)
         by_name = {ev.event_name: ev.source_slide_index for ev in result.events}
-        self.assertIsNone(by_name["Ojala"])
+        # Cover pick is cleared, then a fallback slide from this post is kept.
+        self.assertIsNotNone(by_name["Ojala"])
+        self.assertNotEqual(by_name["Ojala"], 10)
         self.assertEqual(by_name["Kept"], 10)
         # No flyer read, so a last-slide claim is kept and warned about.
         self.assertEqual(by_name["Outro"], 19)
         joined = "\n".join(logs.output)
         self.assertIn("Outro", joined)
         self.assertIn("landed on slide 19", joined)
-        self.assertNotIn("Ojala", joined)
+        # Fallback may restore the original cover claim so the card is not
+        # blank; that still warns, which is how a cover thumb is spotted.
+        if by_name["Ojala"] in (0, 19):
+            self.assertIn("Ojala", joined)
 
 
 class FlyerOnFirstSlideTests(TestCase):
@@ -570,3 +583,90 @@ class FlyerOnFirstSlideTests(TestCase):
         txoko = next(ev for ev in result.events if ev.event_name == "Txoko Brekky")
         self.assertEqual(txoko.source_slide_index, 16)
         self.assertNotEqual(txoko.source_slide_index, 0)
+
+
+class ClearedSlideThumbFallbackTests(TestCase):
+    """2026-12-17 / run 580, sofarsoundsla DhCBAQ7nsUY.
+
+    All 12 slides uploaded. Slide verification cleared both picks (0 and 5)
+    to None, and build_payloads stored orig_thumb=None. The public cards
+    then rendered as blank grey boxes. A cleared pick must still keep a
+    thumbnail from that post's uploaded slides.
+    """
+
+    def _photo_reads(self, n=12):
+        # Recap photos: verification does not see a printed event title, so
+        # a claimed index cannot be confirmed or rematched.
+        return {
+            i: _read(i, None, flyer=False)
+            for i in range(n)
+        }
+
+    def test_dhcbaq7nsuy_cleared_picks_keep_a_thumbnail(self):
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Thursday Winter Series with Visa",
+                     source_slide_index=0, start_date="12-17-2026"),
+            mk_event(event_name="Winter Series with Visa",
+                     source_slide_index=5, start_date="12-17-2026"),
+        ])
+        n = 12
+        urls = [f"DhCBAQ7nsUY__{i}.jpg" for i in range(n)]
+        reads = self._photo_reads(n)
+        cleared, corrections = correct_slide_assignments(extraction, reads, n)
+        # Guard: verification really does drop both picks on unread photos.
+        self.assertEqual(
+            [ev.source_slide_index for ev in cleared.events], [None, None])
+        self.assertIn(("Thursday Winter Series with Visa", 0, None), corrections)
+        self.assertIn(("Winter Series with Visa", 5, None), corrections)
+
+        catalog = reads
+
+        def side_effect(**kwargs):
+            indexes = _labels(kwargs["messages"][0]["content"])
+            slides = [catalog.get(i) or _read(i, None, flyer=False)
+                      for i in indexes]
+            return _completion(SlideReadBatch(slides=slides))
+
+        result = assign_roundup_slides(
+            _client(side_effect), extraction, urls, shortcode="DhCBAQ7nsUY",
+            real_slide_indexes=list(range(n)))
+        payloads = build_payloads(
+            result, shortcode="DhCBAQ7nsUY", post_link="L", slide_urls=urls,
+            real_slide_indexes=list(range(n)))
+        self.assertEqual(len(payloads), 2)
+        thumbs = [p["orig_thumb"] for p in payloads]
+        self.assertTrue(all(thumbs), thumbs)
+        for thumb in thumbs:
+            self.assertIn(thumb, urls)
+        # Distinct fallbacks so identical-thumb series collapse cannot hide
+        # one of the two saved rows behind the other.
+        self.assertEqual(len(set(thumbs)), 2)
+
+    def test_cleared_roundup_index_uses_an_uploaded_slide_not_a_blank(self):
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Txoko Brekky", source_slide_index=None),
+            mk_event(event_name="Ojala", source_slide_index=8),
+        ])
+        urls = [f"s{i}.jpg" for i in range(10)]
+        payloads = build_payloads(
+            extraction, shortcode="DgycaOejo0N", post_link="L", slide_urls=urls)
+        txoko = next(p for p in payloads if p["name"] == "Txoko Brekky")
+        ojala = next(p for p in payloads if p["name"] == "Ojala")
+        self.assertIsNotNone(txoko["orig_thumb"])
+        self.assertIn(txoko["orig_thumb"], urls)
+        self.assertEqual(ojala["orig_thumb"], urls[8])
+        self.assertNotEqual(txoko["orig_thumb"], ojala["orig_thumb"])
+
+    def test_fallback_does_not_steal_a_sibling_flyer(self):
+        extraction = PostExtraction(post_type="roundup", events=[
+            mk_event(event_name="Ojala", source_slide_index=None),
+            mk_event(event_name="Cosas", source_slide_index=2),
+        ])
+        payloads = build_payloads(
+            extraction, shortcode="short", post_link="L",
+            slide_urls=["cover", "a", "b"])
+        by_name = {p["name"]: p for p in payloads}
+        self.assertEqual(by_name["Cosas"]["orig_thumb"], "b")
+        self.assertIsNotNone(by_name["Ojala"]["orig_thumb"])
+        self.assertNotEqual(
+            by_name["Ojala"]["orig_thumb"], by_name["Cosas"]["orig_thumb"])

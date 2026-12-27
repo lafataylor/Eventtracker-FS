@@ -398,7 +398,11 @@ def same_post_is_redundant(a, b):
     while a false "redundant" hides a real event.
     """
     if a['name'] and b['name']:
-        if not distinctive_titles(a, b):
+        # Cross-post distinctive_titles stays strict: a leftover weekday
+        # makes "thursday winter series visa" a partial of "winter series
+        # visa" (DhCBAQ7nsUY, 2026-12-17). Same post, same night, that
+        # leftover is the same listing.
+        if not (distinctive_titles(a, b) or same_post_near_titles(a, b)):
             return False        # two different named events in one post
     elif (a['name'] or b['name']) and a['date'] and b['date'] \
             and a['date'] != b['date']:
@@ -830,6 +834,38 @@ def mixed_review_evidence(a, b):
     return (same_place(a, b)
             or flyers_somewhat_similar(a, b)
             or lineups_share_some_names(a, b))
+
+
+# Weekday words that extraction prepends from a caption ("on a Thursday")
+# without naming a different event. Compared after title_cores so venue
+# filler is already gone. Plural forms catch "Thursdays" series titles
+# only when the REST of the title still agrees.
+_SAME_POST_WEEKDAYS = frozenset({
+    'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday',
+    'sunday', 'mondays', 'tuesdays', 'wednesdays', 'thursdays', 'fridays',
+    'saturdays', 'sundays',
+    'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo',
+})
+
+
+def same_post_near_titles(a, b):
+    """True when two titles from one post differ only by a weekday word.
+
+    Used only by same_post_is_redundant. Cross-post matching still goes
+    through distinctive_titles, which treats a leftover token as a
+    different title (owner 2026-12-13). Remaining cores must still be a
+    real name: stripping the weekday off "Thursday" / "Friday" leaves
+    nothing, and those stay distinct.
+    """
+    na, nb = a.get('name') or '', b.get('name') or ''
+    if not (na and nb):
+        return False
+    ca, cb = title_cores(a, b)
+    ta = [tok for tok in (ca or '').split() if tok not in _SAME_POST_WEEKDAYS]
+    tb = [tok for tok in (cb or '').split() if tok not in _SAME_POST_WEEKDAYS]
+    if len(ta) < 2 or len(tb) < 2:
+        return False
+    return set(ta) == set(tb)
 
 
 def distinctive_titles(a, b):
