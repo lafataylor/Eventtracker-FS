@@ -44,6 +44,7 @@ import unicodedata
 from django.db import IntegrityError, transaction
 
 from event.fingerprint import fingerprint_flyer_change
+from event.sqlite_concurrency import retry_if_locked
 
 
 def normalize_text(value):
@@ -221,7 +222,17 @@ def upsert_event(event_model, source_key, shortcode, slide_index, defaults,
     Race-safe: get_or_create is atomic, and a concurrent insert that loses the
     unique-constraint race is caught and converted to an update rather than
     aborting the whole batch with IntegrityError.
+
+    2026-12-27: concurrent scrape saves still hit SQLite locked errors.
+    Retry the whole upsert; the source_key makes a second pass safe.
     """
+    return retry_if_locked(
+        _upsert_event, event_model, source_key, shortcode, slide_index,
+        defaults, overwrite=overwrite)
+
+
+def _upsert_event(event_model, source_key, shortcode, slide_index, defaults,
+                  overwrite=False):
     if not source_key:
         obj = event_model.objects.create(**defaults)
         fingerprint_flyer_change(obj, None)

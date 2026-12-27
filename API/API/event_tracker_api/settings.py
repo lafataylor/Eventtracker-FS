@@ -105,6 +105,11 @@ DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': BASE_DIR / 'db.sqlite3',
+        # Seconds. Python's sqlite3 timeout is the busy handler; keep it
+        # aligned with event.sqlite_concurrency.BUSY_TIMEOUT_MS. 2026-12-27.
+        'OPTIONS': {
+            'timeout': 20,
+        },
     }
 }
 

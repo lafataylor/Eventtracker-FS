@@ -14,6 +14,7 @@ from .dedupe import event_signature, pair_reason_payload
 from .fingerprint import fingerprint_flyer_change
 from .ingest import (build_source_key, coerce_int, normalize_poster_name,
                      normalize_text, resolve_venue, upsert_event)
+from .sqlite_concurrency import retry_if_locked
 from django.db import transaction
 from django.db.models import Case, DateTimeField, F, Q, When
 from django.db.models.functions import Coalesce, Least
@@ -621,7 +622,7 @@ class AdminEvent(APIView):
 
         logger.debug("Event creation launch\n\n\n")
 
-        try:
+        def _create_events():
             saved_events = []
             # Per-batch ordinal counter, keyed by (shortcode, slide). Two events
             # extracted from the same carousel slide get distinct positional keys
@@ -858,6 +859,12 @@ class AdminEvent(APIView):
             logger.debug("Event created successfully.\n\n\n")
 
             return Success(data=saved_events, status=True)
+
+        try:
+            # Concurrent scrape workers + gunicorn share one SQLite file.
+            # A locked write used to become ServerProcessingError and drop
+            # the batch (2026-12-18). Retry the idempotent upsert. 2026-12-27.
+            return retry_if_locked(_create_events)
         except Exception as e:
             logger.debug("Error creating event: "+str(e)+"\n\n\n\n")
             print("Error creating event: ",str(e))
