@@ -82,6 +82,24 @@ def configure_sqlite_connection(raw, name=None):
     raw.execute('PRAGMA synchronous = NORMAL')
 
 
+def _on_connect(sender, connection, **kwargs):
+    """Configure a newly opened Django SQLite connection.
+
+    Module-level so the receiver outlives install_sqlite_concurrency().
+    Django's Signal.connect() defaults to weak=True; a nested function
+    was garbage-collected as soon as install returned, leaving live file
+    DBs in journal_mode=delete. Production 2026-12-27 (`65eba74`):
+    connection_created had 0 live receivers.
+    """
+    if connection.vendor != 'sqlite':
+        return
+    raw = getattr(connection, 'connection', None)
+    if raw is None:
+        return
+    configure_sqlite_connection(
+        raw, name=connection.settings_dict.get('NAME'))
+
+
 def install_sqlite_concurrency():
     """Patch Django's SQLite backend once per process.
 
@@ -91,17 +109,13 @@ def install_sqlite_concurrency():
     from django.db.backends.signals import connection_created
     from django.db.backends.sqlite3.base import DatabaseWrapper
 
-    def _on_connect(sender, connection, **kwargs):
-        if connection.vendor != 'sqlite':
-            return
-        raw = getattr(connection, 'connection', None)
-        if raw is None:
-            return
-        configure_sqlite_connection(
-            raw, name=connection.settings_dict.get('NAME'))
-
+    # weak=False keeps the receiver even if a future refactor nests it
+    # again. dispatch_uid makes a second install replace the same slot
+    # instead of stacking handlers. 2026-12-27.
     connection_created.connect(
-        _on_connect, dispatch_uid='event_sqlite_concurrency',
+        _on_connect,
+        dispatch_uid='event_sqlite_concurrency',
+        weak=False,
     )
 
     if getattr(DatabaseWrapper, _IMMEDIATE_FLAG, False):
