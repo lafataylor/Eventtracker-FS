@@ -1165,7 +1165,7 @@ class MonthlyWeekdayCadenceTests(TestCase):
         self.assertRegex(
             text,
             r"last Sunday|Last Sundays",
-            msg="prompt must teach last-Sunday monthly bio cadence",
+            msg="prompt must teach last-Sunday monthly flyer/caption cadence",
         )
 
     def test_prompt_says_server_keeps_one_listing_not_clones(self):
@@ -1340,3 +1340,187 @@ class DualStartTimeTests(TestCase):
         self.assertEqual(p["startTime"], "6:00 PM")
         self.assertEqual(p["secondStartTime"], "9:00 PM")
         self.assertIsNone(p["endTime"])
+
+
+# Production repro 2026-12-27 / event 101187: vibew.losangeles posted a
+# meme selfie (DgaR07wmzK7, "WAKE UP DIVA ITS GRATITUESDAY") and the
+# extractor invented the monthly jam from the account bio, including a
+# last-Sunday date the post never announced.
+VIBEW_BIO = (
+    "Monthly Open Soul/HipHop/Jazz Jam Session\n"
+    "Last Sundays @generalleesla\n"
+    "See u in January :*"
+)
+GRATITUESDAY_CAPTION = "wake up diva! it's #gratituesday 🧃"
+
+
+def _vibew_bio_bleed_extraction():
+    """The invented listing from event 101187, as the model returned it."""
+    return PostExtraction(
+        post_type="recurring",
+        events=[mk_event(
+            event_name="VIBEwLA Monthly Open Soul/HipHop/Jazz Jam Session",
+            start_date="12-27-2026",
+            venue="General Lee's",
+            city="Los Angeles",
+            recurrence="monthly",
+            recurrence_ordinal="last",
+            recurrence_weekday="sunday",
+            metro="Los Angeles",
+        )],
+    )
+
+
+class BioBleedPromptTests(TestCase):
+    """Bio is supporting metadata. It must not invent an event or a date
+    when the post itself is not an announcement (event 101187)."""
+
+    def test_prompt_forbids_inventing_an_event_or_date_from_the_bio(self):
+        from c_admin.extraction import PROMPT
+        self.assertRegex(
+            PROMPT,
+            r"101187|DgaR07wmzK7|GRATITUESDAY|gratituesday",
+            msg="prompt should cite the vibew meme / bio-bleed repro",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"supporting metadata|bio is (only|strictly)|"
+            r"Instagram bio is SUPPORTING",
+            msg="prompt must say the bio is supporting metadata only",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"never (use|invent).{0,80}bio|bio.{0,80}never|"
+            r"cannot (invent|compute).{0,40}(event|date)|"
+            r"do not (invent|compute).{0,60}(from )?(the )?bio",
+            msg="prompt must forbid inventing an event or date from the bio",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"is_event\s*=\s*false|is_event=false",
+            msg="prompt must tell the model to set is_event=false",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"meme|selfie|joke",
+            msg="prompt should name meme / selfie non-event posts",
+        )
+
+    def test_prompt_still_allows_bio_venue_and_link_when_post_announces(self):
+        from c_admin.extraction import PROMPT
+        self.assertRegex(
+            PROMPT,
+            r"venue.{0,40}(address|city)|address.{0,40}city|"
+            r"link[- ]in[- ]bio",
+            msg="prompt must keep bio venue/address/city/link-in-bio uses",
+        )
+        self.assertRegex(
+            PROMPT,
+            r"when the post (itself )?(announces|is an event)|"
+            r"only when.{0,40}(caption|flyer|image).{0,40}(event|announce)",
+            msg="bio metadata is allowed only when the post announces an event",
+        )
+
+
+class BioBleedGuardTests(TestCase):
+    """Deterministic backstop: if the model still copies the bio onto a
+    non-event caption, hide the listing. Flyer posts that only needed the
+    bio for venue or tickets still list."""
+
+    def test_meme_post_invented_from_vibew_bio_is_not_an_event(self):
+        from c_admin.extraction import apply_bio_bleed_guard
+        result = apply_bio_bleed_guard(
+            _vibew_bio_bleed_extraction(),
+            caption=GRATITUESDAY_CAPTION,
+            biography=VIBEW_BIO,
+        )
+        event = result.events[0]
+        self.assertFalse(event.is_event)
+        self.assertIsNone(event.recurrence)
+        self.assertIsNone(event.recurrence_ordinal)
+        self.assertIsNone(event.recurrence_weekday)
+
+    def test_extract_events_applies_bio_bleed_guard(self):
+        client = mock_openai(_vibew_bio_bleed_extraction())
+        result = extract_events(
+            client, ["http://meme.jpg"],
+            caption=GRATITUESDAY_CAPTION,
+            biography=VIBEW_BIO,
+            post_date="2026-12-01T20:00:00.000Z",
+        )
+        self.assertFalse(result.events[0].is_event)
+
+    def test_announced_jam_keeps_venue_and_ticket_link_from_bio(self):
+        from c_admin.extraction import apply_bio_bleed_guard
+        extraction = PostExtraction(
+            post_type="single",
+            events=[mk_event(
+                event_name="Open Soul Jam Session",
+                start_date="12-27-2026",
+                start_time="7:00 PM",
+                venue="General Lee's",
+                address="Los Angeles",
+                city="Los Angeles",
+                ticket_link="https://example.com/jam-tickets",
+                link_in_bio=True,
+                metro="Los Angeles",
+            )],
+        )
+        result = apply_bio_bleed_guard(
+            extraction,
+            caption="This Sunday 7pm — open jam. Tickets link in bio.",
+            biography=VIBEW_BIO + "\nTickets https://example.com/jam-tickets",
+        )
+        event = result.events[0]
+        self.assertTrue(event.is_event)
+        self.assertEqual(event.venue, "General Lee's")
+        self.assertEqual(event.city, "Los Angeles")
+        self.assertEqual(event.ticket_link, "https://example.com/jam-tickets")
+        self.assertEqual(event.start_date, "12-27-2026")
+
+    def test_flyer_only_empty_caption_keeps_bio_assisted_venue(self):
+        # Caption-less flyer posts are common. Empty caption is not proof
+        # the image failed to announce the night, so the guard must leave
+        # a bio-filled venue on a dated listing.
+        from c_admin.extraction import apply_bio_bleed_guard
+        extraction = PostExtraction(
+            post_type="single",
+            events=[mk_event(
+                event_name="Open Soul Jam Session",
+                start_date="12-27-2026",
+                start_time="8:00 PM",
+                venue="General Lee's",
+                city="Los Angeles",
+                metro="Los Angeles",
+            )],
+        )
+        result = apply_bio_bleed_guard(
+            extraction, caption="", biography=VIBEW_BIO)
+        event = result.events[0]
+        self.assertTrue(event.is_event)
+        self.assertEqual(event.venue, "General Lee's")
+        self.assertEqual(event.start_time, "8:00 PM")
+
+    def test_series_caption_keeps_listing_when_title_matches_bio(self):
+        from c_admin.extraction import apply_bio_bleed_guard
+        extraction = PostExtraction(
+            post_type="recurring",
+            events=[mk_event(
+                event_name="Monthly Open Soul/HipHop/Jazz Jam Session",
+                start_date="12-27-2026",
+                venue="General Lee's",
+                recurrence="monthly",
+                recurrence_ordinal="last",
+                recurrence_weekday="sunday",
+                metro="Los Angeles",
+            )],
+        )
+        result = apply_bio_bleed_guard(
+            extraction,
+            caption="Last Sunday jam session at General Lee's — see you there",
+            biography=VIBEW_BIO,
+        )
+        event = result.events[0]
+        self.assertTrue(event.is_event)
+        self.assertEqual(event.recurrence, "monthly")
+        self.assertEqual(event.venue, "General Lee's")
