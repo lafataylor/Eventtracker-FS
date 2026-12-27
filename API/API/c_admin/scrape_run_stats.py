@@ -7,7 +7,9 @@ process, so a second run does not share this state.
 
 SQLite allows one writer. Worker threads take `db_write_lock` around
 ORM writes and retry `database is locked`. The lock is re-entrant so a
-log write that itself logs does not deadlock the same thread.
+log write that itself logs does not deadlock the same thread. That lock
+is process-local: gunicorn event saves are a second writer, handled by
+WAL, BEGIN IMMEDIATE, and the busy wait in event.sqlite_concurrency.
 """
 import json
 import logging
@@ -179,17 +181,10 @@ def db_write_lock():
 
 def run_db_write(fn, *args, **kwargs):
     """Run `fn` under the write lock, retrying SQLite's locked error."""
-    from django.db import OperationalError
-    delay = 0.05
-    last = None
-    for attempt in range(6):
-        try:
-            with db_write_lock():
-                return fn(*args, **kwargs)
-        except OperationalError as exc:
-            last = exc
-            if 'locked' not in str(exc).lower() or attempt == 5:
-                raise
-            time.sleep(delay)
-            delay = min(delay * 2, 1.0)
-    raise last
+    from event.sqlite_concurrency import retry_if_locked
+
+    def _locked():
+        with db_write_lock():
+            return fn(*args, **kwargs)
+
+    return retry_if_locked(_locked)
