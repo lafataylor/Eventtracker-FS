@@ -240,13 +240,15 @@ class ExtractedEvent(BaseModel):
         default=None,
         description="For monthly weekday cadences only: which week of the "
                     "month ('first'..'fourth' or 'last'). Null otherwise. "
-                    "Example: bio 'Last Sundays' → last.")
+                    "Example: flyer/caption 'Last Sundays' → last. Bio "
+                    "cadence alone never fills this.")
     recurrence_weekday: Optional[Literal[
         "monday", "tuesday", "wednesday", "thursday",
         "friday", "saturday", "sunday"]] = Field(
         default=None,
         description="For monthly weekday cadences only: the weekday name. "
-                    "Null otherwise. Example: bio 'Last Sundays' → sunday.")
+                    "Null otherwise. Example: flyer/caption 'Last Sundays' → "
+                    "sunday. Bio cadence alone never fills this.")
     # Owner rule (2026-09-01): a tour announcement creates one event per stop,
     # and stops outside the served cities must be dropped rather than shown in
     # the posting account's feed. The CITY STRING cannot decide that — a
@@ -459,6 +461,11 @@ You are extracting event information from an Instagram post for a nightlife/even
 listing site. You are given ALL images of the post (a post may be a single image or \
 a multi-slide carousel), plus the caption and the account's Instagram bio.
 
+The Instagram bio is SUPPORTING METADATA only (venue address, city, \
+link-in-bio URL). Decide first whether THIS POST — the caption and/or the \
+image/flyer — announces a real, attendable event. The bio can never invent \
+an event, never supply the event title, and never compute a start_date.
+
 Return a PostExtraction:
 
 1) Classify post_type:
@@ -472,10 +479,11 @@ recurrence set to weekly/biweekly/monthly for cadence. The server keeps ONE \
 listing for that seed night and does not mint weekly/monthly clone rows \
 (promoters re-post each week; 2026-12-10). Do not enumerate future dates. \
 Set recurrence_until only if the post states an end date.
-   Recurring requires EXPLICIT cadence language in the flyer, caption, or bio \
+   Recurring requires EXPLICIT cadence language in the flyer or caption \
 (e.g. "every Thursday", "every Sunday", "weekly", "biweekly", "monthly", \
 "Last Sundays", "first Friday of the month", "Thursdays", "cada jueves", \
-"todos los viernes", "semanal"). Present-tense open-hours vibes are NOT \
+"todos los viernes", "semanal"). Cadence that appears only in the bio does \
+NOT make this post recurring. Present-tense open-hours vibes are NOT \
 recurring: "doors are open", "we're open", "we're here", "come by", business \
 hours, or a venue that is generally open do not count — use "single" (or \
 is_event=false if it is not a dated event at all). Bio hours alone never make \
@@ -531,15 +539,16 @@ case: still prefer one listing (start_date = first day, end_date = last day \
 of the stated window). Do not expand into daily events; if you must mark \
 cadence use recurrence="daily" with recurrence_until, knowing the server \
 keeps a single spanning card.
-   Monthly weekday cadence (2026-12-01, vibew "Last Sundays" bio): when the \
-flyer, caption, or bio says an nth weekday of each month — "Last Sundays", \
-"last Sunday of the month", "first Friday", "second Saturday" — set \
-recurrence="monthly", recurrence_ordinal to first/second/third/fourth/last, \
+   Monthly weekday cadence (2026-12-01, vibew "Last Sundays"): when the \
+flyer or caption of THIS post says an nth weekday of each month — "Last \
+Sundays", "last Sunday of the month", "first Friday", "second Saturday" — \
+set recurrence="monthly", recurrence_ordinal to first/second/third/fourth/last, \
 and recurrence_weekday to the weekday name (sunday, monday, …). Set \
 start_date to the next real occurrence of that pattern on or after the \
 publish/anchor date (a true last Sunday, first Friday, etc.). Do NOT invent \
-a mid-month date or a wrong weekday. The server keeps that ONE seed listing \
-and does not mint later-month clones from ordinal+weekday.
+a mid-month date or a wrong weekday. Do NOT compute that date from the bio \
+when the post itself does not announce the series. The server keeps that ONE \
+seed listing and does not mint later-month clones from ordinal+weekday.
    Plain monthly (same date each month, no weekday rule) leaves \
 recurrence_ordinal and recurrence_weekday null.
    Do NOT split a single event into multiple events just because it spans slides.
@@ -592,6 +601,19 @@ there") does not keep the recap slides, and it is not itself an event \
 unless a slide actually prints that upcoming night.
    Do NOT treat a recurring series title as a recap. "Throwback Thursdays", \
 "every Thursday", and "Thursdays" are cadence, not a lookback.
+   Bio-bleed / meme posts are NOT events (2026-12-27, vibew.losangeles / \
+event 101187, post DgaR07wmzK7): a meme, selfie, joke, or caption like \
+"WAKE UP DIVA ITS GRATITUESDAY" / "wake up diva! it's #gratituesday" does \
+not announce a night to attend. If the image and caption are not an event \
+announcement, set is_event=false even when the account bio names a series, \
+a venue, or a cadence ("Monthly Open Soul/HipHop/Jazz Jam Session", \
+"Last Sundays @generalleesla"). Never copy the bio title into event_name, \
+never fill venue from the bio, and never compute start_date from bio \
+cadence ("last Sunday of December") for a non-event post. A bio pause \
+note such as "See u in January" is further proof the series is not \
+happening on this post. The bio may fill venue address, city, or the \
+link-in-bio URL only when the post itself (caption or image/flyer) \
+announces an actual event.
 
 2) source_slide_index (critical for carousels — 2026-12-05 / LAF-187, \
 la_freebies DgWEe8mI4Ez Santa Cruise 13→14 and Holiday Nights↔Concert 8↔9):
@@ -679,7 +701,8 @@ a venue or room (club / bar / theatre / lounge / warehouse / named space in the 
 handle, display name, or bio — e.g. clubteegee, sound_nightclub), put that place's \
 real name in venue. Prefer a spelled name from the flyer, bio, or display name \
 over the raw handle. Never invent a venue for a DJ, promoter, collective, media, \
-or personal account — leave venue null when unsure.
+or personal account — leave venue null when unsure. Use the bio for venue \
+address or city only when the post itself announces an actual event.
 artist_handles: one entry per artists[] item (same order). Fill a handle only \
 when the post clearly ties it to that artist (caption "Name (@handle)", flyer \
 "Name @handle", or the artist name itself is the @handle shown). Leave "" when \
@@ -687,7 +710,8 @@ unknown. Do NOT put host / promoter / venue / ticket / friend @mentions here.
 
 link_in_bio is true only if the image/caption says something like "link in \
 bio" (ignore the bio for that flag). If link_in_bio is true, use the bio URL as \
-ticket_link.
+ticket_link. That bio URL is supporting metadata for an announced event; it \
+does not make a meme or non-event post into a listing.
 
 {metro_guidance}
 
@@ -746,7 +770,8 @@ ticket_link/rsvp_required — never offerings.
 Caption:
 {caption}
 
-Instagram bio:
+Instagram bio (supporting metadata only — venue address, city, link-in-bio; \
+never a source for inventing an event or computing a date):
 {biography} {external_url}
 """
 
@@ -1070,7 +1095,11 @@ def _extract_events_once(client, image_urls, caption="", biography="",
     if not isinstance(parsed, PostExtraction):
         parsed = PostExtraction.model_validate(parsed.model_dump())
     anchored = apply_relative_date_anchor(parsed, post_date=post_date, caption=caption)
-    return apply_dual_start_time_guard(anchored, caption=caption)
+    timed = apply_dual_start_time_guard(anchored, caption=caption)
+    # 2026-12-27 / event 101187: a meme caption plus a series bio invented
+    # a last-Sunday jam. Hide listings whose title came from the bio when
+    # the caption itself does not announce a night.
+    return apply_bio_bleed_guard(timed, caption=caption, biography=biography)
 
 
 def _rebase_chunk_local_indexes(extraction, start, end):
@@ -1828,6 +1857,105 @@ def apply_dual_start_time_guard(extraction, caption=""):
             changed = True
         else:
             new_events.append(ev)
+    if not changed:
+        return extraction
+    return extraction.model_copy(update={"events": new_events})
+
+
+# Caption language that means THIS post is announcing a night. Used by the
+# bio-bleed guard (event 101187): a meme caption has none of these, so a
+# title copied from the account bio can be hidden. Weekday names use word
+# boundaries so "gratituesday" does not count as Tuesday.
+_CAPTION_ANNOUNCES_EVENT_RE = re.compile(
+    r"("
+    r"\b(?:tonight|today|tomorrow|this evening|this afternoon|this weekend)\b|"
+    r"\b(?:doors|tickets?|tix|rsvp|link in bio)\b|"
+    r"\b\d{1,2}(?:[:.]\d{2})?\s*[ap]m\b|"
+    r"\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b|"
+    r"\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|"
+    r"july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|"
+    r"dec(?:ember)?)\s+\d{1,2}\b|"
+    r"\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?\b|"
+    r"\b(?:last|first|second|third|fourth)\s+"
+    r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?\b|"
+    r"\b(?:jam session|live at|join us|see you (?:there|sunday|tonight)|"
+    r"pull up|come through)\b"
+    r")",
+    re.IGNORECASE,
+)
+_HASHTAG_OR_MENTION_RE = re.compile(r"[#@]\w+")
+_URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
+
+
+def caption_announces_event(caption):
+    """True when the caption itself looks like an event announcement."""
+    if not caption:
+        return False
+    return bool(_CAPTION_ANNOUNCES_EVENT_RE.search(str(caption)))
+
+
+def _caption_has_non_announcement_prose(caption):
+    """True when the caption has real words that are not an announcement.
+
+    Empty, emoji-only, and hashtag-only captions stay unknown: many flyer
+    posts look like that, and the image may still be the announcement.
+    """
+    if not caption or caption_announces_event(caption):
+        return False
+    text = _HASHTAG_OR_MENTION_RE.sub(" ", str(caption))
+    text = _URL_RE.sub(" ", text)
+    letters = re.sub(r"[^A-Za-z]+", "", text)
+    return len(letters) >= 8
+
+
+def _event_title_grounded_in_bio(event, biography):
+    """True when most of the extracted title's tokens also appear in the bio."""
+    name_tokens = _title_tokens(getattr(event, "event_name", None))
+    bio_tokens = set(_title_tokens(biography))
+    if len(name_tokens) < 2 or not bio_tokens:
+        return False
+    overlap = [tok for tok in name_tokens if tok in bio_tokens]
+    return len(overlap) >= 2 and (len(overlap) / float(len(name_tokens))) >= 0.5
+
+
+def apply_bio_bleed_guard(extraction, caption="", biography=""):
+    """Hide listings invented from the account bio on a non-event caption.
+
+    2026-12-27 / event 101187 (vibew.losangeles, post DgaR07wmzK7): the
+    image was a meme selfie ("WAKE UP DIVA ITS GRATITUESDAY") and the
+    caption was "wake up diva! it's #gratituesday". The model still
+    emitted the bio's monthly jam, venue General Lee's, and last Sunday
+    2026-12-27. Prompt is the primary fix; this catches a repeat when
+    the caption has prose that does not announce a night AND the title
+    is grounded in the bio.
+
+    Leaves the row alone when the caption announces an event, when the
+    caption is empty / hashtag-only (flyer-only posts), or when the
+    title is not taken from the bio (venue/link filled from bio on a
+    real flyer stays).
+    """
+    if (extraction is None or not extraction.events
+            or not biography
+            or not _caption_has_non_announcement_prose(caption)):
+        return extraction
+    new_events = []
+    changed = False
+    for ev in extraction.events:
+        if not ev.is_event or not _event_title_grounded_in_bio(ev, biography):
+            new_events.append(ev)
+            continue
+        logger.info(
+            "[BIO_BLEED] %r title grounded in bio on a non-event caption; "
+            "stored as not an event",
+            ev.event_name)
+        new_events.append(ev.model_copy(update={
+            "is_event": False,
+            "recurrence": None,
+            "recurrence_until": None,
+            "recurrence_ordinal": None,
+            "recurrence_weekday": None,
+        }))
+        changed = True
     if not changed:
         return extraction
     return extraction.model_copy(update={"events": new_events})
