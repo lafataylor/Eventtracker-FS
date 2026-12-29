@@ -158,8 +158,9 @@ class ExtractedEvent(BaseModel):
                     "only (printed genre words, program phrases like "
                     "'Hydration Station', 'Wellness Lounge'). Not artist/"
                     "person names, dates, times, venue, address, or ticket/"
-                    "free-entry/cover language (those have their own fields). "
-                    "Drop any tag that case-insensitively duplicates a genres "
+                    "cover language (those have their own fields). When this "
+                    "event itself is free, include the tag Free. Drop any tag "
+                    "that case-insensitively duplicates a genres "
                     "tag. Empty list if none.")
     genres: Optional[str] = Field(
         # LAF-154 (2026-12-04): middle path — flyer/caption grounding OR
@@ -209,7 +210,11 @@ class ExtractedEvent(BaseModel):
     state: Optional[str]
     country: Optional[str]
     overall_address: Optional[str] = Field(description="Full human-readable address.")
-    price: Optional[str] = Field(description="Price incl. currency symbol, or null.")
+    price: Optional[str] = Field(
+        description="Price incl. currency symbol, or null. When the flyer or "
+                    "caption says this event itself costs nothing, use Free. "
+                    "Do not set Free from freefall, a free mind, Free your "
+                    "mind, a prize such as a free tattoo, or the account name.")
     currency: Optional[str] = Field(description="e.g. MXN, USD, EUR, or null.")
     age_barrier: Optional[str] = Field(description="e.g. 18+, 21+, or null.")
     ticket_link: Optional[str]
@@ -270,6 +275,15 @@ class ExtractedEvent(BaseModel):
     recurrence_until: Optional[str] = Field(
         description="MM-DD-YYYY the series ends, if the post states one. Null "
                     "if open-ended.")
+    # Owner 2026-12-28: the Free check must see the words printed on this
+    # event's flyer even when name, price, and offerings drop them. This is
+    # copied in the same extraction call — not a second vision request — and
+    # is not saved on the event row.
+    flyer_text: Optional[str] = Field(
+        description="Visible words printed on THIS event's flyer, copied as "
+                    "read. Include a printed Free. Do not copy the account "
+                    "name, the bio, or a roundup cover that only says free "
+                    "things to do. Null if the flyer has no readable words.")
 
 
 class PostExtraction(BaseModel):
@@ -764,8 +778,20 @@ Lounge", "Pay What You Can Food Hall", "Family Portrait Studio".
 - Drop any offerings tag that case-insensitively duplicates a genres tag.
 - Do NOT dump the whole flyer into offerings. Artist/person names → artists \
 (or openers/hosts); dates/times → start_date/start_time; venue/address → venue/\
-address fields; ticket/free-entry/cover/RSVP language → price/age_barrier/\
+address fields; ticket/cover/RSVP language → price/age_barrier/\
 ticket_link/rsvp_required — never offerings.
+- LITERAL Free tag (owner 2026-12-28): when the flyer or caption says THIS \
+event itself costs nothing — e.g. "Free Circus Class Pop Up" or "free entry" \
+— set price to Free unless a paid price is printed, and include the tag Free \
+in offerings. Whole word only: "freefall" is not Free. Free must mean the \
+event costs nothing. "a free mind", "Free your mind", and a prize such as \
+"winner gets a free tattoo" do not count and must not set price Free. Do not \
+infer Free from the account name or bio (la_freebies, "Free things to do"). \
+On a roundup, Free printed for one event does not make the other events free.
+- flyer_text: copy the visible words printed on THIS event's flyer, as read, \
+including a printed Free. The server checks those words after you return, \
+even if you leave price empty. Do not copy the account name, the bio, or a \
+roundup cover that only says free things to do. Null if nothing is readable.
 
 Caption:
 {caption}
@@ -2332,6 +2358,166 @@ def ensure_literal_rave_genre(genres, caption=None):
     return _clip_tag_string(_join((["rave"] + tags)[:MAX_EXTRAPOLATED_TAGS]))
 
 
+# Owner 2026-12-28: whole-word "free" is not enough. The word must mean this
+# event costs nothing. freefall has no word boundary. "a free mind", "Free
+# your mind", and a prize such as "winner gets a free tattoo" are whole words
+# that do not make the event free. Account name / bio are never scanned.
+_FREE_WORD_RE = re.compile(r"\bfree\b", re.IGNORECASE)
+_FREE_NOT_ENTRY_RE = re.compile(
+    r"\bfree\s+your\s+mind\b"
+    r"|\ba\s+free\s+mind\b"
+    r"|\bfree\s+mind\b"
+    r"|\bfeel\s+free\b"
+    r"|(?:winner|winners|\bwin\b|prize|giveaway|raffle).{0,48}\bfree\b"
+    r"|\bfree\b.{0,24}\b(?:tattoo|prize|giveaway)\b"
+    r"|\bfree\s+(?:drinks?|food|parking|wifi|wi-fi|shots?|beer|wine|"
+    r"tacos?|pizza|snacks?)\b"
+    # Style or kindness, not a price: "free jazz", "free hugs".
+    r"|\bfree\s+(?:jazz|hugs?)\b",
+    re.IGNORECASE,
+)
+_FREE_ENTRY_RE = re.compile(
+    # Free on its own, including a line that is only Free.
+    r"(?:^|\n)\s*free\s*[!.]?\s*(?=$|\n)"
+    r"|^\s*free\s*[!.]?\s*$"
+    r"|\bfree\s+(?:entry|admission|entrance|event|show|concert|class|"
+    r"classes|night|party|screening|workshop|gig|performance|rides?)\b"
+    r"|\b(?:is|it's|its|are)\s+free\b"
+    r"|\bfree\s+with\s+rsvp\b"
+    r"|\bfree\s*[!.]+\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+_FREE_NAME_STOP = frozenset({
+    "class", "classes", "night", "party", "show", "event", "with", "from",
+    "this", "that", "pop", "the", "and",
+})
+_PAID_AMOUNT_RE = re.compile(r"\d")
+_ZERO_PRICE_RE = re.compile(r"^\$?0+(?:\.0+)?$")
+
+
+def _price_is_blank(price):
+    return price is None or str(price).strip() == ""
+
+
+def price_is_paid(price):
+    """True when price names a non-zero amount. Free / $0 are not paid."""
+    if _price_is_blank(price):
+        return False
+    raw = str(price).strip()
+    if _ZERO_PRICE_RE.match(raw.replace(" ", "")):
+        return False
+    if not _PAID_AMOUNT_RE.search(raw):
+        return False
+    # "Free before 11pm, $150 after" still has a paid tier — do not overwrite.
+    amounts = re.findall(r"\d+(?:\.\d+)?", raw)
+    return any(float(amount) != 0 for amount in amounts)
+
+
+def price_says_free(price):
+    """True when the stored price already means the event costs nothing."""
+    if _price_is_blank(price) or price_is_paid(price):
+        return False
+    raw = str(price).strip().lower()
+    if raw in {"free", "gratis", "entrada libre", "free entry", "0", "$0", "0.00"}:
+        return True
+    return bool(_FREE_WORD_RE.search(raw)) and text_says_free_entry(raw)
+
+
+def _event_name_tokens(event_name):
+    tokens = []
+    for raw in re.findall(r"[A-Za-z0-9]+", event_name or ""):
+        word = raw.lower()
+        if len(word) >= 3 and word not in _FREE_NAME_STOP:
+            tokens.append(word)
+    return tokens
+
+
+def free_in_front_of_event_name(text, event_name):
+    """True when Free sits just before this event's own name words.
+
+    "Free Circus Class" counts for Circus Pop-Up Class even in the middle of
+    a line. "free jazz" does not, because jazz is a style, not this name.
+    """
+    tokens = set(_event_name_tokens(event_name))
+    if not text or not tokens:
+        return False
+    words = re.findall(r"[A-Za-z0-9]+", str(text).lower())
+    for index, word in enumerate(words):
+        if word != "free":
+            continue
+        window = words[index + 1:index + 5]
+        if tokens.intersection(window):
+            return True
+    return False
+
+
+def text_says_free_entry(text, event_name=None):
+    """True when text says the event itself costs nothing.
+
+    Whole word only, and the phrase must mean free entry: Free on its own,
+    free entry, or Free in front of this event's name. Non-cost uses are
+    stripped first so a leftover free-entry phrase on the same flyer still
+    counts.
+    """
+    if not text:
+        return False
+    cleaned = _FREE_NOT_ENTRY_RE.sub(" ", str(text))
+    if not _FREE_WORD_RE.search(cleaned):
+        return False
+    if _FREE_ENTRY_RE.search(cleaned):
+        return True
+    return free_in_front_of_event_name(cleaned, event_name)
+
+
+def caption_for_this_event(caption, event_name, shared_caption=False):
+    """Roundup captions list several events. Only lines that name this event
+    can make THIS listing free. A single-event caption is used whole.
+    """
+    if not caption:
+        return ""
+    if not shared_caption:
+        return str(caption)
+    if not event_name or not str(event_name).strip():
+        return ""
+    needle = str(event_name).strip().lower()
+    kept = [
+        line for line in str(caption).splitlines()
+        if needle in line.lower()
+    ]
+    return "\n".join(kept)
+
+
+def event_says_free_entry(event, caption=None, shared_caption=False):
+    """Scan this event's own text. Never the account name or bio."""
+    chunks = [
+        getattr(event, "event_name", None),
+        getattr(event, "genres", None),
+        " ".join(getattr(event, "offerings", None) or []),
+        getattr(event, "price", None),
+        # Words the extraction call already read off this event's flyer.
+        # Event 106778: the model dropped Free from name, price, and
+        # offerings, and the class caption never repeated it.
+        getattr(event, "flyer_text", None),
+        caption_for_this_event(
+            caption, getattr(event, "event_name", None), shared_caption),
+    ]
+    if price_says_free(getattr(event, "price", None)):
+        return True
+    event_name = getattr(event, "event_name", None)
+    return any(text_says_free_entry(chunk, event_name) for chunk in chunks)
+
+
+def ensure_free_offering(offering, genres=None):
+    """Put the public Free chip on offerings so genre slots stay for styles."""
+    genre_tags = _split_comma_tags(genres)
+    if any(tag.lower() == "free" for tag in genre_tags):
+        return offering
+    tags = _split_comma_tags(offering)
+    if any(tag.lower() == "free" for tag in tags):
+        return _clip_tag_string(_join(tags))
+    return _clip_tag_string(_join(["Free"] + tags))
+
+
 # LAF-108 (2026-11-30): "ticket"/"tickets" are commerce language, not an
 # offering. Exact whole-tag match only — "tix" skipped (not common in data).
 # FE chip builders filter the same labels so old rows clean up on display.
@@ -2372,7 +2558,7 @@ def _today_mmddyyyy():
 def to_api_payload(event: ExtractedEvent, *, shortcode, slide_index, ordinal,
                    post_link, image_url, for_location=None, poster=None,
                    source_key=None, caption=None, poster_display_name=None,
-                   poster_business_category=None):
+                   poster_business_category=None, shared_caption=False):
     """Map one ExtractedEvent to the dict AdminEvent.post consumes.
 
     Replaces the ~60-line GPT->event mapping that was copy-pasted into four
@@ -2383,8 +2569,10 @@ def to_api_payload(event: ExtractedEvent, *, shortcode, slide_index, ordinal,
     account's AccountDetail enforce/fallback overrides — both of which are
     skipped entirely when poster is absent.
 
-    `caption` feeds artist-handle caption matching (LAF-152). Optional so
-    older callers stay compatible.
+    `caption` feeds artist-handle caption matching (LAF-152) and the Free
+    entry grab (owner 2026-12-28). Optional so older callers stay compatible.
+    `shared_caption` is true on a roundup: only caption lines that name this
+    event can mark it Free, so another night's "free bus rides" does not.
     """
     from .artist_instagram import (build_artist_instagram_entries,
                                    serialize_artist_instagram)
@@ -2392,6 +2580,16 @@ def to_api_payload(event: ExtractedEvent, *, shortcode, slide_index, ordinal,
     slide = slide_index if slide_index is not None else event.source_slide_index
     # LAF-186: caption whole-word "rave" forces the tag after normalize.
     genres = ensure_literal_rave_genre(normalize_genres(event.genres), caption)
+    # Owner 2026-12-28: Free is a public tag, stored on offerings so a real
+    # genre is not dropped to make room. Price Free is saved when empty.
+    offering = normalize_offerings(event.offerings, genres)
+    price = event.price
+    if (not price_is_paid(price)
+            and event_says_free_entry(
+                event, caption=caption, shared_caption=shared_caption)):
+        offering = ensure_free_offering(offering, genres)
+        if _price_is_blank(price):
+            price = "Free"
     artist_ig = serialize_artist_instagram(build_artist_instagram_entries(
         event.artists,
         getattr(event, 'artist_handles', None) or [],
@@ -2404,7 +2602,7 @@ def to_api_payload(event: ExtractedEvent, *, shortcode, slide_index, ordinal,
         "opener": _join(event.openers),
         "host": _join(event.hosts),
         "promoter": _join(event.promoters),
-        "offering": normalize_offerings(event.offerings, genres),
+        "offering": offering,
         "genres": genres,
         "startDate": event.start_date,
         "endDate": event.end_date,
@@ -2422,7 +2620,7 @@ def to_api_payload(event: ExtractedEvent, *, shortcode, slide_index, ordinal,
             "state": event.state,
             "country": event.country,
         },
-        "price": event.price,
+        "price": price,
         "ageBarrier": event.age_barrier,
         "ticket_link": event.ticket_link,
         "is_age_restricted": bool(event.age_barrier),

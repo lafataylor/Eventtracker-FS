@@ -297,6 +297,10 @@ def build_payloads(extraction, *, shortcode, post_link, slide_urls,
     # keying on a model-inferred anchor date would still risk drift duplicates.
     # Decision is made on the EXTRACTED events, not the post-expand list.
     multi_event = len(extraction.events) > 1
+    # A roundup caption names several nights. Free on one line must not
+    # mark every event in the post (owner 2026-12-28).
+    shared_caption = (
+        getattr(extraction, "post_type", None) == "roundup" and multi_event)
     # Keep payloads aligned with the events that survived slide-index checks —
     # metro / nodate filters zip the two lists and a length mismatch would
     # pair thumbs with the wrong rows.
@@ -361,6 +365,7 @@ def build_payloads(extraction, *, shortcode, post_link, slide_urls,
             caption=caption,
             poster_display_name=poster_display_name,
             poster_business_category=poster_business_category,
+            shared_caption=shared_caption,
             # A recurring series keeps positional keys even inside a roundup:
             # its rows are expanded in code from one seed (recurrence is
             # preserved on each copy), so their ordinals are stable and a
