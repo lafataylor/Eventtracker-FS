@@ -2380,7 +2380,11 @@ _FREE_ENTRY_RE = re.compile(
     r"classes|night|party|screening|workshop|gig|performance|rides?)\b"
     r"|\b(?:is|it's|its|are)\s+free\b"
     r"|\bfree\s+with\s+rsvp\b"
-    r"|\bfree\s*[!.]+\s*$",
+    r"|\bfree\s*[!.]+\s*$"
+    # "Free Circus Class" can sit in the middle of one flyer line, after a
+    # date. Free then names the event as free, even when a style word sits
+    # between Free and class. Non-cost uses are stripped before this runs.
+    r"|\bfree\s+[^\W\d_]",
     re.IGNORECASE | re.MULTILINE,
 )
 _PAID_AMOUNT_RE = re.compile(r"\d")

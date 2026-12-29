@@ -1592,12 +1592,42 @@ class FreeEntryTagTests(TestCase):
         self.assertEqual(p["price"], "Free")
         self.assertNotIn("flyer_text", p)
 
+    def test_one_line_flyer_text_catches_free_circus_class_mid_line(self):
+        # The circus slide prints DEC 29, then Free, then Circus Class, then
+        # Pop Up. If those words come back as one line, Free is not first.
+        # Name, price, offerings, and caption all omit Free.
+        flyer_text = (
+            "DEC 29 Free Circus Class Pop Up CIRCUS POP-UP CLASS "
+            "aerial circus experience featuring silks and lyra "
+            "(kids and adults) 8250 w 3rd st, beverly grove | 4:30-6:30 pm"
+        )
+        caption = "Tue 12/29 circus pop-up class @dancespacela"
+        self.assertFalse(flyer_text.lower().startswith("free"))
+        self.assertNotIn("free", "Circus Pop-Up Class".lower())
+        self.assertNotIn("free", "circus pop-up class")
+        self.assertNotIn("free", caption.lower())
+        p = self._payload(
+            event_name="Circus Pop-Up Class",
+            offerings=["circus pop-up class"],
+            genres=None,
+            price=None,
+            flyer_text=flyer_text,
+            caption=caption,
+            poster="la_freebies",
+        )
+        self.assertTrue(_has_free_tag(p), p)
+        self.assertEqual(p["price"], "Free")
+
     def test_visible_flyer_exclusions_do_not_add_free(self):
         for flyer_text in (
             "freefall into the weekend",
             "come with a free mind",
             "Free your mind",
             "WINNER GETS A FREE TATTOO",
+            "DEC 29 freefall into the weekend",
+            "DEC 29 come with a free mind",
+            "DEC 29 Free your mind Pop Up",
+            "DEC 29 WINNER GETS A FREE TATTOO",
         ):
             p = self._payload(
                 event_name="Talent Show",
