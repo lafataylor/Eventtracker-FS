@@ -275,6 +275,15 @@ class ExtractedEvent(BaseModel):
     recurrence_until: Optional[str] = Field(
         description="MM-DD-YYYY the series ends, if the post states one. Null "
                     "if open-ended.")
+    # Owner 2026-12-28: the Free check must see the words printed on this
+    # event's flyer even when name, price, and offerings drop them. This is
+    # copied in the same extraction call — not a second vision request — and
+    # is not saved on the event row.
+    flyer_text: Optional[str] = Field(
+        description="Visible words printed on THIS event's flyer, copied as "
+                    "read. Include a printed Free. Do not copy the account "
+                    "name, the bio, or a roundup cover that only says free "
+                    "things to do. Null if the flyer has no readable words.")
 
 
 class PostExtraction(BaseModel):
@@ -779,6 +788,10 @@ event costs nothing. "a free mind", "Free your mind", and a prize such as \
 "winner gets a free tattoo" do not count and must not set price Free. Do not \
 infer Free from the account name or bio (la_freebies, "Free things to do"). \
 On a roundup, Free printed for one event does not make the other events free.
+- flyer_text: copy the visible words printed on THIS event's flyer, as read, \
+including a printed Free. The server checks those words after you return, \
+even if you leave price empty. Do not copy the account name, the bio, or a \
+roundup cover that only says free things to do. Null if nothing is readable.
 
 Caption:
 {caption}
@@ -2442,6 +2455,10 @@ def event_says_free_entry(event, caption=None, shared_caption=False):
         getattr(event, "genres", None),
         " ".join(getattr(event, "offerings", None) or []),
         getattr(event, "price", None),
+        # Words the extraction call already read off this event's flyer.
+        # Event 106778: the model dropped Free from name, price, and
+        # offerings, and the class caption never repeated it.
+        getattr(event, "flyer_text", None),
         caption_for_this_event(
             caption, getattr(event, "event_name", None), shared_caption),
     ]

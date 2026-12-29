@@ -101,6 +101,7 @@ def mk_event(**over):
         rsvp_required=False, source_slide_index=None,
         recurrence=None, recurrence_until=None,
         recurrence_ordinal=None, recurrence_weekday=None,
+        flyer_text=None,
         # Default UNKNOWN: tests that do not care about geography must never
         # be silently dropped by the served-metro filter.
         metro="UNKNOWN",
@@ -1574,6 +1575,39 @@ class FreeEntryTagTests(TestCase):
         self.assertTrue(_has_free_tag(p), p)
         self.assertEqual(p["price"], "Free")
 
+    def test_visible_flyer_text_free_survives_when_model_drops_it(self):
+        # Event 106778: the flyer prints Free, the caption for that class
+        # does not, and the model can leave price, name, and offerings
+        # without the word. The kept flyer words still have to grab Free.
+        p = self._payload(
+            event_name="Circus Pop-Up Class",
+            offerings=["circus pop-up class"],
+            genres=None,
+            price=None,
+            flyer_text="Free Circus Class Pop Up",
+            caption="Tue 12/29 circus pop-up class @dancespacela",
+            poster="la_freebies",
+        )
+        self.assertTrue(_has_free_tag(p), p)
+        self.assertEqual(p["price"], "Free")
+        self.assertNotIn("flyer_text", p)
+
+    def test_visible_flyer_exclusions_do_not_add_free(self):
+        for flyer_text in (
+            "freefall into the weekend",
+            "come with a free mind",
+            "Free your mind",
+            "WINNER GETS A FREE TATTOO",
+        ):
+            p = self._payload(
+                event_name="Talent Show",
+                flyer_text=flyer_text,
+                caption="doors at 8",
+                price=None,
+            )
+            self.assertFalse(_has_free_tag(p), flyer_text)
+            self.assertIsNone(p["price"], flyer_text)
+
     def test_free_entry_adds_tag_and_price(self):
         p = self._payload(
             event_name="Disco Delirio",
@@ -1727,4 +1761,9 @@ class FreeEntryTagTests(TestCase):
             text,
             r"freefall|free mind|Free your mind|free tattoo",
             msg="prompt must reject non-cost uses of free",
+        )
+        self.assertRegex(
+            text,
+            r"flyer_text",
+            msg="prompt must ask the model to keep the flyer words it read",
         )
