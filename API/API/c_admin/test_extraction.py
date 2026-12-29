@@ -1618,6 +1618,19 @@ class FreeEntryTagTests(TestCase):
         self.assertTrue(_has_free_tag(p), p)
         self.assertEqual(p["price"], "Free")
 
+    def test_free_jazz_alone_does_not_add_tag_or_price(self):
+        # "free jazz" is a style, not a statement that the event costs nothing.
+        p = self._payload(
+            event_name="Sunday Session",
+            genres="jazz",
+            offerings=["live set"],
+            flyer_text="free jazz",
+            caption="doors at 8",
+            price=None,
+        )
+        self.assertFalse(_has_free_tag(p), p)
+        self.assertIsNone(p["price"])
+
     def test_visible_flyer_exclusions_do_not_add_free(self):
         for flyer_text in (
             "freefall into the weekend",
@@ -1697,7 +1710,7 @@ class FreeEntryTagTests(TestCase):
 
     def test_empty_price_becomes_free_when_event_is_free(self):
         p = self._payload(
-            event_name="Gallery Opening",
+            event_name="Circus Pop-Up Class",
             caption="Free Circus Class Pop Up",
             price="",
         )

@@ -2371,22 +2371,26 @@ _FREE_NOT_ENTRY_RE = re.compile(
     r"|(?:winner|winners|\bwin\b|prize|giveaway|raffle).{0,48}\bfree\b"
     r"|\bfree\b.{0,24}\b(?:tattoo|prize|giveaway)\b"
     r"|\bfree\s+(?:drinks?|food|parking|wifi|wi-fi|shots?|beer|wine|"
-    r"tacos?|pizza|snacks?)\b",
+    r"tacos?|pizza|snacks?)\b"
+    # Style or kindness, not a price: "free jazz", "free hugs".
+    r"|\bfree\s+(?:jazz|hugs?)\b",
     re.IGNORECASE,
 )
 _FREE_ENTRY_RE = re.compile(
-    r"(?:^|\n)\s*free\b"
+    # Free on its own, including a line that is only Free.
+    r"(?:^|\n)\s*free\s*[!.]?\s*(?=$|\n)"
+    r"|^\s*free\s*[!.]?\s*$"
     r"|\bfree\s+(?:entry|admission|entrance|event|show|concert|class|"
     r"classes|night|party|screening|workshop|gig|performance|rides?)\b"
     r"|\b(?:is|it's|its|are)\s+free\b"
     r"|\bfree\s+with\s+rsvp\b"
-    r"|\bfree\s*[!.]+\s*$"
-    # "Free Circus Class" can sit in the middle of one flyer line, after a
-    # date. Free then names the event as free, even when a style word sits
-    # between Free and class. Non-cost uses are stripped before this runs.
-    r"|\bfree\s+[^\W\d_]",
+    r"|\bfree\s*[!.]+\s*$",
     re.IGNORECASE | re.MULTILINE,
 )
+_FREE_NAME_STOP = frozenset({
+    "class", "classes", "night", "party", "show", "event", "with", "from",
+    "this", "that", "pop", "the", "and",
+})
 _PAID_AMOUNT_RE = re.compile(r"\d")
 _ZERO_PRICE_RE = re.compile(r"^\$?0+(?:\.0+)?$")
 
@@ -2419,10 +2423,39 @@ def price_says_free(price):
     return bool(_FREE_WORD_RE.search(raw)) and text_says_free_entry(raw)
 
 
-def text_says_free_entry(text):
+def _event_name_tokens(event_name):
+    tokens = []
+    for raw in re.findall(r"[A-Za-z0-9]+", event_name or ""):
+        word = raw.lower()
+        if len(word) >= 3 and word not in _FREE_NAME_STOP:
+            tokens.append(word)
+    return tokens
+
+
+def free_in_front_of_event_name(text, event_name):
+    """True when Free sits just before this event's own name words.
+
+    "Free Circus Class" counts for Circus Pop-Up Class even in the middle of
+    a line. "free jazz" does not, because jazz is a style, not this name.
+    """
+    tokens = set(_event_name_tokens(event_name))
+    if not text or not tokens:
+        return False
+    words = re.findall(r"[A-Za-z0-9]+", str(text).lower())
+    for index, word in enumerate(words):
+        if word != "free":
+            continue
+        window = words[index + 1:index + 5]
+        if tokens.intersection(window):
+            return True
+    return False
+
+
+def text_says_free_entry(text, event_name=None):
     """True when text says the event itself costs nothing.
 
-    Whole word only, and the phrase must mean free entry. Non-cost uses are
+    Whole word only, and the phrase must mean free entry: Free on its own,
+    free entry, or Free in front of this event's name. Non-cost uses are
     stripped first so a leftover free-entry phrase on the same flyer still
     counts.
     """
@@ -2431,7 +2464,9 @@ def text_says_free_entry(text):
     cleaned = _FREE_NOT_ENTRY_RE.sub(" ", str(text))
     if not _FREE_WORD_RE.search(cleaned):
         return False
-    return bool(_FREE_ENTRY_RE.search(cleaned))
+    if _FREE_ENTRY_RE.search(cleaned):
+        return True
+    return free_in_front_of_event_name(cleaned, event_name)
 
 
 def caption_for_this_event(caption, event_name, shared_caption=False):
@@ -2468,7 +2503,8 @@ def event_says_free_entry(event, caption=None, shared_caption=False):
     ]
     if price_says_free(getattr(event, "price", None)):
         return True
-    return any(text_says_free_entry(chunk) for chunk in chunks)
+    event_name = getattr(event, "event_name", None)
+    return any(text_says_free_entry(chunk, event_name) for chunk in chunks)
 
 
 def ensure_free_offering(offering, genres=None):
