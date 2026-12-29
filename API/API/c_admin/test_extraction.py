@@ -791,7 +791,10 @@ class ArtistStyleTagTests(TestCase):
         p = to_api_payload(ev, shortcode="abc", slide_index=0, ordinal=0,
                            post_link="L", image_url="I")
         self.assertEqual(p["genres"], "house-leaning, garage, underground")
-        self.assertEqual(p["offering"], "FREE ENTRY 21+, REFLECTIONS")
+        # FREE ENTRY is free-entry language: keep the printed offering and
+        # also add the Free tag (owner 2026-12-28). Price was empty, so Free.
+        self.assertEqual(p["offering"], "Free, FREE ENTRY 21+, REFLECTIONS")
+        self.assertEqual(p["price"], "Free")
         self.assertEqual(p["artist"], "Michael Fam, $coe")
 
     def test_payload_caps_genres_at_three(self):
@@ -1524,3 +1527,204 @@ class BioBleedGuardTests(TestCase):
         self.assertTrue(event.is_event)
         self.assertEqual(event.recurrence, "monthly")
         self.assertEqual(event.venue, "General Lee's")
+
+
+def _payload_tags(payload):
+    """Public chips: genres first, then offerings (same order as the site)."""
+    tags = []
+    for field in (payload.get("genres"), payload.get("offering")):
+        if not field:
+            continue
+        for part in str(field).split(","):
+            label = part.strip()
+            if label:
+                tags.append(label)
+    return tags
+
+
+def _has_free_tag(payload):
+    return any(tag.lower() == "free" for tag in _payload_tags(payload))
+
+
+class FreeEntryTagTests(TestCase):
+    """Owner rule 2026-12-28: when the flyer or caption says the event itself
+    costs nothing, always add a Free tag and save price Free. Whole word only,
+    and free must mean free entry — not freefall, a free mind, Free your mind,
+    or a prize such as a free tattoo. Do not invent Free from the account name.
+    """
+
+    def _payload(self, caption=None, poster=None, **event_fields):
+        ev = mk_event(**event_fields)
+        return to_api_payload(
+            ev, shortcode="abc", slide_index=0, ordinal=0,
+            post_link="L", image_url="I",
+            caption=caption, poster=poster,
+        )
+
+    def test_free_circus_class_flyer_text_adds_tag_and_price(self):
+        # Event 106778: flyer prints "Free Circus Class Pop Up". Price was
+        # empty and no Free chip was stored.
+        p = self._payload(
+            event_name="Circus Pop-Up Class",
+            offerings=["circus pop-up class"],
+            caption="Free Circus Class Pop Up",
+            price=None,
+            genres=None,
+        )
+        self.assertTrue(_has_free_tag(p), p)
+        self.assertEqual(p["price"], "Free")
+
+    def test_free_entry_adds_tag_and_price(self):
+        p = self._payload(
+            event_name="Disco Delirio",
+            caption="free entry tonight",
+            price=None,
+        )
+        self.assertTrue(_has_free_tag(p), p)
+        self.assertEqual(p["price"], "Free")
+
+    def test_freefall_does_not_match(self):
+        p = self._payload(
+            event_name="Freefall Night",
+            caption="freefall into the weekend",
+            price=None,
+            genres="techno",
+        )
+        self.assertFalse(_has_free_tag(p), p)
+        self.assertIsNone(p["price"])
+
+    def test_a_free_mind_does_not_match(self):
+        p = self._payload(
+            event_name="Open Studio",
+            caption="come with a free mind",
+            price=None,
+        )
+        self.assertFalse(_has_free_tag(p), p)
+        self.assertIsNone(p["price"])
+
+    def test_free_your_mind_does_not_match(self):
+        p = self._payload(
+            event_name="Sunday Session",
+            caption="Free your mind and dance",
+            price=None,
+        )
+        self.assertFalse(_has_free_tag(p), p)
+        self.assertIsNone(p["price"])
+
+    def test_free_tattoo_prize_does_not_match(self):
+        # Event 106792: "WINNER GETS A FREE TATTOO" is a prize, not free entry.
+        p = self._payload(
+            event_name="Talent Show",
+            caption="WINNER GETS A FREE TATTOO",
+            price=None,
+        )
+        self.assertFalse(_has_free_tag(p), p)
+        self.assertIsNone(p["price"])
+
+    def test_account_name_alone_does_not_invent_free(self):
+        p = self._payload(
+            event_name="Circus Pop-Up Class",
+            caption="Tue 12/29 circus pop-up class",
+            poster="la_freebies",
+            price=None,
+        )
+        self.assertFalse(_has_free_tag(p), p)
+        self.assertIsNone(p["price"])
+
+    def test_empty_price_becomes_free_when_event_is_free(self):
+        p = self._payload(
+            event_name="Gallery Opening",
+            caption="Free Circus Class Pop Up",
+            price="",
+        )
+        self.assertEqual(p["price"], "Free")
+        self.assertTrue(_has_free_tag(p), p)
+
+    def test_existing_paid_price_is_not_overwritten(self):
+        p = self._payload(
+            event_name="Paid Night",
+            caption="Free Circus Class Pop Up",
+            price="$20",
+            genres="house",
+        )
+        self.assertEqual(p["price"], "$20")
+
+    def test_free_tag_does_not_drop_existing_genres(self):
+        # Offerings are uncapped, so Free can land there without spending a
+        # genre slot.
+        p = self._payload(
+            event_name="Circus Pop-Up Class",
+            caption="Free Circus Class Pop Up",
+            genres="house, techno, garage",
+            offerings=["silks"],
+            price=None,
+        )
+        self.assertEqual(p["genres"], "house, techno, garage")
+        self.assertTrue(_has_free_tag(p), p)
+        self.assertIn("silks", (p["offering"] or "").lower())
+
+    def test_model_price_free_still_gets_the_tag(self):
+        # Flyer text may only survive as the model's price. Still add the tag.
+        p = self._payload(
+            event_name="Circus Pop-Up Class",
+            caption="circus pop-up class",
+            price="Free",
+        )
+        self.assertTrue(_has_free_tag(p), p)
+        self.assertEqual(p["price"], "Free")
+
+    def test_roundup_caption_free_on_another_event_does_not_tag_this_one(self):
+        # Same la_freebies post as 106778 also listed free bus rides. A
+        # shared caption must not mark every event in the roundup Free.
+        from c_admin.extraction import PostExtraction
+        from c_admin.post_ingest import build_payloads
+
+        extraction = PostExtraction(
+            post_type="roundup",
+            events=[
+                mk_event(
+                    event_name="Circus Pop-Up Class",
+                    offerings=["circus pop-up class"],
+                    source_slide_index=0,
+                    price=None,
+                ),
+                mk_event(
+                    event_name="Gallery Talk",
+                    source_slide_index=1,
+                    price="$15",
+                ),
+            ],
+        )
+        payloads = build_payloads(
+            extraction,
+            shortcode="roundfree",
+            post_link="L",
+            slide_urls=["http://img/0.jpg", "http://img/1.jpg"],
+            caption=(
+                "Tue 12/29 circus pop-up class\n"
+                "Wed 12/30 free bus and train rides\n"
+                "Thu gallery talk $15"
+            ),
+            poster="la_freebies",
+        )
+        by_name = {p["name"]: p for p in payloads}
+        self.assertFalse(_has_free_tag(by_name["Circus Pop-Up Class"]))
+        self.assertIsNone(by_name["Circus Pop-Up Class"]["price"])
+        self.assertFalse(_has_free_tag(by_name["Gallery Talk"]))
+        self.assertEqual(by_name["Gallery Talk"]["price"], "$15")
+
+    def test_prompt_says_free_means_the_event_costs_nothing(self):
+        from c_admin.extraction import build_messages
+        text = build_messages(
+            ["http://img/1.jpg"], "lineup tonight", "", "")[-1]["content"][0]["text"]
+        self.assertRegex(text, r"\bFree\b", msg="prompt must name the Free tag")
+        self.assertRegex(
+            text,
+            r"free entry|costs nothing|event itself is free",
+            msg="prompt must tie Free to free entry, not any use of the word",
+        )
+        self.assertRegex(
+            text,
+            r"freefall|free mind|Free your mind|free tattoo",
+            msg="prompt must reject non-cost uses of free",
+        )
