@@ -31,6 +31,7 @@ import {
 import { listDateStack } from '../../utils/listDateStack';
 import { formatImageTileDate } from '../../utils/imageTileDate';
 import { formatGridCardDateOrTime } from '../../utils/gridWeekStartTime';
+import { timezoneForServedCity } from '../../utils/servedCities';
 import { trimVenueFromImageTileTitle } from '../../utils/imageTileTitle';
 import {
   formatListStartTimes,
@@ -343,7 +344,8 @@ function EventCard({
         event.start_date,
         event.start_time,
         undefined,
-        event.second_start_time
+        event.second_start_time,
+        timezoneForServedCity(locationName || '') || undefined
       )
     : formatImageTileDate(event.start_date);
   // Same venue string as the line below. Strip it from the tile title

@@ -27,4 +27,5 @@ urlpatterns = [
     path("admin/experimentalScrape/", experimental_scrape),
     path("admin/cities/", AdminCities.as_view()),
     path("admin/cities/suggest/", suggest_city_places),
+    path("admin/cities/timezone/", lookup_city_timezone),
 ]

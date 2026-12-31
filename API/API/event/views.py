@@ -146,15 +146,63 @@ def local_day_bounds(first_day, last_day=None):
     return start, end
 
 
-def feed_visibility_floor(now=None):
-    """Aware lower bound for public feeds: yesterday until 5 AM Pacific, else today.
+def _served_city_rows():
+    try:
+        from c_admin.city_registry import list_served_cities
+        return list_served_cities()
+    except Exception:
+        return []
+
+
+def city_timezone_name(city):
+    """IANA zone for a served city, or None when missing / unknown.
+
+    Empty means the city has no pin yet. Callers keep the Pacific storage
+    clock in that case rather than inventing a zone (owner 2026-12-31).
+    """
+    if not city:
+        return None
+    try:
+        from c_admin.city_registry import city_slug
+        want = city_slug(city)
+    except Exception:
+        want = ''
+    if not want:
+        return None
+    for row in _served_city_rows():
+        if row.get('slug') == want:
+            name = (row.get('timezone') or '').strip()
+            return name or None
+    return None
+
+
+def _clock_in_zone(now, zone_name):
+    """Aware ``now`` as wall time in ``zone_name``, else the project zone."""
+    if now is None:
+        now = timezone.now()
+    if zone_name:
+        from zoneinfo import ZoneInfo
+        try:
+            return now.astimezone(ZoneInfo(zone_name))
+        except Exception:
+            pass
+    return timezone.localtime(now)
+
+
+def feed_visibility_floor(now=None, city=None, zone_name=None):
+    """Aware lower bound for public feeds: yesterday until 5 AM, else today.
 
     Replaces the old rolling 25-hour ``EVENT_CUTOFF_TIME``. Most nightlife
     rows are a calendar date (local midnight) plus free-text ``start_time``,
     so a rolling hour window dropped yesterday around 1 AM while the FE
     still asked for it until 5 AM (owner, 2026-11). Floor to the start of
-    yesterday before ``OVERNIGHT_CUTOFF_HOUR`` local, otherwise the start of
+    yesterday before ``OVERNIGHT_CUTOFF_HOUR``, otherwise the start of
     today — timed and date-only prior-night events both survive until then.
+
+    2026-12-31: when ``city`` is set, the 5 AM hour and "today" follow that
+    city's IANA zone. Day bounds stay Pacific because flyer dates are stored
+    as Pacific midnight. No city argument keeps the Pacific floor so search,
+    favorites, and older clients do not change.
 
     Companion: events with a parseable clock ``end_time`` leave one hour after
     that end (``event_clock_hide_after`` / ``drop_past_clock_ends``). Late /
@@ -162,7 +210,9 @@ def feed_visibility_floor(now=None):
     """
     if now is None:
         now = timezone.now()
-    local = timezone.localtime(now)
+    if zone_name is None and city:
+        zone_name = city_timezone_name(city)
+    local = _clock_in_zone(now, zone_name)
     today = local.date()
     if local.hour < OVERNIGHT_CUTOFF_HOUR:
         first_day = today - timedelta(days=1)
@@ -170,6 +220,20 @@ def feed_visibility_floor(now=None):
         first_day = today
     start, _ = local_day_bounds(first_day)
     return start
+
+
+def loosest_feed_visibility_floor(now=None):
+    """Earliest overnight floor among served cities, plus the Pacific floor.
+
+    Admin "all cities" must not hide a row any city page would still show.
+    """
+    if now is None:
+        now = timezone.now()
+    floors = [feed_visibility_floor(now)]
+    for row in _served_city_rows():
+        zone = (row.get('timezone') or '').strip() or None
+        floors.append(feed_visibility_floor(now, zone_name=zone))
+    return min(floors)
 
 
 _CLOCK_TIME_RE = re.compile(r'(\d+):(\d+)\s*(AM|PM)', re.IGNORECASE)
@@ -217,7 +281,22 @@ def event_clock_hide_after(event):
     if base is None:
         return None
     hour, minute = parsed
+    # Flyer date is stored as Pacific midnight; the printed clock is wall
+    # time in the event's city (owner 2026-12-31). No city zone → Pacific.
     day = timezone.localtime(base).date()
+    zone_name = city_timezone_name(
+        getattr(event, 'forLocation', None)
+        or getattr(getattr(event, 'poster', None), 'forLocation', None)
+    )
+    if zone_name:
+        from zoneinfo import ZoneInfo
+        try:
+            end_local = datetime.combine(
+                day, time(hour, minute), tzinfo=ZoneInfo(zone_name)
+            )
+            return end_local + timedelta(hours=1)
+        except Exception:
+            pass
     end_local = timezone.make_aware(datetime.combine(day, time(hour, minute)))
     return end_local + timedelta(hours=1)
 
@@ -1068,9 +1147,11 @@ def search_events(request):
             | Q(city__icontains=query) | Q(state__icontains=query)
             | Q(country__icontains=query))
 
-        # Calendar floor (yesterday until 5 AM Pacific); see feed_visibility_floor.
+        # Calendar floor (yesterday until 5 AM); city pages may pass ?city=.
         current_time = timezone.now()
-        cutoff = feed_visibility_floor(current_time)
+        cutoff = feed_visibility_floor(
+            current_time, city=request.GET.get('city')
+        )
         # Undated events are kept only if they were scraped recently, so the
         # backlog of old undated rows does not flood results.
         undated_cutoff = current_time - timedelta(days=UNDATED_EVENT_WINDOW_DAYS)
@@ -1216,8 +1297,9 @@ def date_events(request):
         return InvalidParameters()
 
     try:
-        # Calendar floor: yesterday until 5 AM Pacific (see feed_visibility_floor).
-        cutoff = feed_visibility_floor()
+        # Calendar floor: yesterday until 5 AM in the requesting city, else
+        # Pacific (see feed_visibility_floor). City pages pass ?city=.
+        cutoff = feed_visibility_floor(city=request.GET.get('city'))
 
         # Same visibility rules as search_events. These two feeds are what
         # the city pages render, and they previously filtered is_duplicate
@@ -1275,8 +1357,9 @@ def date_range_events(request):
         return InvalidParameters()
 
     try:
-        # Calendar floor: yesterday until 5 AM Pacific (see feed_visibility_floor).
-        cutoff = feed_visibility_floor()
+        # Calendar floor: yesterday until 5 AM in the requesting city, else
+        # Pacific (see feed_visibility_floor). City pages pass ?city=.
+        cutoff = feed_visibility_floor(city=request.GET.get('city'))
 
         # See date_events above: same rules, same reason.
         # Half-open bounds so the END DAY is included: the old
@@ -1334,8 +1417,10 @@ def filter_events(request):
     POSSIBLE_FILTER_TYPES = ["date", "price", "artist", "location", "account"]
 
     try:
-        # Calendar floor (yesterday until 5 AM Pacific); see feed_visibility_floor.
-        cutoff = feed_visibility_floor()
+        # Calendar floor (yesterday until 5 AM); optional city uses that zone.
+        cutoff = feed_visibility_floor(
+            city=(request.data.get('city') if isinstance(request.data, dict) else None)
+        )
 
         # Base scope: upcoming, visible events. The date floor belongs here,
         # not inside the date branch — otherwise a price/artist/location filter
@@ -2064,6 +2149,7 @@ def list_served_cities_public(request):
                 'out_of_region_miles': resolve_out_of_region_miles(
                     row.get('out_of_region_miles')
                 ),
+                'timezone': (row.get('timezone') or '').strip() or None,
             })
         return Success(rows)
     except Exception as e:

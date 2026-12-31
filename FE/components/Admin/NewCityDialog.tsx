@@ -26,6 +26,7 @@ import {
 import { geocodeLocation } from '../../utils/geocode';
 import {
   createAdminCity,
+  lookupAdminCityTimezone,
   suggestAdminCityPlaces,
   updateAdminCity,
 } from '../../services/lib/admin';
@@ -39,6 +40,7 @@ export type NewCityResult = {
   coverage_radius_miles?: number | null;
   out_of_region_miles?: number | null;
   aliases: string[];
+  timezone?: string | null;
 };
 
 /** Existing registry row when opening Edit city… */
@@ -50,6 +52,7 @@ export type EditableCity = {
   coverage_radius_miles?: number | null;
   out_of_region_miles?: number | null;
   aliases?: string[];
+  timezone?: string | null;
 };
 
 type NewCityDialogProps = {
@@ -93,6 +96,9 @@ const NewCityDialog = ({
   const [saving, setSaving] = useState(false);
   const [geocoding, setGeocoding] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
+  const [timezone, setTimezone] = useState('');
+  const [timezoneTouched, setTimezoneTouched] = useState(false);
+  const [timezoneStatus, setTimezoneStatus] = useState<string | null>(null);
   useEffect(() => {
     if (!open) return;
     if (initialCity?.name) {
@@ -121,6 +127,21 @@ const NewCityDialog = ({
       setMapStatus(
         hasPin ? 'Drag the pin or adjust coverage radius.' : null
       );
+      setTimezone((initialCity.timezone || '').trim());
+      setTimezoneTouched(Boolean((initialCity.timezone || '').trim()));
+      setTimezoneStatus(
+        (initialCity.timezone || '').trim()
+          ? null
+          : hasPin
+            ? 'Looking up timezone from the pin…'
+            : 'Timezone stays empty until a pin is set.'
+      );
+      if (hasPin && !(initialCity.timezone || '').trim()) {
+        void lookupTimezone({
+          lat: initialCity.center_lat as number,
+          lng: initialCity.center_lng as number,
+        });
+      }
     } else {
       setName('');
       setAliases([]);
@@ -129,6 +150,9 @@ const NewCityDialog = ({
       setRadiusMiles(DEFAULT_COVERAGE_RADIUS_MILES);
       setFitToken(0);
       setMapStatus(null);
+      setTimezone('');
+      setTimezoneTouched(false);
+      setTimezoneStatus('Timezone stays empty until a pin is set.');
     }
     setManualAlias('');
     setSuggestStatus(null);
@@ -196,6 +220,34 @@ const NewCityDialog = ({
     }
   };
 
+  const lookupTimezone = async (coords: LatLng | null) => {
+    if (!coords) {
+      setTimezone('');
+      setTimezoneTouched(false);
+      setTimezoneStatus('Timezone stays empty until a pin is set.');
+      return;
+    }
+    setTimezoneStatus('Looking up timezone from the pin…');
+    try {
+      const res = await lookupAdminCityTimezone({
+        lat: coords.lat,
+        lng: coords.lng,
+      });
+      const zone = String(res.data?.timezone || '').trim();
+      setTimezone(zone);
+      setTimezoneTouched(false);
+      setTimezoneStatus(
+        zone
+          ? 'Looked up from the map pin. You can type a different zone.'
+          : 'No timezone for this pin — leave empty or type a zone.'
+      );
+    } catch {
+      setTimezoneStatus(
+        'Timezone lookup failed — type a zone or save and try again.'
+      );
+    }
+  };
+
   const runGeocode = async (cityName: string, alsoSuggest: boolean) => {
     const trimmed = cityName.trim();
     if (!trimmed) return;
@@ -207,6 +259,7 @@ const NewCityDialog = ({
         setCenter(coords);
         setFitToken((t) => t + 1);
         setMapStatus('Drag the pin or adjust coverage radius.');
+        void lookupTimezone(coords);
         if (alsoSuggest) {
           void runSuggest(trimmed, coords);
         }
@@ -296,6 +349,7 @@ const NewCityDialog = ({
           coverage_radius_miles,
           out_of_region_miles,
           aliases: savedAliases,
+          timezone: timezone.trim() || null,
         });
         const data = res.data || {};
         const result: NewCityResult = {
@@ -308,6 +362,7 @@ const NewCityDialog = ({
           out_of_region_miles:
             data.out_of_region_miles ?? out_of_region_miles,
           aliases: Array.isArray(data.aliases) ? data.aliases : savedAliases,
+          timezone: data.timezone ?? (timezone.trim() || null),
         };
         onUpdated?.(result);
         onClose();
@@ -319,6 +374,7 @@ const NewCityDialog = ({
           coverage_radius_miles,
           out_of_region_miles,
           aliases: savedAliases,
+          timezone: timezone.trim() || null,
         });
         const data = res.data || {};
         onCreated({
@@ -331,6 +387,7 @@ const NewCityDialog = ({
           out_of_region_miles:
             data.out_of_region_miles ?? out_of_region_miles,
           aliases: Array.isArray(data.aliases) ? data.aliases : savedAliases,
+          timezone: data.timezone ?? (timezone.trim() || null),
         });
         onClose();
       }
@@ -398,7 +455,10 @@ const NewCityDialog = ({
                     center={center}
                     radiusMiles={radiusMiles}
                     fitToken={fitToken}
-                    onCenterChange={setCenter}
+                    onCenterChange={(next) => {
+                      setCenter(next);
+                      void lookupTimezone(next);
+                    }}
                   />
                 </APIProvider>
               ) : (
@@ -414,6 +474,31 @@ const NewCityDialog = ({
               )}
               {mapStatus ? (
                 <p className="text-xs text-stone-gray mt-1.5">{mapStatus}</p>
+              ) : null}
+            </div>
+
+            <div className="w-full text-left">
+              <label
+                htmlFor="city-timezone"
+                className="block text-sm text-stone-gray mb-1.5"
+              >
+                Timezone
+              </label>
+              <input
+                id="city-timezone"
+                type="text"
+                value={timezone}
+                placeholder="Looked up from the pin"
+                aria-label="City timezone"
+                className="w-full rounded-xl bg-midnight border border-stone-gray/40 px-3.5 py-2.5 text-off-white text-sm outline-none focus:border-beaming-orange"
+                onChange={(e) => {
+                  setTimezone(e.target.value);
+                  setTimezoneTouched(true);
+                  setTimezoneStatus('Manual override. Save to keep this zone.');
+                }}
+              />
+              {timezoneStatus ? (
+                <p className="text-xs text-stone-gray mt-1.5">{timezoneStatus}</p>
               ) : null}
             </div>
 

@@ -31,14 +31,15 @@ function partValue(
   return parts.find((p) => p.type === type)?.value ?? '';
 }
 
-function siteCalendarParts(now: Date): {
+function siteCalendarParts(now: Date, timeZone: string = SITE_TIME_ZONE): {
   year: number;
   month: number;
   day: number;
   dayOfWeek: number;
 } {
+  const zone = (timeZone || '').trim() || SITE_TIME_ZONE;
   const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: SITE_TIME_ZONE,
+    timeZone: zone,
     weekday: 'long',
     year: 'numeric',
     month: '2-digit',
@@ -51,7 +52,7 @@ function siteCalendarParts(now: Date): {
   const weekdayName = partValue(parts, 'weekday');
   const dayOfWeek = SITE_WEEKDAY_NAMES.indexOf(weekdayName);
   if (dayOfWeek < 0) {
-    throw new Error(`Unexpected weekday from ${SITE_TIME_ZONE}: ${weekdayName}`);
+    throw new Error(`Unexpected weekday from ${zone}: ${weekdayName}`);
   }
   return { year, month, day, dayOfWeek };
 }
@@ -116,8 +117,8 @@ function compactStartClocks(
 }
 
 /** Sunday that ends the site week containing `now`. Sunday itself is that day. */
-function thisSundayKey(now: Date): number {
-  const today = siteCalendarParts(now);
+function thisSundayKey(now: Date, timeZone: string = SITE_TIME_ZONE): number {
+  const today = siteCalendarParts(now, timeZone);
   const daysUntilSunday = today.dayOfWeek === 0 ? 0 : 7 - today.dayOfWeek;
   const sunday = addCalendarDays(
     today.year,
@@ -139,23 +140,26 @@ function eventSiteDayKey(startDate: string | null | undefined): number | null {
 }
 
 /**
- * Grid card date slot: start clock when the event's Los Angeles date is
+ * Grid card date slot: start clock when the event's stored flyer date is
  * today through this Sunday and a start time parses; otherwise the short
- * M/D date.
+ * M/D date. `timeZone` is the city page clock for "today" / this Sunday;
+ * the event day key stays Pacific because flyer dates are stored there.
  */
 export function formatGridCardDateOrTime(
   startDate: string | null | undefined,
   startTime: string | null | undefined,
   now: Date = new Date(),
-  secondStartTime?: string | null
+  secondStartTime?: string | null,
+  timeZone?: string | null
 ): string {
   const dateLabel = shortTileDate(startDate);
   const eventKey = eventSiteDayKey(startDate);
   if (eventKey == null) return dateLabel;
 
-  const today = siteCalendarParts(now);
+  const zone = (timeZone || '').trim() || SITE_TIME_ZONE;
+  const today = siteCalendarParts(now, zone);
   const todayKey = calendarKey(today.year, today.month, today.day);
-  if (eventKey < todayKey || eventKey > thisSundayKey(now)) {
+  if (eventKey < todayKey || eventKey > thisSundayKey(now, zone)) {
     return dateLabel;
   }
 

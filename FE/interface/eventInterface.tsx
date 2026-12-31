@@ -10,19 +10,23 @@ export interface GetEventByUserRequest {
 
 export interface GetEventByDateRequest {
   date: string;
+  city?: string;
 }
 
 export interface GetEventByDateRangeRequest {
   start: string;
   end: string;
+  city?: string;
 }
 
 export interface GetEventByFilterRequest {
   filters: any;
+  city?: string;
 }
 
 export interface GetEventsBySearchTermRequest {
   query: string;
+  city?: string;
 }
 
 export interface AddFeedbackRequest {

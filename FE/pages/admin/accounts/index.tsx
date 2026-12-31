@@ -250,6 +250,7 @@ const Index = () => {
         coverage_radius_miles: city.coverage_radius_miles ?? null,
         out_of_region_miles: city.out_of_region_miles ?? null,
         aliases: city.aliases || [],
+        timezone: city.timezone ?? null,
       };
       const idx = prev.findIndex(match);
       if (idx < 0) return [...prev, patched];

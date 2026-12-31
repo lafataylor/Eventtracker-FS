@@ -458,6 +458,7 @@ export type ServedCityPayload = {
   aliases?: string[];
   sort_order?: number | null;
   is_builtin?: boolean;
+  timezone?: string | null;
   places_suggestions?: string[];
   suggestion_sources?: { places?: number; osm?: number };
 };
@@ -475,6 +476,7 @@ export function createAdminCity(data: {
   coverage_radius_miles?: number | null;
   out_of_region_miles?: number | null;
   aliases?: string[] | string;
+  timezone?: string | null;
 }) {
   return axiosClient.post('admin/cities/', data, {
     headers: getHeader(),
@@ -491,8 +493,20 @@ export function updateAdminCity(data: {
   coverage_radius_miles?: number | null;
   out_of_region_miles?: number | null;
   aliases?: string[] | string;
+  timezone?: string | null;
 }) {
   return axiosClient.put('admin/cities/', data, {
+    headers: getHeader(),
+  });
+}
+
+/** IANA zone for a New city… pin. Setup-only. */
+export function lookupAdminCityTimezone(params: {
+  lat: number;
+  lng: number;
+}) {
+  return axiosClient.get('admin/cities/timezone/', {
+    params,
     headers: getHeader(),
   });
 }

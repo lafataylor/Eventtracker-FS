@@ -1,5 +1,65 @@
 import type { Event } from '../interface/objects/simpleObject';
 
+// Inlined so node:test and tsc both resolve — same pattern as
+// overnightListSplit / gridWeekStartTime (no cross-util imports).
+const STORAGE_TIME_ZONE = 'America/Los_Angeles';
+
+function storageCalendarDay(instant: Date): {
+  year: number;
+  month: number;
+  day: number;
+} {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: STORAGE_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(instant);
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((p) => p.type === type)?.value ?? '');
+  return { year: value('year'), month: value('month'), day: value('day') };
+}
+
+function zonedWallTimeMs(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  timeZone: string
+): number {
+  let utc = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
+  for (let i = 0; i < 4; i += 1) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date(utc));
+    const value = (type: Intl.DateTimeFormatPartTypes) =>
+      Number(parts.find((p) => p.type === type)?.value ?? '');
+    let gotHour = value('hour');
+    if (gotHour === 24) gotHour = 0;
+    const asIfUtc = Date.UTC(
+      value('year'),
+      value('month') - 1,
+      value('day'),
+      gotHour,
+      value('minute'),
+      0,
+      0
+    );
+    const wanted = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
+    const delta = wanted - asIfUtc;
+    if (delta === 0) break;
+    utc += delta;
+  }
+  return utc;
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Longest run that is still shown on every one of its days (start day + 3). */
 const SHORT_RUN_DAYS = 3;
@@ -216,7 +276,10 @@ export function parseClockTime(
  * Late / date-only → null so the overnight calendar floor stays the gate
  * (LAF-88 / owner 2026-11). Matches API ``event_clock_hide_after``.
  */
-export function eventClockHideAfterMs(event: Event): number | null {
+export function eventClockHideAfterMs(
+  event: Event,
+  timeZone?: string | null
+): number | null {
   if (event.late === true) return null;
   const clock = parseClockTime(event.end_time);
   if (!clock) return null;
@@ -224,6 +287,23 @@ export function eventClockHideAfterMs(event: Event): number | null {
   if (baseRaw == null || String(baseRaw).trim() === '') return null;
   const base = new Date(baseRaw);
   if (Number.isNaN(base.getTime())) return null;
+  const zone = (timeZone || '').trim();
+  if (zone) {
+    // Flyer date is stored as Pacific midnight; the printed clock is wall
+    // time in the city (owner 2026-12-31).
+    const day = storageCalendarDay(base);
+    return (
+      zonedWallTimeMs(
+        day.year,
+        day.month,
+        day.day,
+        clock.hour,
+        clock.minute,
+        zone
+      ) +
+      60 * 60 * 1000
+    );
+  }
   const endInstant = new Date(
     base.getFullYear(),
     base.getMonth(),
@@ -239,9 +319,10 @@ export function eventClockHideAfterMs(event: Event): number | null {
 /** False once a parseable clock end is at least one hour past. */
 export function eventStillVisibleAfterEnd(
   event: Event,
-  now: Date = new Date()
+  now: Date = new Date(),
+  timeZone?: string | null
 ): boolean {
-  const hideAfter = eventClockHideAfterMs(event);
+  const hideAfter = eventClockHideAfterMs(event, timeZone);
   if (hideAfter == null) return true;
   return now.getTime() < hideAfter;
 }

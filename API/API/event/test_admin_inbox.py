@@ -125,7 +125,9 @@ class AdminInboxTests(TestCase):
         with CaptureQueriesContext(connection) as ctx:
             rows = self._list()
         self.assertEqual(len(rows), 30)
-        self.assertLessEqual(len(ctx), 6, 'venue and poster must be joined, not fetched per row')
+        # 2026-12-31: one extra query loads served-city timezones so the
+        # inbox floor can follow each city's 5 AM. Still not per event.
+        self.assertLessEqual(len(ctx), 7, 'venue and poster must be joined, not fetched per row')
 
 
 class AdminOvernightCutoffTests(TestCase):

@@ -12,6 +12,8 @@ export type ServedCityPublic = {
   lng?: number | null;
   /** Display/sort miles from downtown; missing → FE falls back to 20. */
   out_of_region_miles?: number | null;
+  /** IANA zone for this city's today / 5 AM. Empty when the city has no pin. */
+  timezone?: string | null;
 };
 
 const apiBaseUrl = () =>
@@ -50,6 +52,10 @@ export async function fetchServedCities(
             typeof row?.out_of_region_miles === 'number'
               ? row.out_of_region_miles
               : null,
+          timezone:
+            typeof row?.timezone === 'string' && row.timezone.trim()
+              ? row.timezone.trim()
+              : null,
         });
       }
       _cache = cleaned;
@@ -63,6 +69,33 @@ export async function fetchServedCities(
   })();
 
   return _inflight;
+}
+
+/** City page clock: stored IANA zone, else Pacific until a pin is saved. */
+export function timezoneForServedCity(
+  locationName: string,
+  rows: ServedCityPublic[] = cachedServedCities()
+): string | null {
+  const want = String(locationName || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '');
+  if (!want) return null;
+  for (const row of rows) {
+    const slug = String(row.slug || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '');
+    const name = String(row.name || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '');
+    if (slug === want || name === want) {
+      const zone = (row.timezone || '').trim();
+      return zone || null;
+    }
+  }
+  return null;
 }
 
 /** Test helper — clear module cache between cases. */
