@@ -902,7 +902,7 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
         </title>
         <meta
           name="description"
-          content="Lafa's List es una lista completa de eventos, lugares y artistas en tu ciudad. Encuentra los mejores eventos, lugares y artistas en tu ciudad."
+          content="Una lista curada de eventos en algunas de mis ciudades favoritas del mundo."
         />
         <link rel="icon" href="/favicon.ico" />
         
@@ -911,7 +911,7 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
         
         {/* Open Graph Meta Tags */}
         <meta property="og:title" content={locationName ? `lafaslist | ${formattedLocationName}` : "lafaslist"} />
-        <meta property="og:description" content="Lafa's List es una lista completa de eventos, lugares y artistas en tu ciudad. Encuentra los mejores eventos, lugares y artistas en tu ciudad." />
+        <meta property="og:description" content="Una lista curada de eventos en algunas de mis ciudades favoritas del mundo." />
         <meta property="og:image" content={isSanFrancisco(locationName) ? '/sf_social_share_preview.jpg' : '/social_share_preview.jpg'} />
         <meta property="og:image:width" content="1200" />
         <meta property="og:image:height" content="630" />
@@ -922,7 +922,7 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
         
         {/* Twitter Meta Tags */}
         <meta name="twitter:title" content={locationName ? `lafaslist | ${formattedLocationName}` : "lafaslist"} />
-        <meta name="twitter:description" content="Lafa's List es una lista completa de eventos, lugares y artistas en tu ciudad. Encuentra los mejores eventos, lugares y artistas en tu ciudad." />
+        <meta name="twitter:description" content="Una lista curada de eventos en algunas de mis ciudades favoritas del mundo." />
         <meta name="twitter:image" content={isSanFrancisco(locationName) ? '/sf_social_share_preview.jpg' : '/social_share_preview.jpg'} />
         <meta name="twitter:card" content="summary_large_image" />
         
