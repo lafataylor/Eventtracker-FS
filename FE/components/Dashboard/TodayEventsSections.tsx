@@ -39,6 +39,8 @@ export type TodayEventsSectionsProps = {
   searchQuery?: string;
   isShareable?: boolean;
   isInListView?: boolean;
+  /** City IANA zone. Empty → Pacific storage clock. */
+  timeZone?: string | null;
 };
 
 const TodayEventsSections: React.FC<TodayEventsSectionsProps> = ({
@@ -54,9 +56,10 @@ const TodayEventsSections: React.FC<TodayEventsSectionsProps> = ({
   searchQuery,
   isShareable,
   isInListView,
+  timeZone,
 }) => {
-  const siteNow = getSiteCalendarParts();
-  const today = siteCalendarDate();
+  const siteNow = getSiteCalendarParts(new Date(), timeZone);
+  const today = siteCalendarDate(new Date(), timeZone);
   const todayMidnight = today.getTime();
   const weekdayName = SITE_WEEKDAY_NAMES[siteNow.dayOfWeek];
   const todaySubTitle =

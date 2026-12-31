@@ -151,6 +151,9 @@ class ServedCity(models.Model):
     # pin sorts/cues as out-of-region. Null → 20 (Phase 4, 2026-12-04).
     # Never deletes listings.
     out_of_region_miles = models.FloatField(null=True, blank=True)
+    # IANA zone for this metro's "today" and 5 AM cutoff (owner 2026-12-31).
+    # Null/empty = no pin yet, or lookup failed. Never default to Pacific.
+    timezone = models.CharField(max_length=64, null=True, blank=True)
     sort_order = models.IntegerField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

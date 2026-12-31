@@ -5,6 +5,9 @@
 // Server "(Tuesday)" / Client "(Monday)". 2026-11-17.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   SITE_TIME_ZONE,
   SITE_WEEKDAY_NAMES,
@@ -56,4 +59,29 @@ test('weekday name table is Sunday-first to match Date#getDay', () => {
   assert.equal(SITE_WEEKDAY_NAMES[0], 'Sunday');
   assert.equal(SITE_WEEKDAY_NAMES[1], 'Monday');
   assert.equal(SITE_WEEKDAY_NAMES[6], 'Saturday');
+});
+
+test('Tokyo calendar day can differ from the Pacific storage day', () => {
+  // 2026-11-18 11:00 UTC = Tokyo 20:00 Nov 18, Los Angeles 03:00 Nov 18.
+  // Wait: 11:00 UTC is 03:00 PST Nov 18 and 20:00 JST Nov 18 — same date.
+  // Use 2026-11-18 02:00 UTC = Tokyo 11:00 Nov 18, LA 18:00 Nov 17.
+  const instant = new Date('2026-11-18T02:00:00.000Z');
+  const tokyo = getSiteCalendarParts(instant, 'Asia/Tokyo');
+  const pacific = getSiteCalendarParts(instant);
+  assert.equal(tokyo.year, 2026);
+  assert.equal(tokyo.month, 11);
+  assert.equal(tokyo.day, 18);
+  assert.equal(tokyo.hour, 11);
+  assert.equal(pacific.day, 17);
+  assert.equal(pacific.hour, 18);
+});
+
+test('city page today follows the city zone, not Pacific', () => {
+  const src = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), '../pages/[location-name]/index.tsx'),
+    'utf8'
+  );
+  assert.match(src, /fetchServedCities/);
+  assert.match(src, /timezone/);
+  assert.match(src, /getSiteCalendarParts\([^)]*cityTimeZone|cityTimeZone/);
 });

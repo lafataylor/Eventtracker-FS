@@ -41,9 +41,14 @@ import LocationDropdown from '../../../components/Dashboard/LocationDropdown';
 import ViewModeToggle from '../../../components/Dashboard/ViewModeToggle';
 import { useViewMode } from '../../../utils/viewMode';
 import {
+  SITE_TIME_ZONE,
   getSiteCalendarParts,
   siteCalendarDate,
 } from '../../../utils/siteTime';
+import {
+  fetchServedCities,
+  timezoneForServedCity,
+} from '../../../utils/servedCities';
 import Head from 'next/head';
 import { GetServerSideProps, NextPage } from 'next';
 import { resetSearch } from '../../../store/actions/search';
@@ -98,6 +103,21 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
   const [showBackdropBlur, setShowBackdropBlur] = useState(false);
 
   const [mounted, setMounted] = useState(false);
+  const [cityTimeZone, setCityTimeZone] = useState(SITE_TIME_ZONE);
+
+  useEffect(() => {
+    let cancelled = false;
+    const cached = timezoneForServedCity(String(locationName || ''));
+    setCityTimeZone(cached || SITE_TIME_ZONE);
+    fetchServedCities().then((rows) => {
+      if (cancelled) return;
+      const zone = timezoneForServedCity(String(locationName || ''), rows);
+      setCityTimeZone(zone || SITE_TIME_ZONE);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [locationName]);
 
   // Add configurable delay for signup toast (in milliseconds)
   const SIGNUP_TOAST_DELAY = 60000;
@@ -259,7 +279,7 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
   useEffect(() => {
     let cancelled = false;
     const fetchLocation = locationName as string;
-    const currentTimeHour = getSiteCalendarParts().hour;
+    const currentTimeHour = getSiteCalendarParts(new Date(), cityTimeZone).hour;
 
     // Drop search results from the previous city so they cannot sit on top.
     resetSearch()(dispatch);
@@ -277,9 +297,10 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
       setIsYearLoading(true);
       setIsLastYearLoading(true);
 
-      // Pacific calendar day — same as Django TIME_ZONE / EventsSection labels.
-      const today = siteCalendarDate();
-      const todayDayOfWeek = getSiteCalendarParts().dayOfWeek;
+      // City calendar day — today / weekday / 5 AM follow this city's zone.
+      const today = siteCalendarDate(new Date(), cityTimeZone);
+      const todayDayOfWeek = getSiteCalendarParts(new Date(), cityTimeZone).dayOfWeek;
+      const feedCity = String(locationName || '');
       const yesterdaysDate = new Date(today);
       yesterdaysDate.setDate(today.getDate() - 1);
       const tomorrow = new Date(today);
@@ -310,10 +331,14 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
         try {
           const todayData =
             currentTimeHour >= 5
-              ? await EventService.getEventByDate({ date: formatDate(today) })
+              ? await EventService.getEventByDate({
+                  date: formatDate(today),
+                  city: feedCity,
+                })
               : await EventService.getEventByDateRange({
                   start: formatDate(yesterdaysDate),
                   end: formatDate(today),
+                  city: feedCity,
                 });
           if (!applyIfCurrent()) return;
           setTodayEvents(filterEventsByLocation(todayData.data.data, location));
@@ -329,6 +354,7 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
           // Today (that path was sifted back out — LAF-177).
           const tomorrowData = await EventService.getEventByDate({
             date: formatDate(tomorrow),
+            city: feedCity,
           });
           if (!applyIfCurrent()) return;
           setTomorrowEvents(
@@ -344,6 +370,7 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
           const weekendData = await EventService.getEventByDateRange({
             start: formatDate(weekendStart),
             end: formatDate(weekendEnd),
+            city: feedCity,
           });
           if (!applyIfCurrent()) return;
           setWeekendEvents(
@@ -359,6 +386,7 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
           const weekData = await EventService.getEventByDateRange({
             start: formatDate(weekStart),
             end: formatDate(weekEnd),
+            city: feedCity,
           });
           if (!applyIfCurrent()) return;
           setWeekEvents(filterEventsByLocation(weekData.data.data, location));
@@ -370,8 +398,9 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
 
         try {
           const yearData = await EventService.getEventByDateRange({
-            start: formatDate(new Date()),
+            start: formatDate(today),
             end: formatDate(yearEnd),
+            city: feedCity,
           });
           if (!applyIfCurrent()) return;
           setYearEvents(filterEventsByLocation(yearData.data.data, location));
@@ -385,6 +414,7 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
           const lastYearData = await EventService.getEventByDateRange({
             start: formatDate(lastYearStart),
             end: formatDate(lastYearEnd),
+            city: feedCity,
           });
           if (!applyIfCurrent()) return;
           setLastYearEvents(
@@ -414,7 +444,7 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
     return () => {
       cancelled = true;
     };
-  }, [locationName]);
+  }, [locationName, cityTimeZone]);
 
   const sortListByProperty = (
     sortValue: string,
@@ -694,8 +724,8 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
 
     let filteredEvents = events;
 
-    const siteNow = getSiteCalendarParts();
-    const today = siteCalendarDate();
+    const siteNow = getSiteCalendarParts(new Date(), cityTimeZone);
+    const today = siteCalendarDate(new Date(), cityTimeZone);
     const yesterday = new Date(today);
     yesterday.setDate(today.getDate() - 1);
     const yesterdayMidnight = new Date(
@@ -732,7 +762,7 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
         filteredEvents = filteredEvents.filter(
           (event) =>
             eventSpanOverlapsWindow(event, windowStart, windowEnd) &&
-            eventStillVisibleAfterEnd(event)
+            eventStillVisibleAfterEnd(event, new Date(), cityTimeZone)
         );
         break;
       }
@@ -1141,11 +1171,11 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
         ) : (
           <>
             {(() => {
-              // America/Los_Angeles so SSR (often UTC) and the browser agree
-              // on weekday labels and which day sections exist.
-              const today = siteCalendarDate();
+              // City zone so SSR and the browser agree on weekday labels
+              // and which day sections exist.
+              const today = siteCalendarDate(new Date(), cityTimeZone);
               const todayMidnight = today.getTime();
-              const dayOfWeek = getSiteCalendarParts().dayOfWeek;
+              const dayOfWeek = getSiteCalendarParts(new Date(), cityTimeZone).dayOfWeek;
               const days = [
                 'Domingo',
                 'Lunes',
@@ -1177,6 +1207,7 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
                   language="es"
                   viewMode={viewMode}
                   locationName={locationName as string}
+                  timeZone={cityTimeZone}
                 />
               );
 

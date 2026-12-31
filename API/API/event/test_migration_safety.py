@@ -200,6 +200,7 @@ class ClassifySourceTests(SimpleTestCase):
         for name in (
             '0016_servedcity_coverage_radius.py',
             '0017_servedcity_out_of_region_miles.py',
+            '0020_servedcity_timezone.py',
         ):
             ok, reason = classify_source(
                 (c_admin_migrations / name).read_text()

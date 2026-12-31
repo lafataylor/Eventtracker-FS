@@ -190,7 +190,7 @@ const SearchBar = ({
         // Server search: reached when local matching found nothing for a
         // settled term, or when this view has no local events at all.
         EventService.getEventsBySearchTerm(
-          { query: searchTerm },
+          { query: searchTerm, city: forLocation || undefined },
           { cancelToken: cancelSourceRef.current.token }
         )
           .then((res) => {

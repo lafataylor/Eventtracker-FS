@@ -186,6 +186,9 @@ def _builtin_rows():
             'sort_order': i,
             'is_builtin': True,
             'source': 'builtin',
+            # Pin lookup, not a hardcoded zone map. A moved builtin pin
+            # (DB override) replaces this on merge.
+            'timezone': _timezone_from_pin_or_empty(lat, lng),
         })
     return rows
 
@@ -204,6 +207,27 @@ def _km_from_api_miles(miles):
         return None
     from .gazetteer_suggest import miles_to_km
     return miles_to_km(miles)
+
+
+def _timezone_from_pin_or_empty(lat, lng):
+    from .timezone_lookup import timezone_from_pin
+    return timezone_from_pin(lat, lng) or ''
+
+
+def _persist_missing_timezone(obj, lat, lng):
+    """Fill an empty DB timezone from the pin once. No pin → leave empty."""
+    current = (getattr(obj, 'timezone', None) or '').strip()
+    if current:
+        return current
+    looked = _timezone_from_pin_or_empty(lat, lng)
+    if not looked:
+        return ''
+    obj.timezone = looked
+    try:
+        obj.save(update_fields=['timezone', 'updated_at'])
+    except Exception:
+        obj.save()
+    return looked
 
 
 def _row_from_db(obj):
@@ -227,6 +251,7 @@ def _row_from_db(obj):
             city_slug(n) for n in BUILTIN_CITY_ORDER
         },
         'source': 'db',
+        'timezone': (getattr(obj, 'timezone', None) or '').strip(),
     }
 
 
@@ -262,10 +287,23 @@ def list_served_cities():
             existing['out_of_region_miles'] = row['out_of_region_miles']
             existing['id'] = row['id']
             existing['source'] = 'db-override'
+            pin_lat = existing.get('center_lat')
+            pin_lng = existing.get('center_lng')
+            stored_tz = (row.get('timezone') or '').strip()
+            if stored_tz:
+                existing['timezone'] = stored_tz
+            else:
+                existing['timezone'] = _persist_missing_timezone(
+                    obj, pin_lat, pin_lng
+                ) or _timezone_from_pin_or_empty(pin_lat, pin_lng)
             continue
         if row['sort_order'] is None:
             row['sort_order'] = next_order
             next_order += 1
+        if not (row.get('timezone') or '').strip():
+            row['timezone'] = _persist_missing_timezone(
+                obj, row.get('center_lat'), row.get('center_lng')
+            )
         by_slug[row['slug']] = row
 
     rows = list(by_slug.values())
@@ -324,6 +362,7 @@ def serialize_city(row, places_suggestions=None):
         'aliases': list(row.get('aliases') or []),
         'sort_order': row.get('sort_order'),
         'is_builtin': bool(row.get('is_builtin')),
+        'timezone': (row.get('timezone') or '').strip() or None,
         # List/create leave this empty; GET /admin/cities/suggest/ fills it
         # via Places + OSM so we do not bill / hit Overpass on every list.
         'places_suggestions': list(places_suggestions or []),
@@ -378,9 +417,25 @@ def resolve_out_of_region_miles(value):
     return coerced
 
 
+def _coerce_timezone_or_lookup(timezone, lat, lng, *, previous=None,
+                              pin_changed=False, timezone_provided=False):
+    """Owner override wins. Else pin lookup. No pin → empty, never Pacific."""
+    from .timezone_lookup import validate_timezone_name
+
+    if timezone_provided and timezone not in (None, ''):
+        return validate_timezone_name(timezone)
+    if timezone_provided and timezone in (None, ''):
+        # Blank override means "look up again from the pin".
+        return _timezone_from_pin_or_empty(lat, lng)
+    if previous and not pin_changed:
+        return previous
+    return _timezone_from_pin_or_empty(lat, lng)
+
+
 def create_served_city(name, *, center_lat=None, center_lng=None, aliases=None,
                        sort_order=None, coverage_radius_miles=None,
-                       out_of_region_miles=None):
+                       out_of_region_miles=None, timezone=None,
+                       timezone_provided=False):
     """Create or update a ServedCity row. Returns the merged registry row.
 
     coverage_radius_miles is the API unit; persisted as coverage_radius_km.
@@ -436,6 +491,30 @@ def create_served_city(name, *, center_lat=None, center_lng=None, aliases=None,
                 obj = candidate
                 break
 
+    pin_lat = center_lat
+    pin_lng = center_lng
+    if obj is not None:
+        if pin_lat is None:
+            pin_lat = obj.center_lat
+        if pin_lng is None:
+            pin_lng = obj.center_lng
+    pin_changed = bool(
+        obj is not None and (
+            (center_lat is not None and center_lat != obj.center_lat)
+            or (center_lng is not None and center_lng != obj.center_lng)
+        )
+    )
+    tz_provided = timezone_provided or timezone is not None
+    previous_tz = (getattr(obj, 'timezone', None) or '').strip() if obj else ''
+    resolved_tz = _coerce_timezone_or_lookup(
+        timezone,
+        pin_lat,
+        pin_lng,
+        previous=previous_tz,
+        pin_changed=pin_changed or obj is None,
+        timezone_provided=tz_provided,
+    )
+
     if obj is None:
         if sort_order is None:
             max_order = max(
@@ -450,6 +529,7 @@ def create_served_city(name, *, center_lat=None, center_lng=None, aliases=None,
             aliases_json=aliases_to_json(aliases),
             coverage_radius_km=coverage_radius_km,
             out_of_region_miles=out_of_region_miles,
+            timezone=resolved_tz or None,
             sort_order=sort_order,
         )
         obj.save()
@@ -467,6 +547,7 @@ def create_served_city(name, *, center_lat=None, center_lng=None, aliases=None,
             obj.out_of_region_miles = out_of_region_miles
         if sort_order is not None:
             obj.sort_order = sort_order
+        obj.timezone = resolved_tz or None
         obj.save()
 
     return find_served_city(name)
@@ -475,7 +556,8 @@ def create_served_city(name, *, center_lat=None, center_lng=None, aliases=None,
 def update_served_city(city_id=None, name=None, *, previous_name=None,
                        center_lat=None, center_lng=None, aliases=None,
                        coverage_radius_miles=None, set_coverage_radius=False,
-                       out_of_region_miles=None, set_out_of_region_miles=False):
+                       out_of_region_miles=None, set_out_of_region_miles=False,
+                       timezone=None, timezone_provided=False):
     """Update a ServedCity. Prefer id; else previous_name (pre-rename), else name.
 
     2026-12-04 LAF-162: looking up only by the *new* name made rename
@@ -504,6 +586,8 @@ def update_served_city(city_id=None, name=None, *, previous_name=None,
                 aliases=aliases,
                 coverage_radius_miles=coverage_radius_miles,
                 out_of_region_miles=out_of_region_miles,
+                timezone=timezone,
+                timezone_provided=timezone_provided or timezone is not None,
             )
     if obj is None:
         raise ValueError('City not found')
@@ -521,10 +605,25 @@ def update_served_city(city_id=None, name=None, *, previous_name=None,
         obj.name = new_name
     elif name:
         obj.name = new_name
+    pin_changed = False
     if center_lat is not None:
-        obj.center_lat = float(center_lat)
+        new_lat = float(center_lat)
+        pin_changed = pin_changed or new_lat != obj.center_lat
+        obj.center_lat = new_lat
     if center_lng is not None:
-        obj.center_lng = float(center_lng)
+        new_lng = float(center_lng)
+        pin_changed = pin_changed or new_lng != obj.center_lng
+        obj.center_lng = new_lng
+    tz_provided = timezone_provided or timezone is not None
+    previous_tz = (obj.timezone or '').strip()
+    obj.timezone = _coerce_timezone_or_lookup(
+        timezone,
+        obj.center_lat,
+        obj.center_lng,
+        previous=previous_tz,
+        pin_changed=pin_changed,
+        timezone_provided=tz_provided,
+    ) or None
     if aliases is not None:
         parsed = _ensure_name_alias(obj.name, parse_aliases(aliases))
         obj.aliases_json = aliases_to_json(parsed)

@@ -1312,6 +1312,8 @@ class AdminCities(APIView):
                 sort_order=request.data.get('sort_order'),
                 coverage_radius_miles=radius_miles,
                 out_of_region_miles=request.data.get('out_of_region_miles'),
+                timezone=request.data.get('timezone'),
+                timezone_provided='timezone' in request.data,
             )
             return Success(serialize_city(row))
         except ValueError as e:
@@ -1351,6 +1353,8 @@ class AdminCities(APIView):
                 set_coverage_radius=set_radius,
                 out_of_region_miles=request.data.get('out_of_region_miles'),
                 set_out_of_region_miles=set_miles,
+                timezone=request.data.get('timezone'),
+                timezone_provided='timezone' in request.data,
             )
             return Success(serialize_city(row))
         except ValueError as e:
@@ -1358,6 +1362,22 @@ class AdminCities(APIView):
         except Exception as e:
             logger.error("AdminCities PUT failed: %s", e)
             return ServerProcessingError(message=str(e))
+
+
+@api_view(["GET"])
+def lookup_city_timezone(request):
+    """IANA zone for a New city… pin. Setup-only; never called on scrape."""
+    lat = request.GET.get('lat') or request.GET.get('center_lat')
+    lng = request.GET.get('lng') or request.GET.get('center_lng')
+    if validator.is_missing([lat, lng]):
+        return MissingInformation()
+    try:
+        from .timezone_lookup import timezone_from_pin
+        zone = timezone_from_pin(lat, lng)
+        return Success({'timezone': zone})
+    except Exception as e:
+        logger.error("City timezone lookup failed: %s", e)
+        return ServerProcessingError(message=str(e))
 
 
 @api_view(["GET"])

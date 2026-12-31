@@ -208,6 +208,12 @@ test('CityCoverageMap: draggable pin + live coverage circle', () => {
   assert.match(mapSrc, /milesToMeters/);
 });
 
+test('New city dialog shows the resolved timezone and allows an override', () => {
+  assert.match(dialogSrc, /timezone/);
+  assert.match(dialogSrc, /admin\/cities\/timezone|lookupAdminCityTimezone|city timezone/i);
+  assert.match(dialogSrc, /aria-label=["']City timezone["']/);
+});
+
 test('Manage Accounts offers Edit city and reuses PUT cities API', () => {
   assert.match(adminPageSrc, /Edit city/);
   assert.match(adminPageSrc, /canEditSelectedCityAliases/);

@@ -86,10 +86,14 @@ def listed_admin_events_queryset(Event, now=None):
     it. Floor is ``feed_visibility_floor`` (yesterday until 5 AM Pacific,
     then today), not calendar midnight. Undated rows still fail both
     branches on purpose.
-    """
-    from .views import SHORT_RUN, feed_visibility_floor
 
-    floor = feed_visibility_floor(now)
+    2026-12-31: load the loosest city floor so a Tokyo row the Tokyo page
+    still shows is not dropped while Los Angeles is already past 5 AM.
+    A single-city filter tightens to that city's floor afterwards.
+    """
+    from .views import SHORT_RUN, loosest_feed_visibility_floor
+
+    floor = loosest_feed_visibility_floor(now)
     listed = (Q(start_date__gte=floor)
               | Q(end_date__gte=floor,
                   start_date__gte=floor - SHORT_RUN))
@@ -366,9 +370,30 @@ def apply_admin_filters(events, *, account=None, run=None,
     return rows
 
 
+def _event_passes_city_floor(event, city, now=None):
+    """True when this city's public floor would still list the row."""
+    from .views import SHORT_RUN, feed_visibility_floor
+
+    floor = feed_visibility_floor(now, city=city)
+    start = getattr(event, 'start_date', None)
+    end = getattr(event, 'end_date', None)
+    if start is not None and start >= floor:
+        return True
+    if (
+        end is not None
+        and end >= floor
+        and start is not None
+        and start >= floor - SHORT_RUN
+    ):
+        return True
+    return False
+
+
 def filter_admin_events(events, city, *, q=None, account=None, run=None,
                         date=None, date_from=None, date_to=None):
     rows = [e for e in events if event_matches_admin_city(e, city)]
+    if city and city != ADMIN_EVENTS_ALL_CITIES:
+        rows = [e for e in rows if _event_passes_city_floor(e, city)]
     if q and str(q).strip():
         rows = [e for e in rows if event_matches_admin_search(e, str(q))]
     rows = apply_admin_filters(
