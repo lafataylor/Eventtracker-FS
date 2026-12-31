@@ -915,7 +915,7 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
         </title>
         <meta
           name="description"
-          content="Lafa's List is a comprehensive list of events, venues, and artists in your city. Find the best events, venues, and artists in your city."
+          content="A curated list of events in a few of my favorite cities around the world."
         />
         <link rel="icon" href="/favicon.ico" />
         
@@ -924,7 +924,7 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
         
         {/* Open Graph Meta Tags */}
         <meta property="og:title" content={locationName ? `lafaslist | ${formattedLocationName}` : "lafaslist"} />
-        <meta property="og:description" content="Lafa's List is a comprehensive list of events, venues, and artists in your city. Find the best events, venues, and artists in your city." />
+        <meta property="og:description" content="A curated list of events in a few of my favorite cities around the world." />
         <meta property="og:image" content={isSanFrancisco(locationName) ? '/sf_social_share_preview.jpg' : '/social_share_preview.jpg'} />
         <meta property="og:image:width" content="1200" />
         <meta property="og:image:height" content="630" />
@@ -935,7 +935,7 @@ const LocationPage: NextPage<LocationPageProps> = ({ locationName, locations: in
         
         {/* Twitter Meta Tags */}
         <meta name="twitter:title" content={locationName ? `lafaslist | ${formattedLocationName}` : "lafaslist"} />
-        <meta name="twitter:description" content="Lafa's List is a comprehensive list of events, venues, and artists in your city. Find the best events, venues, and artists in your city." />
+        <meta name="twitter:description" content="A curated list of events in a few of my favorite cities around the world." />
         <meta name="twitter:image" content={isSanFrancisco(locationName) ? '/sf_social_share_preview.jpg' : '/social_share_preview.jpg'} />
         <meta name="twitter:card" content="summary_large_image" />
       </Head>
