@@ -9,7 +9,7 @@ from .verdicts import (carry_keep_to_other_dates, carry_rejection_to_other_dates
 from .visibility import (hide_pending_duplicate_extras,
                          partition_pending_match_groups,
                          pending_duplicate_loser_ids, reviewable_matches)
-from .management.commands.detect_duplicates import completeness
+from .management.commands.detect_duplicates import completeness, suggested_keep
 from .dedupe import event_signature, pair_reason_payload
 from .fingerprint import fingerprint_flyer_change
 from .ingest import (build_source_key, coerce_int, normalize_poster_name,
@@ -1925,8 +1925,12 @@ def get_event_match_groups(request):
         page = ordered[offset:offset + limit]
         data = []
         for idx, g in enumerate(page):
-            # Fuller extracted text wins a field-count tie (owner 2026-11-14).
-            suggested = max(g['ids'], key=lambda eid: (completeness(events[eid]), -eid))
+            # Same pick as before (completeness, then oldest id). The
+            # reason names the tier that decided it, so the review page
+            # can stop labelling every suggestion "More text" (owner
+            # 2027-01-02). Ranking itself is unchanged.
+            winner, keep_why = suggested_keep(events[eid] for eid in g['ids'])
+            suggested = winner.id
             # Match id, not event id: stable unique key per connected component.
             data.append({
                 "key": min(m.id for m in g['pairs']),
@@ -1934,6 +1938,7 @@ def get_event_match_groups(request):
                 "soonest": (soonest(g)[1].isoformat() if not soonest(g)[0] else None),
                 "later_dates": later_dates[offset + idx],
                 "suggested_keep_id": suggested,
+                "suggested_keep_reason": keep_why,
                 "events": [EventSerializer(events[i]).data
                            for i in sorted(g['ids'], key=lambda i: (events[i].start_date is None,
                                                                     events[i].start_date or timezone.now(), i))],

@@ -84,6 +84,7 @@ interface Group {
   soonest: string | null;
   later_dates?: number;
   suggested_keep_id?: number;
+  suggested_keep_reason?: string;
   events: Event[];
   pairs: GroupPair[];
 }
@@ -884,9 +885,9 @@ const Index = () => {
                             </div>
                             {/* Keep-suggestion sits just above Keep this one
                                 (owner 2026-12-06) — not above the flyer. */}
-                            <div className={`${adminDupesEventWidthClass()} text-xs text-center h-4`}>
-                              {suggested && (
-                                <span className="text-beaming-orange font-semibold">More text</span>
+                            <div className={`${adminDupesEventWidthClass()} text-xs text-center min-h-4`}>
+                              {suggested && g.suggested_keep_reason && (
+                                <span className="text-beaming-orange font-semibold">{g.suggested_keep_reason}</span>
                               )}
                               {pinned && keepPicks.length > 1 && (
                                 <span className="text-off-white"> · keeping</span>

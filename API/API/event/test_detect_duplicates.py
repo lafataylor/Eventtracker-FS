@@ -5,7 +5,7 @@ from django.core.management import call_command
 from django.test import TestCase
 from django.utils import timezone
 
-from event.management.commands.detect_duplicates import completeness
+from event.management.commands.detect_duplicates import completeness, suggested_keep
 from event.dedupe import FUZZY_THRESHOLD, score_pair, street_numbers
 from c_admin.models import Account
 from event.fixture_dates import upcoming_utc_when
@@ -61,6 +61,91 @@ class KeeperChoiceTests(TestCase):
         terse = Event(name='Workshop', start_date=day, artist='A Painter',
                       start_time='18:00', price='20', genres='art')
         self.assertGreater(completeness(wordy), completeness(terse))
+
+
+class SuggestedKeepReasonTests(TestCase):
+    """The review page used to label every suggested keep "More text".
+    The pick itself already used every completeness() tier; the label
+    must name the tier that actually decided (owner 2027-01-02). Ranking
+    stays completeness() then oldest id — this only names the winner."""
+
+    def _pick(self, *rows):
+        saved = []
+        for row in rows:
+            row.save()
+            saved.append(row)
+        winner, reason = suggested_keep(saved)
+        return winner, reason
+
+    def test_a_dated_or_titled_row_is_kept_for_title_or_date(self):
+        day = timezone.now()
+        dated = Event(name='Party', start_date=day)
+        undated = Event(name='Party at Club X with a long lineup',
+                        start_date=None, artist='DJ Foo, DJ Bar, DJ Baz')
+        self.assertGreater(completeness(dated), completeness(undated),
+                           'guard: identifying fields still decide the pick')
+        winner, reason = self._pick(dated, undated)
+        self.assertEqual(winner.name, 'Party')
+        self.assertEqual(reason, 'Title or date')
+
+    def test_the_fuller_flyer_is_kept_for_more_text(self):
+        day = timezone.now()
+        thin = Event(name='Party', start_date=day, artist='DJ',
+                     start_time='22:00')
+        full = Event(name='Party at Club X with a long lineup',
+                     start_date=day,
+                     artist='DJ Foo, DJ Bar, DJ Baz',
+                     start_time='22:00')
+        winner, reason = self._pick(thin, full)
+        self.assertEqual(winner.name, full.name)
+        self.assertEqual(reason, 'More text')
+
+    def test_equal_text_with_more_filled_fields_says_so(self):
+        # Same identifying fields and the same character count; one row
+        # filled two descriptive fields, the other filled one.
+        day = timezone.now()
+        one_field = Event(name='Show', start_date=day, artist='AB')
+        two_fields = Event(name='Show', start_date=day,
+                           start_time='A', artist='B')
+        self.assertEqual(completeness(one_field)[:2], completeness(two_fields)[:2],
+                         'guard: identifying and volume tie so fields can decide')
+        self.assertGreater(completeness(two_fields)[2], completeness(one_field)[2])
+        winner, reason = self._pick(one_field, two_fields)
+        self.assertEqual(winner.start_time, 'A')
+        self.assertEqual(reason, 'More filled fields')
+
+    def test_a_ticket_link_or_thumbnail_is_named_when_that_decides(self):
+        day = timezone.now()
+        bare = Event(name='Show', start_date=day, artist='DJ')
+        with_media = Event(name='Show', start_date=day, artist='DJ',
+                           ticket_link='https://tickets.example/show',
+                           orig_thumb='https://img/show.jpg')
+        self.assertEqual(completeness(bare)[:3], completeness(with_media)[:3],
+                         'guard: only media can decide this pair')
+        winner, reason = self._pick(bare, with_media)
+        self.assertEqual(winner.ticket_link, with_media.ticket_link)
+        self.assertEqual(reason, 'Ticket link or thumbnail')
+
+    def test_a_full_tie_keeps_the_older_listing(self):
+        day = timezone.now()
+        older = Event(name='Show', start_date=day, artist='DJ')
+        newer = Event(name='Show', start_date=day, artist='DJ')
+        winner, reason = self._pick(older, newer)
+        self.assertEqual(winner.id, older.id)
+        self.assertEqual(reason, 'Older listing')
+
+    def test_a_three_row_group_names_the_reason_against_the_runner_up(self):
+        # Winner beats one rival on title/date and the other on text.
+        # The closest rival lost on text, so that is the deciding reason.
+        day = timezone.now()
+        thin = Event(name='Party', start_date=day, artist='DJ')
+        full = Event(name='Party at Club X with a long lineup',
+                     start_date=day, artist='DJ Foo, DJ Bar')
+        undated = Event(name='Party at Club X with an even longer lineup',
+                        start_date=None, artist='DJ Foo, DJ Bar, DJ Baz')
+        winner, reason = self._pick(thin, full, undated)
+        self.assertEqual(winner.name, full.name)
+        self.assertEqual(reason, 'More text')
 
 
 class BlankPairGuardTests(TestCase):
