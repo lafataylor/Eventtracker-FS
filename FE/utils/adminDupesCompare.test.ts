@@ -153,7 +153,10 @@ test('view tabs stay short and single-line', () => {
 });
 
 test('review help copy stays available behind the info control', () => {
-  assert.match(adminDupesPairsHelpText(), /fuller flyer is pre-selected/);
+  // Owner 2027-01-02: the keep is not always the fuller flyer. Help
+  // should say the recommended listing is pre-selected, not "fuller flyer".
+  assert.match(adminDupesPairsHelpText(), /recommended listing is pre-selected/);
+  assert.doesNotMatch(adminDupesPairsHelpText(), /fuller flyer is pre-selected/);
   assert.match(adminDupesFlaggedHelpText(), /restore it/);
   assert.match(duplicatesPageSrc, /adminDupesPairsHelpText\(/);
   assert.match(duplicatesPageSrc, /adminDupesFlaggedHelpText\(/);
@@ -175,16 +178,20 @@ test('duplicates page hides favorite hearts on EventCards', () => {
 });
 
 test('keep-suggestion label sits directly above Keep this one', () => {
-  // Owner 2026-12-06: "More text" used to sit above the flyer; it belongs
-  // immediately above the Keep button.
+  // Owner 2026-12-06: the keep-suggestion used to sit above the flyer; it
+  // belongs immediately above the Keep button.
+  // Owner 2027-01-02: the words come from the API reason, not a hardcoded
+  // "More text" on every suggested card.
   const flyerThenLabel = duplicatesPageSrc.search(
-    /hideFavorite=\{true\}[\s\S]*?More text[\s\S]*?adminDupesKeepButtonClass/
+    /hideFavorite=\{true\}[\s\S]*?\{g\.suggested_keep_reason\}[\s\S]*?adminDupesKeepButtonClass/
   );
-  assert.ok(flyerThenLabel >= 0, 'EventCard → More text → Keep button order');
+  assert.ok(flyerThenLabel >= 0, 'EventCard → keep reason → Keep button order');
   const labelBeforeFlyer = duplicatesPageSrc.search(
-    /More text[\s\S]*?hideFavorite=\{true\}/
+    /\{g\.suggested_keep_reason\}[\s\S]*?hideFavorite=\{true\}/
   );
-  assert.equal(labelBeforeFlyer, -1, 'More text must not appear before EventCard');
+  assert.equal(labelBeforeFlyer, -1, 'keep reason must not appear before EventCard');
+  assert.doesNotMatch(duplicatesPageSrc, />More text</);
+  assert.match(duplicatesPageSrc, /\{g\.suggested_keep_reason\}/);
 });
 
 test('duplicates header is tighter; list pad clears under chrome', () => {

@@ -93,12 +93,50 @@ class GroupingTests(GroupFixtureMixin, TestCase):
     def test_the_group_names_the_fuller_flyer_as_the_suggested_keep(self):
         # Owner 2026-11-14: looking at two cards, the one with more text
         # on the flyer is the one to keep. The page should say which.
+        # Owner 2027-01-02: the reason travels with the id, so the page
+        # can stop calling every pick "More text".
         thin = self._ev('Party', artist='DJ')
         full = self._ev('Party at Club X with a long lineup',
                         artist='DJ Foo, DJ Bar, DJ Baz')
         self._pair(thin, full)
         data = self._groups()
         self.assertEqual(data['groups'][0]['suggested_keep_id'], full.id)
+        self.assertEqual(data['groups'][0]['suggested_keep_reason'], 'More text')
+
+    def test_the_group_names_title_or_date_when_that_decided_the_keep(self):
+        dated = self._ev('Party')
+        undated = self._ev('Party at Club X with a long lineup',
+                           artist='DJ Foo, DJ Bar, DJ Baz', start_date=None)
+        self._pair(dated, undated)
+        g = self._groups()['groups'][0]
+        self.assertEqual(g['suggested_keep_id'], dated.id)
+        self.assertEqual(g['suggested_keep_reason'], 'Title or date')
+
+    def test_the_group_names_more_filled_fields_when_that_decided_the_keep(self):
+        one_field = self._ev('Show', artist='AB')
+        two_fields = self._ev('Show', start_time='A', artist='B')
+        self._pair(one_field, two_fields)
+        g = self._groups()['groups'][0]
+        self.assertEqual(g['suggested_keep_id'], two_fields.id)
+        self.assertEqual(g['suggested_keep_reason'], 'More filled fields')
+
+    def test_the_group_names_ticket_or_thumbnail_when_that_decided_the_keep(self):
+        bare = self._ev('Show', artist='DJ', orig_thumb='')
+        Event.objects.filter(id=bare.id).update(orig_thumb='')
+        with_media = self._ev('Show', artist='DJ',
+                              ticket_link='https://tickets.example/show')
+        self._pair(bare, with_media)
+        g = self._groups()['groups'][0]
+        self.assertEqual(g['suggested_keep_id'], with_media.id)
+        self.assertEqual(g['suggested_keep_reason'], 'Ticket link or thumbnail')
+
+    def test_the_group_names_the_older_listing_on_a_full_tie(self):
+        older = self._ev('Show', artist='DJ')
+        newer = self._ev('Show', artist='DJ')
+        self._pair(older, newer)
+        g = self._groups()['groups'][0]
+        self.assertEqual(g['suggested_keep_id'], older.id)
+        self.assertEqual(g['suggested_keep_reason'], 'Older listing')
 
     def test_pairs_sharing_an_event_form_one_group(self):
         # Default score 90 is the strong-group bar: a real same-show chain

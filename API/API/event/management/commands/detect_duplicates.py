@@ -134,6 +134,52 @@ def completeness(event):
     return (identifying, volume, info, media)
 
 
+# Owner-facing keep labels for the duplicates review page. The ranking
+# itself is unchanged; these only name the tier that decided the pick
+# (owner 2027-01-02: every suggested card used to say "More text").
+KEEP_REASON_TITLE_DATE = 'Title or date'
+KEEP_REASON_MORE_TEXT = 'More text'
+KEEP_REASON_FILLED_FIELDS = 'More filled fields'
+KEEP_REASON_MEDIA = 'Ticket link or thumbnail'
+KEEP_REASON_OLDER = 'Older listing'
+
+
+def keep_reason(winner, rival):
+    """Name the first completeness() tier where winner beats rival.
+
+    Same order as the keep pick: identifying fields, extracted text,
+    other filled fields, ticket/thumbnail, then the older listing.
+    """
+    w, r = completeness(winner), completeness(rival)
+    if w[0] > r[0]:
+        return KEEP_REASON_TITLE_DATE
+    if w[1] > r[1]:
+        return KEEP_REASON_MORE_TEXT
+    if w[2] > r[2]:
+        return KEEP_REASON_FILLED_FIELDS
+    if w[3] > r[3]:
+        return KEEP_REASON_MEDIA
+    return KEEP_REASON_OLDER
+
+
+def suggested_keep(events):
+    """The listing to pre-select in a review group, and why.
+
+    Same pick as before: completeness(), then the older id. The reason
+    is vs the runner-up, so a three-card group still names the tier that
+    actually separated the winner from the closest rival.
+    """
+    rows = list(events)
+    if not rows:
+        return None, None
+    winner = max(rows, key=lambda e: (completeness(e), -e.id))
+    rivals = [e for e in rows if e.id != winner.id]
+    if not rivals:
+        return winner, None
+    rival = max(rivals, key=lambda e: (completeness(e), -e.id))
+    return winner, keep_reason(winner, rival)
+
+
 class Command(BaseCommand):
     help = 'Detect duplicate events and populate EventMatch (Ticket 1).'
 

@@ -207,7 +207,7 @@ export function adminDupesViewTabClass(active: boolean): string {
 /** Pairs-mode keyboard review copy (shown behind the info icon). */
 export function adminDupesPairsHelpText(): string {
   return (
-    'The fuller flyer is pre-selected. Enter keeps it and hops to the next group. ' +
+    'The recommended listing is pre-selected. Enter keeps it and hops to the next group. ' +
     'Left/right pick a different card. Space keeps an extra (two of three). ' +
     '[ keeps all. ] deletes all (it asks first).'
   );
